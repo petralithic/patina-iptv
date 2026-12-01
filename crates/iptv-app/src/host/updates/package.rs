@@ -47,7 +47,7 @@ impl PackageAction {
                 if owner.recording_background_needed() {
                     return prompts.notify(key("Finish recording before installing the update."));
                 }
-                let mut setup = if let Some(setup) = owner.take_windows_setup(&asset) {
+                let setup = if let Some(setup) = owner.take_windows_setup(&asset) {
                     setup
                 } else {
                     prompts.notify(key("Downloading…"));
