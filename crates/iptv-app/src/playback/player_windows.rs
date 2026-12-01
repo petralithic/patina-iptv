@@ -620,7 +620,7 @@ fn player_content(
     crate::wiring::navigation::keep_window_reachable(window.clone());
     WINDOWS.with(|w| w.borrow_mut().open.insert(surface, window.clone()));
     follow_lists(local);
-    crate::wiring::data::pages::bind_window(local);
+    crate::wiring::data::pages::bind_window(local.app, local.guide, surface);
     crate::guide::lists::bind_categories(local);
     let input = stored(Some(crate::wiring::navigation::bind_input(local)));
     crate::playback::pip::bind(local);

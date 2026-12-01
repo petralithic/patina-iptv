@@ -513,20 +513,6 @@ fn open_searches() -> Vec<Ui> {
     })
 }
 
-/// A window's search layer (`view::layer`): kept while it lives. A player
-/// window closing with its search open lets go of the index too.
-fn register(ui: Ui) {
-    let surface = ui.playback.player_surface;
-    WINDOWS.with(|w| w.borrow_mut().push((surface, ui)));
-    cleanup(move || {
-        WINDOWS.with(|w| w.borrow_mut().retain(|(s, _)| *s != surface));
-        // The main window goes with the app and its runtime.
-        if surface != 0 {
-            release_unless_open();
-        }
-    });
-}
-
 /// Drops the program index once no window's search is open: another
 /// window's search still reads it.
 fn release_unless_open() {

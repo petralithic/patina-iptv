@@ -30,16 +30,16 @@ pub fn bind(ui: Ui) {
             );
         });
     });
-    bind_window(ui);
+    bind_window(ui.app, ui.guide, ui.playback.player_surface);
 }
 
-/// A window's guide (the main window's, or a player window's own): while it
-/// shows another time than now, the older days stay.
-pub fn bind_window(ui: Ui) {
-    let surface = ui.playback.player_surface;
+/// The guide of the window on `surface` (the main window's, or a player
+/// window's own): while it shows another time than now, the older days
+/// stay.
+pub fn bind_window(app: crate::SharedUi, guide: crate::GuideUi, surface: usize) {
     effect(move || {
-        ui.app.data_version.get();
-        let home = ui.guide.focus.with(|f| f.window == home_window(f.now));
+        app.data_version.get();
+        let home = guide.focus.with(|f| f.window == home_window(f.now));
         untracked(|| set_away(surface, !home));
     });
     // A player window closing while away no longer holds them. The main
