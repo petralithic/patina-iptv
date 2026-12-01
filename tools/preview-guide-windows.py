@@ -85,10 +85,11 @@ def main():
     server = http.server.ThreadingHTTPServer(('127.0.0.1',18091),functools.partial(QuietHandler,directory=str(ROOT/'fixtures/hls')))
     threading.Thread(target=server.serve_forever,daemon=True).start()
     with tempfile.TemporaryDirectory(prefix='guide-windows-',dir=temporary) as home:
-        # Windows keeps Patina's storage in LOCALAPPDATA, the other desktops
-        # under HOME: both point at this temporary folder, never the
-        # viewer's own profile.
-        env.update(HOME=home, LOCALAPPDATA=home)
+        # Windows keeps Patina's storage in LOCALAPPDATA (NSH's own data in
+        # APPDATA), the other desktops under HOME: all point at this
+        # temporary folder. Windows still records the app's notification
+        # identity for the current user.
+        env.update(HOME=home, LOCALAPPDATA=home, APPDATA=home)
         if args.walkthrough:
             env['PATINA_GUIDE_WINDOW_WALKTHROUGH']='1'
         subprocess.run([str(binary),'seed'],env=env,check=True)

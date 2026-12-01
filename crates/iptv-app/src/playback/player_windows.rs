@@ -16,11 +16,24 @@ pub fn mounted(playback: crate::PlaybackUi, surface: usize) -> bool {
             .with(|w| w.on_surface(surface).is_some())
 }
 
+thread_local! {
+    /// The main window's presentation (`bind`): its multiview session is
+    /// the one player windows must not open beside, from whichever window
+    /// asks (a player window's own multiview state is always empty).
+    static MAIN: std::cell::Cell<Option<crate::PlaybackUi>> = const { std::cell::Cell::new(None) };
+}
+
+/// A multiview session is open in the main window: its tiles hold the
+/// surfaces the player windows left free, so no window opens (#459).
+fn multiview_open(playback: crate::PlaybackUi) -> bool {
+    crate::playback::multiview::session(playback)
+        || MAIN
+            .get()
+            .is_some_and(|main| main.multiview.try_get().flatten().is_some())
+}
+
 pub fn can_open(playback: crate::PlaybackUi, channel: usize) -> bool {
-    if playback.player_surface != 0
-        || !crate::host::PLAYER_POPUPS
-        || crate::playback::multiview::session(playback)
-    {
+    if playback.player_surface != 0 || !crate::host::PLAYER_POPUPS || multiview_open(playback) {
         return false;
     }
     let Some(key) = crate::wiring::runtime_owner::schedule().channel_key(channel) else {
@@ -55,7 +68,7 @@ fn live_stream_fits(replacing: Option<usize>, channel: usize) -> bool {
 /// new window plays nothing, so no connection is needed.
 pub fn can_open_window(playback: crate::PlaybackUi) -> bool {
     crate::host::PLAYER_POPUPS
-        && !crate::playback::multiview::session(playback)
+        && !multiview_open(playback)
         && playback
             .player_windows
             .with(|w| w.sessions().len() < crate::playback::player::SURFACES - 1)
@@ -284,6 +297,8 @@ pub fn close_all(ui: Ui) {
 }
 
 pub fn bind(ui: Ui) {
+    MAIN.set(Some(ui.playback));
+    cleanup(|| MAIN.set(None));
     effect(move || {
         ui.app.data_version.get();
         untracked(|| {
@@ -538,7 +553,12 @@ fn player_content(
     local.chrome.input.set(crate::Input::Pointer);
     local.chrome.last_press.set(crate::Input::Pointer);
     local.playback.paused.set(initial.paused);
-    local.guide.focus.set(parent.guide.focus.get_untracked());
+    // The main window's channel focus, at now: its guide scrolled to an
+    // older day must not hold that day for a window that opens elsewhere
+    // (`pages::bind_window`).
+    let mut focus = parent.guide.focus.get_untracked();
+    focus.window = crate::guide::home_window(focus.now);
+    local.guide.focus.set(focus);
     local.guide.list.set(parent.guide.list.get_untracked());
     if !initial.playing
         && let Some(channel) =

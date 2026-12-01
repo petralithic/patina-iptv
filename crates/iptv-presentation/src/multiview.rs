@@ -170,6 +170,8 @@ pub struct Multiview<C> {
     reserved: [bool; MAX_SURFACES],
     /// Listens to this chosen so far ([`Multiview::listens`]).
     listens: u32,
+    /// Another player has the sound ([`Multiview::set_sound_elsewhere`]).
+    sound_elsewhere: bool,
 }
 
 impl<C: Clone + PartialEq> Multiview<C> {
@@ -201,6 +203,7 @@ impl<C: Clone + PartialEq> Multiview<C> {
             aspect: VIDEO,
             reserved: [false; MAX_SURFACES],
             listens: 0,
+            sound_elsewhere: false,
         }
     }
 
@@ -303,6 +306,13 @@ impl<C: Clone + PartialEq> Multiview<C> {
     /// turning it on moves nothing by itself.
     pub fn set_sound_follows_focus(&mut self, on: bool) {
         self.sound_follows_focus = on;
+    }
+
+    /// Another player beside multiview has the sound (a desktop's player
+    /// window, #459): every tile, a lone one too, offers Listen to this,
+    /// which takes it back.
+    pub fn set_sound_elsewhere(&mut self, elsewhere: bool) {
+        self.sound_elsewhere = elsewhere;
     }
 
     pub fn sound_follows_focus(&self) -> bool {

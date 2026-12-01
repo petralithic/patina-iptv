@@ -503,8 +503,8 @@ Windows and Command on macOS.
   and Windows draw none.
 - **Now: a shortcut belongs to the window that has the keyboard focus.**
   Keys pressed in a second player window control that window only (its
-  player and its own guide, the view keys F and O too; channel numbers are
-  the main window's), and the main window's keys its own.
+  player and its own guide, the view keys F and O, channel numbers and
+  Search too), and the main window's keys its own.
 - **Now:** text fields keep their keys ([Text entry](#text-entry)).
 
 ## Pointer and wheel
@@ -878,7 +878,8 @@ opens a player window beside the main one; they all follow the one-heard rule.
   opens no stream and takes no sound. It shows while a player surface is
   free and multiview is closed; up to three player windows are open at once.
   From an empty group (one showing favorites only, say) it opens on the
-  first channel shown, in that channel's own group.
+  first channel the guide shows (never a hidden one), in that channel's own
+  group. No player window opens, from any window, while multiview is open.
 - **Now: a new player window's size.** It opens at the size of the window it
   is opened from (from a maximized or full-screen one, the size that window
   returns to), no larger than the display. Each window then resizes on its

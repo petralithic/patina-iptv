@@ -22,6 +22,7 @@ fn mark(chrome: crate::ChromeUi, focused: bool) -> Mark {
 }
 
 pub fn layer(ui: Ui) -> impl IntoElement {
+    register(ui);
     // Back from playback (full screen left): the suspended screen returns.
     effect(move || {
         let left = ui.chrome.mode.get() != ViewMode::Fullscreen;

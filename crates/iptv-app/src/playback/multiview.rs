@@ -438,10 +438,15 @@ fn apply(ui: Ui, f: impl FnOnce(&mut State, &dyn Fn(usize) -> bool) -> Outcome<u
         && iptv_presentation::capabilities::sound_follows_tile(untracked(
             crate::wiring::device::host,
         ));
+    let elsewhere = ui
+        .playback
+        .player_windows
+        .with_untracked(|w| w.audible().is_some());
     let mut step = None;
     ui.playback.multiview.update(|m| {
         if let Some(m) = m.as_mut() {
             m.set_sound_follows_focus(follows);
+            m.set_sound_elsewhere(elsewhere);
             let before = m.assignments();
             let heard = m.audible_surface();
             let listens = m.listens();

@@ -37,8 +37,6 @@ is below 1.0, a minor release may change behavior.
   slots the windows leave free (one window leaves three tiles), the windows
   play on, and leaving multiview stops only its tiles. Only with three
   player windows open does it still ask to close one.
-- New window from an empty group opens on the first channel shown, in that
-  channel's group, rather than on the empty group.
 - Update checks read a signed release manifest once releases publish one.
   **Check for updates** then shows the release's short summary as its
   release notes, so a TV box without a browser can read what changed, and
@@ -64,6 +62,10 @@ is below 1.0, a minor release may change behavior.
 
 - A player window's guide scrolled back to an older day no longer loses
   that day's programs when the main window's guide returns to now.
+- **Streams at once** shows in **Settings → Playlists** again. Since it
+  became one setting for every playlist, no page listed it.
+- New window from an empty group no longer opens on a hidden channel when
+  the playlist's first channel is hidden.
 - A playlist unchecked in the guide's **All playlists** menu can be checked
   again from the same menu, on TV, phone, tablet and desktop. Before, its
   row stayed greyed out and only **Settings → Playlists** could show it

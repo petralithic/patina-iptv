@@ -1,7 +1,7 @@
 //! Synthetic launcher for the actual Patina App, including its guide/context menu.
 //! Its storage is the isolated `HOME` (`LOCALAPPDATA` on Windows) the
 //! launcher gives it, with a test database key: never the viewer's own.
-#![cfg_attr(windows, windows_subsystem = "windows")]
+//! On Windows it keeps its console, where its log and any panic show.
 
 /// The isolated home the launcher passes (`LOCALAPPDATA` on Windows).
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]

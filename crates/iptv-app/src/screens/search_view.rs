@@ -326,26 +326,32 @@ fn prepare(ui: Ui) {
         let t = Instant::now();
         program_index::build(&*schedule, schedule.channel_count(), move |index| {
             let current = crate::wiring::runtime_owner::runtime().finish_program_index(version);
-            if !current || ui.screens.search.with_untracked(Option::is_none) {
+            // Every window's open search shares the index: the one that
+            // started the build may have closed (its window too), and
+            // another may have opened meanwhile, waiting on this build.
+            let open = open_searches();
+            if !current || open.is_empty() {
                 return;
             }
-            let index = match index {
-                Ok(index) => index,
+            let ready = match index {
+                Ok(index) => {
+                    log::info!(
+                        "iptv search: indexed {} programs in {} ms",
+                        index.program_count(),
+                        t.elapsed().as_millis()
+                    );
+                    crate::wiring::runtime_owner::runtime().install_program_index(index);
+                    ProgramSearch::Ready
+                }
                 Err(error) => {
                     log::warn!("iptv search: guide titles: {error}");
-                    set_programs(ui.screens, ProgramSearch::Unavailable);
-                    search_again(ui);
-                    return;
+                    ProgramSearch::Unavailable
                 }
             };
-            log::info!(
-                "iptv search: indexed {} programs in {} ms",
-                index.program_count(),
-                t.elapsed().as_millis()
-            );
-            crate::wiring::runtime_owner::runtime().install_program_index(index);
-            set_programs(ui.screens, ProgramSearch::Ready);
-            search_again(ui);
+            for ui in open {
+                set_programs(ui.screens, ready);
+                search_again(ui);
+            }
         });
     });
 }
@@ -484,9 +490,49 @@ pub fn close(ui: Ui) {
         crate::playback::multiview::list_closed(ui.playback);
     }
     save_history(ui.screens);
-    crate::wiring::runtime_owner::runtime().release_program_index();
     ui.screens.search.set(None);
+    release_unless_open();
     crate::kit::input::dismiss_keyboard();
+}
+
+thread_local! {
+    /// Every window's search screen (its player surface: 0 is the main
+    /// window's), for the one program index they share (#459).
+    static WINDOWS: std::cell::RefCell<Vec<(usize, Ui)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The windows whose search screen is open now.
+fn open_searches() -> Vec<Ui> {
+    WINDOWS.with(|w| {
+        w.borrow()
+            .iter()
+            .map(|(_, ui)| *ui)
+            .filter(|ui| ui.screens.search.with_untracked(Option::is_some))
+            .collect()
+    })
+}
+
+/// A window's search layer (`view::layer`): kept while it lives. A player
+/// window closing with its search open lets go of the index too.
+fn register(ui: Ui) {
+    let surface = ui.playback.player_surface;
+    WINDOWS.with(|w| w.borrow_mut().push((surface, ui)));
+    cleanup(move || {
+        WINDOWS.with(|w| w.borrow_mut().retain(|(s, _)| *s != surface));
+        // The main window goes with the app and its runtime.
+        if surface != 0 {
+            release_unless_open();
+        }
+    });
+}
+
+/// Drops the program index once no window's search is open: another
+/// window's search still reads it.
+fn release_unless_open() {
+    if open_searches().is_empty() {
+        crate::wiring::runtime_owner::runtime().release_program_index();
+    }
 }
 
 /// The screen is shown and takes the remote.

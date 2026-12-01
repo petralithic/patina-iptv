@@ -888,9 +888,21 @@ fn a_player_window_takes_numbers_and_search_and_multiview_opens_beside_it() {
         |_| iptv_app::player_has_source(2),
     ));
     assert!(app.screen().matches("id:multiview-tile >> nth=1").unwrap());
+    let tile_source = prop(&props, 2, "source");
     assert_eq!(prop(&props, 1, "source"), window_source);
     assert_eq!(iptv_app::player_opens(1), window_opens);
     assert!(app.window_state("player-window-1").unwrap().is_some());
+    // New window from inside the player window opens nothing while the
+    // main window's multiview holds the other surfaces.
+    step(app.press(&format!("id:{root} >> id:guide-preview")));
+    step(app.press_key(if cfg!(target_os = "macos") {
+        "cmd+n"
+    } else {
+        "ctrl+n"
+    }));
+    app.idle(Duration::from_millis(300)).unwrap();
+    assert!(app.window_state("player-window-2").unwrap().is_none());
+    assert_eq!(prop(&props, 2, "source"), tile_source);
     // Leaving multiview (its pointer chrome's Exit) stops its own tile only.
     if !app.screen().matches("label:Exit multiview").unwrap() {
         step(app.press_at(
