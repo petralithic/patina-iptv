@@ -560,7 +560,15 @@ fn choose(ui: Ui, id: ResultId) {
         id.channel(),
         &*schedule,
     );
-    match select_result(&id, hit.as_ref(), channel, ResultPolicy::Guide) {
+    let mut outcome = select_result(&id, hit.as_ref(), channel, ResultPolicy::Guide);
+    // A player window plays live TV only: a past program shows its details
+    // there, as in its guide.
+    if ui.playback.player_surface != 0
+        && let Outcome::CatchUp { channel, start } = outcome
+    {
+        outcome = Outcome::Details { channel, start };
+    }
+    match outcome {
         Outcome::Live(channel) => watch(ui, channel, Playback::Live),
         Outcome::CatchUp { channel, start } => {
             let start = guide_minute(start, guide_epoch());

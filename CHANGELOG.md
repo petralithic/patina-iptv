@@ -28,6 +28,17 @@ is below 1.0, a minor release may change behavior.
   window** (Ctrl+N, Cmd+N on macOS) or the macOS Dock brings the main
   window back. Patina quits when its last window closes; Quit still closes
   everything.
+- Player windows on Linux, macOS and Windows take channel numbers and
+  **Search** for their own player (Search plays live TV there; a past
+  program shows its details), and each window shows its own notices, such
+  as the digits being typed or no provider connection being free, instead
+  of the main window showing them.
+- Multiview opens while player windows are open. Its tiles use the player
+  slots the windows leave free (one window leaves three tiles), the windows
+  play on, and leaving multiview stops only its tiles. Only with three
+  player windows open does it still ask to close one.
+- New window from an empty group opens on the first channel shown, in that
+  channel's group, rather than on the empty group.
 - Update checks read a signed release manifest once releases publish one.
   **Check for updates** then shows the release's short summary as its
   release notes, so a TV box without a browser can read what changed, and
@@ -51,6 +62,8 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- A player window's guide scrolled back to an older day no longer loses
+  that day's programs when the main window's guide returns to now.
 - A playlist unchecked in the guide's **All playlists** menu can be checked
   again from the same menu, on TV, phone, tablet and desktop. Before, its
   row stayed greyed out and only **Settings → Playlists** could show it

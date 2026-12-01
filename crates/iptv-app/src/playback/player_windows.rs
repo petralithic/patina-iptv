@@ -120,14 +120,18 @@ pub fn open_window(playback: crate::PlaybackUi, guide: crate::GuideUi) {
         return;
     }
     // The channel this window plays, else its guide's focused one, else
-    // its list's first, else the catalog's first (an empty group shown).
+    // its list's first, else the catalog's first one shown (an empty group
+    // shown): the new window's guide opens in that channel's own group
+    // (`player_content`), never on an empty one.
+    let schedule = crate::wiring::runtime_owner::schedule();
     let channel = playback.playing.get_untracked().or_else(|| {
         let row = guide.focus.with_untracked(|f| f.channel);
         let view = untracked(|| crate::guide::lists::view(guide));
-        view.channel(row).or_else(|| view.channel(0)).or(Some(0))
+        view.channel(row)
+            .or_else(|| view.channel(0))
+            .or_else(|| (0..schedule.channel_count()).find(|&ch| !schedule.channel_hidden(ch)))
     });
-    let Some(key) = channel.and_then(|ch| crate::wiring::runtime_owner::schedule().channel_key(ch))
-    else {
+    let Some(key) = channel.and_then(|ch| schedule.channel_key(ch)) else {
         return;
     };
     opening_from(playback.player_surface);
@@ -596,6 +600,7 @@ fn player_content(
     crate::wiring::navigation::keep_window_reachable(window.clone());
     WINDOWS.with(|w| w.borrow_mut().open.insert(surface, window.clone()));
     follow_lists(local);
+    crate::wiring::data::pages::bind_window(local);
     crate::guide::lists::bind_categories(local);
     let input = stored(Some(crate::wiring::navigation::bind_input(local)));
     crate::playback::pip::bind(local);
@@ -646,7 +651,15 @@ fn player_content(
             } else if f.get().is_some_and(|(s, ..)| s == surface) {
                 f.set(None);
             }
-        })
+        });
+        // Its notices show in it while the viewer is in it; leaving it
+        // (for the main window, or another app) sends them back to the
+        // main window, unless another player window took the focus first.
+        if focused {
+            crate::kit::toast::set_active(surface);
+        } else if crate::kit::toast::active() == surface {
+            crate::kit::toast::set_active(0);
+        }
     });
     cleanup(move || {
         WINDOWS.with(|w| w.borrow_mut().open.remove(&surface));
@@ -702,7 +715,13 @@ fn player_content(
             }
         })
         // Which pointer presses its controls, as in the main window.
-        .on_touch(move |e: &nsh_core::TouchEvent| crate::pointer_down(local.chrome, e))
+        .on_touch(move |e: &nsh_core::TouchEvent| {
+            // What a press here says shows here.
+            if e.phase == nsh_core::TouchPhase::Start {
+                crate::kit::toast::set_active(surface);
+            }
+            crate::pointer_down(local.chrome, e)
+        })
         .on_mouse_enter(move |e: &MouseEvent| {
             let at = e.page_position;
             crate::wiring::navigation::pointer_entered(surface, at.x.0, at.y.0);
@@ -796,6 +815,8 @@ fn player_content(
                     .child(crate::playback::play_bar::layer(local, back_action))
             },
         ))
+        // Its own notice line, over everything else (also while compact).
+        .child(crate::kit::toast::window_layer(surface))
 }
 
 #[cfg(test)]
