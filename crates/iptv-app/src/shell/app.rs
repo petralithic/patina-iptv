@@ -525,6 +525,14 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     let media = crate::root::media::build_media_store(ui, player_store.surface(), shared.epoch());
     let multiview = crate::root::multiview::build_multiview_store(ui);
     let panels = crate::root::panels::build_panels_store(shared.epoch());
+    let seek_controller = crate::root::player::build_seek_controller(
+        ui,
+        player_store,
+        main_player,
+        shared,
+        chrome,
+        panels,
+    );
     let pip = crate::root::pip::build_pip_store(ui, true);
     let play_bar = crate::root::play_bar::build_play_bar_store(ui, shared.epoch());
     let player_windows = crate::root::player_windows::build_player_windows_store();
@@ -590,6 +598,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         recordings,
         remote_editor,
         search,
+        seek_controller,
         settings: settings_store,
         shared,
         updates,
@@ -796,6 +805,14 @@ fn install_secondary_window_stores(
     let local_media =
         crate::root::media::build_media_store(local, local_player.surface(), local_shared.epoch());
     let local_panels = crate::root::panels::build_panels_store(local_shared.epoch());
+    let seek_controller = crate::root::player::build_seek_controller(
+        local,
+        local_player,
+        local_native_player,
+        local_shared,
+        local_chrome,
+        local_panels,
+    );
     let local_pip = crate::root::pip::build_pip_store(local, false);
     let local_play_bar = crate::root::play_bar::build_play_bar_store(local, local_shared.epoch());
     let local_player_windows = parent
@@ -830,6 +847,7 @@ fn install_secondary_window_stores(
         player: local_player,
         player_windows: local_player_windows,
         search: local_search,
+        seek_controller,
         shared: local_shared,
     });
     #[cfg(test)]

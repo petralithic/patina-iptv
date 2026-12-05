@@ -242,7 +242,11 @@ impl<'a> Scan<'a> {
             for operation in &calls {
                 crossings.add(&hook.consumer, operation.clone(), Route::Callback);
             }
-        } else if calls.is_empty() {
+        } else if calls.is_empty()
+            && (labels.contains_key(&key)
+                || hook.calls.is_empty()
+                || hook.calls.iter().any(|call| self.resolve(call).is_empty()))
+        {
             add_labeled(crossings, labels, &key, &hook.field, Route::Callback);
         }
         if calls.len() > 1 {

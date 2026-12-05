@@ -99,7 +99,9 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
                 crate::root::media::sleep_remaining_minutes(owner)
             }),
             display_hz: Rc::new(|| crate::wiring::device::display().map(|d| d.active.hz)),
-            seek_elapsed: Rc::new(move || crate::playback::seek::elapsed(owner)),
+            seek_elapsed: Rc::new(move || {
+                crate::root::player::seek_controller(owner).and_then(|seek| seek.elapsed())
+            }),
             seek_target_active: Rc::new(move || crate::root::player::seek_target(owner).is_some()),
             video_rect: Rc::new(move || crate::root::player::layout_rect(owner, 0)),
             play_bar_captures: Rc::new(move || crate::root::play_bar::captures(owner)),

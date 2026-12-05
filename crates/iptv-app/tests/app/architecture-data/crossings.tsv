@@ -644,7 +644,7 @@ playback	play_bar	overflow	callback
 playback	play_bar	pointer_available	method
 playback	play_bar	remote	method
 playback	play_bar	shown	method
-playback	play_bar	shows	workflow
+playback	play_bar	shows	callback
 playback	play_bar	used	method
 playback	player	command::PlayerCommand::CancelPendingZap	enum-variant
 playback	player	command::PlayerCommand::ClearPendingZap	enum-variant
@@ -694,7 +694,7 @@ playback	player_windows	sessions	method
 playback	player_windows	sessions_untracked	method
 playback	recordings	current	method
 playback	recordings	open	method
-playback	runtime	schedule	method
+playback	runtime	schedule	callback
 playback	search	close	method
 playback	search	open	method
 playback	search	open_to_pick	method

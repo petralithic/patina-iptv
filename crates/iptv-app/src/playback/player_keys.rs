@@ -84,7 +84,9 @@ pub(crate) fn apply(
     let fullscreen = crate::root::chrome::mode(ui) == ViewMode::Fullscreen;
     let buttons = fullscreen && crate::root::panels::captures_input(ui);
     let seek = |step: i32| {
-        crate::playback::seek::key(ui, step, repeat);
+        if let Some(seek) = crate::root::player::seek_controller(ui) {
+            seek.key(step, repeat);
+        }
     };
     match action {
         Action::Record => crate::root::recordings::current(ui),
@@ -104,8 +106,10 @@ pub(crate) fn apply(
         Action::ShowPanels if crate::playback::player::failed(ui) => {
             crate::playback::player::retry(ui)
         }
-        Action::ShowPanels if crate::playback::seek::pending(ui) => {
-            crate::playback::seek::commit_now(ui)
+        Action::ShowPanels if crate::root::player::seek_target_untracked(ui).is_some() => {
+            if let Some(seek) = crate::root::player::seek_controller(ui) {
+                seek.commit_now();
+            }
         }
         Action::ShowPanels if ok_pauses(ui) => {
             crate::playback::player::toggle_pause(ui);
@@ -118,8 +122,12 @@ pub(crate) fn apply(
         Action::ShowControls if nsh_core::prelude::idiom() == nsh_core::platform::Idiom::Tv => {
             if key == RemoteKey::Ok && crate::playback::player::failed(ui) {
                 crate::playback::player::retry(ui);
-            } else if key == RemoteKey::Ok && crate::playback::seek::pending(ui) {
-                crate::playback::seek::commit_now(ui);
+            } else if key == RemoteKey::Ok
+                && crate::root::player::seek_target_untracked(ui).is_some()
+            {
+                if let Some(seek) = crate::root::player::seek_controller(ui) {
+                    seek.commit_now();
+                }
             } else {
                 crate::root::play_bar::remote(ui);
             }

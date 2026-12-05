@@ -120,9 +120,12 @@ fn secondary_fixture(
     let (chooser, menu, search) = modal_stores(1, registry, menu_port, search_port);
     let shared = root::shared::build_shared_store();
     let chrome = root::chrome::build_chrome_store(owner, shared.settings_facts());
-    let (player, _) = root::player::build_secondary_player_store(parent, 1);
+    let (player, native) = root::player::build_secondary_player_store(parent, 1);
     let (picker, media, _) = picker::fixture(Some((parent, 1)), chooser, shared);
     assert!(WindowSet::picker(owner).is_none());
+    let panels = root::panels::build_panels_store(shared.epoch());
+    let seek_controller =
+        root::player::build_seek_controller(owner, player, native, shared, chrome, panels);
     WindowSet::Secondary(Rc::new(SecondaryStores {
         channels_list: root::channels_list::build_channels_list_store(owner, chrome),
         chooser,
@@ -137,7 +140,7 @@ fn secondary_fixture(
             NoUi,
             root::organization::hooks(owner),
         ),
-        panels: root::panels::build_panels_store(shared.epoch()),
+        panels,
         parental: crate::stores::parental::ParentalStore::new(
             crate::shell::ports::parental::LiveParentalPort::new(runtime),
             NoTasks,
@@ -151,6 +154,7 @@ fn secondary_fixture(
         player,
         player_windows: root::player_windows::build_player_windows_store(),
         search,
+        seek_controller,
         shared,
     }))
     .provide(owner);

@@ -12,13 +12,21 @@
 //! (`iptv_presentation::seek_hold`); OK opens the archive at the target at once.
 
 use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
+use iptv_core::guide::Schedule;
 use iptv_presentation::seek_hold::SeekHold;
 use iptv_settings::{Settings, Target, keys};
 use nsh_core::prelude::*;
 
 use crate::Playback;
+use crate::stores::chrome::ChromeStore;
+use crate::stores::panels::{PanelCommand, PanelsStore};
+use crate::stores::player::{PlayerCommand, PlayerStore};
+use crate::stores::shared::SharedStore;
+
+use super::player::Player;
 
 /// Seek steps in seconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,277 +63,247 @@ thread_local! {
     static HOLD: Cell<SeekHold> = Cell::new(SeekHold::default());
 }
 
-/// The archived program playing: its start and length in seconds and how
-/// far into it the archive can go now.
-fn program(owner: Owner) -> Option<(i32, i32, i32)> {
-    let channel = crate::root::player::playing_untracked(owner)?;
-    let Playback::CatchUp { start, offset } = crate::root::player::playback_untracked(owner) else {
-        return None;
-    };
-    let schedule = crate::wiring::runtime_owner::schedule();
-    let p = schedule.program_at(channel, start);
-    let length = (p.end - p.start) * 60;
-    let aired = crate::kit::clock::wall_unix() - iptv_core::guide::unix_of(&*schedule, p.start);
-    let limit = length.min(i32::try_from(aired).unwrap_or(i32::MAX)) - END_MARGIN;
-    Some((offset, length, limit.max(0)))
-}
-
-/// Seconds into the archived program: the seek being chosen, else where
-/// the stream is. `None` unless a program plays from the archive.
-pub fn elapsed(owner: Owner) -> Option<(i32, i32)> {
-    if crate::playback::on_demand::active(owner) {
-        let t = crate::root::player::player(owner).main().timeline.get();
-        return Some((
-            i32::try_from(t.position_ms / 1000).unwrap_or(i32::MAX),
-            i32::try_from(t.duration_ms.unwrap_or(0) / 1000).unwrap_or(i32::MAX),
-        ));
-    }
-    let Playback::CatchUp { offset, start } = crate::root::player::playback(owner) else {
-        return None;
-    };
-    let channel = crate::root::player::playing(owner)?;
-    let p = crate::wiring::runtime_owner::schedule().program_at(channel, start);
-    let length = (p.end - p.start) * 60;
-    let at = crate::root::player::seek_target(owner).unwrap_or_else(|| {
-        let played =
-            i32::try_from(crate::root::player::player(owner).main().position_ms.get() / 1000)
-                .unwrap_or(i32::MAX);
-        offset.saturating_add(played)
-    });
-    Some((at.clamp(0, length), length))
-}
-
-/// Moves the seek target by `delta` seconds; the archive reopens there
-/// once the keys pause. False when nothing plays from the archive.
-pub fn step(ui: nsh_core::prelude::Owner, delta: i32) -> bool {
-    if crate::playback::on_demand::active(ui) {
-        let moved = crate::playback::on_demand::step(ui, delta);
-        if moved {
-            show_info(ui);
-        }
-        return moved;
-    }
-    let Some((offset, _, limit)) = program(ui) else {
-        return false;
-    };
-    let from = crate::root::player::seek_target_untracked(ui).unwrap_or_else(|| {
-        let played = i32::try_from(
-            crate::root::player::player(ui)
-                .main()
-                .position_ms
-                .get_untracked()
-                / 1000,
-        )
-        .unwrap_or(i32::MAX);
-        offset.saturating_add(played)
-    });
-    crate::playback::interruption::viewer_acted(ui);
-    crate::root::player::command(
-        ui,
-        crate::root::player::PlayerCommand::SetSeekTarget(Some((from + delta).clamp(0, limit))),
-    );
-    show_info(ui);
-    commit_later(ui, COMMIT_AFTER);
-    true
-}
-
-/// A seek key: one `step` (seconds, negative back), or a multiple of it
-/// while the key is held (`repeat`: an auto-repeat); some repeats take
-/// no step. False when nothing plays from the archive.
-pub fn key(ui: nsh_core::prelude::Owner, step: i32, repeat: bool) -> bool {
-    let factor = HOLD.with(|h| {
-        let mut hold = h.get();
-        let factor = hold.step(step, repeat, crate::root::shared::now_ms(ui));
-        h.set(hold);
-        factor
-    });
-    match factor {
-        Some(f) => self::step(ui, step.saturating_mul(f)),
-        None => program(ui).is_some() || crate::playback::on_demand::seekable(ui),
-    }
-}
-
 /// A seek is being chosen (the archive has not reopened there yet).
-pub fn pending(owner: Owner) -> bool {
-    crate::root::player::seek_target_untracked(owner).is_some()
+pub(crate) fn pending(player: PlayerStore) -> bool {
+    player.seek_target_untracked().is_some()
 }
 
 /// Retires the old archive's draft whenever playback changes or stops.
-pub(crate) fn cancel(owner: Owner) {
-    if pending(owner) {
+pub(crate) fn cancel(player: PlayerStore) {
+    if pending(player) {
         PRESSES.with(|p| p.set(p.get().wrapping_add(1)));
-        crate::root::player::command(
+        player.command(PlayerCommand::SetSeekTarget(None));
+    }
+}
+
+/// Runtime and existing workflows used by the seek controller.
+#[derive(Clone)]
+pub(crate) struct SeekHooks {
+    pub(crate) schedule: fn() -> Rc<dyn Schedule>,
+    pub(crate) on_demand_step: Rc<dyn Fn(i32) -> bool>,
+    pub(crate) on_demand_seek_to: Rc<dyn Fn(u64) -> bool>,
+    pub(crate) captures: Rc<dyn Fn() -> bool>,
+    pub(crate) play: Rc<dyn Fn(usize, Playback)>,
+}
+
+/// Controls one window's seek draft and timer.
+#[derive(Clone)]
+pub(crate) struct SeekController {
+    owner: Owner,
+    player: PlayerStore,
+    native: Player,
+    shared: SharedStore,
+    chrome: ChromeStore,
+    panels: PanelsStore,
+    hooks: SeekHooks,
+}
+
+impl SeekController {
+    pub(crate) fn new(
+        owner: Owner,
+        player: PlayerStore,
+        native: Player,
+        shared: SharedStore,
+        chrome: ChromeStore,
+        panels: PanelsStore,
+        hooks: SeekHooks,
+    ) -> Self {
+        Self {
             owner,
-            crate::root::player::PlayerCommand::SetSeekTarget(None),
-        );
-    }
-}
-
-/// OK while a seek is being chosen: the archive opens there now.
-pub fn commit_now(ui: nsh_core::prelude::Owner) {
-    PRESSES.with(|p| p.set(p.get() + 1));
-    commit(ui);
-}
-
-/// The program playing from the archive: its length in seconds and how
-/// far into it a seek may go now. `None` unless one plays.
-pub fn span(owner: Owner) -> Option<(i32, i32)> {
-    if crate::playback::on_demand::active(owner) {
-        if !crate::playback::on_demand::seekable(owner) {
-            return None;
+            player,
+            native,
+            shared,
+            chrome,
+            panels,
+            hooks,
         }
-        let (_, length) = elapsed(owner)?;
-        return (length > 0).then_some((length, length));
     }
-    program(owner).map(|(_, length, limit)| (length, limit))
-}
 
-/// A seek to `target` seconds into the archived program being chosen
-/// (the play bar's progress bar under a finger or the mouse, within
-/// [`span`]'s limit): shown at once, opened once `commit` says so or the
-/// pointer pauses.
-pub fn to(ui: nsh_core::prelude::Owner, target: i32, commit_now: bool) {
-    if crate::playback::on_demand::active(ui) {
-        crate::playback::on_demand::seek_to(ui, target.max(0) as u64 * 1000);
-        return;
+    /// The archived program playing: its start and length in seconds and how
+    /// far into it the archive can go now.
+    fn program(&self) -> Option<(i32, i32, i32)> {
+        let channel = self.player.playing_untracked()?;
+        let Playback::CatchUp { start, offset } = self.player.playback_untracked() else {
+            return None;
+        };
+        let schedule = (self.hooks.schedule)();
+        let p = schedule.program_at(channel, start);
+        let length = (p.end - p.start) * 60;
+        let aired = crate::kit::clock::wall_unix() - iptv_core::guide::unix_of(&*schedule, p.start);
+        let limit = length.min(i32::try_from(aired).unwrap_or(i32::MAX)) - END_MARGIN;
+        Some((offset, length, limit.max(0)))
     }
-    crate::playback::interruption::viewer_acted(ui);
-    crate::root::player::command(
-        ui,
-        crate::root::player::PlayerCommand::SetSeekTarget(Some(target.max(0))),
-    );
-    commit_later(
-        ui,
-        if commit_now {
+
+    /// Seconds into the archived program: the seek being chosen, else where
+    /// the stream is. `None` unless a program plays from the archive.
+    pub(crate) fn elapsed(&self) -> Option<(i32, i32)> {
+        if crate::playback::on_demand::active_for(self.native) {
+            let t = self.native.main().timeline.get();
+            return Some((
+                i32::try_from(t.position_ms / 1000).unwrap_or(i32::MAX),
+                i32::try_from(t.duration_ms.unwrap_or(0) / 1000).unwrap_or(i32::MAX),
+            ));
+        }
+        let Playback::CatchUp { offset, start } = self.player.playback() else {
+            return None;
+        };
+        let channel = self.player.playing()?;
+        let p = (self.hooks.schedule)().program_at(channel, start);
+        let length = (p.end - p.start) * 60;
+        let at = self.player.seek_target().unwrap_or_else(|| {
+            let played =
+                i32::try_from(self.native.main().position_ms.get() / 1000).unwrap_or(i32::MAX);
+            offset.saturating_add(played)
+        });
+        Some((at.clamp(0, length), length))
+    }
+
+    /// Moves the seek target by `delta` seconds; the archive reopens there
+    /// once the keys pause. False when nothing plays from the archive.
+    pub(crate) fn step(&self, delta: i32) -> bool {
+        if crate::playback::on_demand::active_for(self.native) {
+            let moved = (self.hooks.on_demand_step)(delta);
+            if moved {
+                self.show_info();
+            }
+            return moved;
+        }
+        let Some((offset, _, limit)) = self.program() else {
+            return false;
+        };
+        let from = self.player.seek_target_untracked().unwrap_or_else(|| {
+            let played = i32::try_from(self.native.main().position_ms.get_untracked() / 1000)
+                .unwrap_or(i32::MAX);
+            offset.saturating_add(played)
+        });
+        self.player.command(PlayerCommand::ViewerActed);
+        self.player.command(PlayerCommand::SetSeekTarget(Some(
+            (from + delta).clamp(0, limit),
+        )));
+        self.show_info();
+        self.commit_later(COMMIT_AFTER);
+        true
+    }
+
+    /// A seek key: one `step` (seconds, negative back), or a multiple of it
+    /// while the key is held (`repeat`: an auto-repeat); some repeats take
+    /// no step. False when nothing plays from the archive.
+    pub(crate) fn key(&self, step: i32, repeat: bool) -> bool {
+        let factor = HOLD.with(|h| {
+            let mut hold = h.get();
+            let factor = hold.step(step, repeat, self.shared.now_ms());
+            h.set(hold);
+            factor
+        });
+        match factor {
+            Some(f) => self.step(step.saturating_mul(f)),
+            None => {
+                self.program().is_some() || crate::playback::on_demand::seekable_for(self.native)
+            }
+        }
+    }
+
+    /// OK while a seek is being chosen: the archive opens there now.
+    pub(crate) fn commit_now(&self) {
+        PRESSES.with(|p| p.set(p.get() + 1));
+        self.commit();
+    }
+
+    pub(crate) fn pending(&self) -> bool {
+        pending(self.player)
+    }
+
+    /// The program playing from the archive: its length in seconds and how
+    /// far into it a seek may go now. `None` unless one plays.
+    pub(crate) fn span(&self) -> Option<(i32, i32)> {
+        if crate::playback::on_demand::active_for(self.native) {
+            if !crate::playback::on_demand::seekable_for(self.native) {
+                return None;
+            }
+            let (_, length) = self.elapsed()?;
+            return (length > 0).then_some((length, length));
+        }
+        self.program().map(|(_, length, limit)| (length, limit))
+    }
+
+    /// A seek to `target` seconds into the archived program being chosen
+    /// (the play bar's progress bar under a finger or the mouse, within
+    /// [`Self::span`]'s limit): shown at once, opened once `commit` says so or the
+    /// pointer pauses.
+    pub(crate) fn to(&self, target: i32, commit_now: bool) {
+        if crate::playback::on_demand::active_for(self.native) {
+            (self.hooks.on_demand_seek_to)(target.max(0) as u64 * 1000);
+            return;
+        }
+        self.player.command(PlayerCommand::ViewerActed);
+        self.player
+            .command(PlayerCommand::SetSeekTarget(Some(target.max(0))));
+        self.commit_later(if commit_now {
             Duration::ZERO
         } else {
             COMMIT_AFTER
-        },
-    );
-}
-
-/// Opens the archive at the target after `wait`, unless another seek came.
-fn commit_later(ui: nsh_core::prelude::Owner, wait: Duration) {
-    let press = PRESSES.with(|p| {
-        p.set(p.get() + 1);
-        p.get()
-    });
-    ui.run(|| {
-        let _task = set_timeout(wait, move || {
-            if PRESSES.with(Cell::get) == press {
-                commit(ui);
-            }
         });
-    });
-}
-
-/// The info card shows where a remote's seek goes; a pointer's shows on
-/// the play bar.
-fn show_info(ui: nsh_core::prelude::Owner) {
-    if crate::root::chrome::keys_shown(ui) && !crate::root::play_bar::captures(ui) {
-        crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowInfo);
     }
-}
 
-/// Opens the archive at the chosen target.
-fn commit(ui: nsh_core::prelude::Owner) {
-    let Some(target) = crate::root::player::seek_target_untracked(ui) else {
-        return;
-    };
-    let (Some(channel), Playback::CatchUp { start, .. }) = (
-        crate::root::player::playing_untracked(ui),
-        crate::root::player::playback_untracked(ui),
-    ) else {
-        crate::root::player::command(ui, crate::root::player::PlayerCommand::SetSeekTarget(None));
-        return;
-    };
-    let Some(player) = crate::root::player::try_player(ui) else {
-        return;
-    };
-    log::info!("iptv seek: catch-up to {target} s into the program");
-    player.main().position_ms.set(0);
-    crate::playback::player::play(
-        ui,
-        channel,
-        Playback::CatchUp {
-            start,
-            offset: target,
-        },
-    );
-    crate::root::player::command(ui, crate::root::player::PlayerCommand::SetSeekTarget(None));
-    show_info(ui);
+    /// Opens the archive at the target after `wait`, unless another seek came.
+    fn commit_later(&self, wait: Duration) {
+        let press = PRESSES.with(|p| {
+            p.set(p.get() + 1);
+            p.get()
+        });
+        let seek = self.clone();
+        self.owner.run(|| {
+            let _task = set_timeout(wait, move || {
+                if seek.owner.is_live() && PRESSES.with(Cell::get) == press {
+                    seek.commit();
+                }
+            });
+        });
+    }
+
+    /// The info card shows where a remote's seek goes; a pointer's shows on
+    /// the play bar.
+    fn show_info(&self) {
+        if self.chrome.keys_shown() && !(self.hooks.captures)() {
+            self.panels.command(PanelCommand::ShowInfo);
+        }
+    }
+
+    /// Opens the archive at the chosen target.
+    fn commit(&self) {
+        let Some(target) = self.player.seek_target_untracked() else {
+            return;
+        };
+        let (Some(channel), Playback::CatchUp { start, .. }) = (
+            self.player.playing_untracked(),
+            self.player.playback_untracked(),
+        ) else {
+            self.player.command(PlayerCommand::SetSeekTarget(None));
+            return;
+        };
+        log::info!("iptv seek: catch-up to {target} s into the program");
+        self.native.main().position_ms.set(0);
+        (self.hooks.play)(
+            channel,
+            Playback::CatchUp {
+                start,
+                offset: target,
+            },
+        );
+        if self.owner.is_live() {
+            self.player.command(PlayerCommand::SetSeekTarget(None));
+            self.show_info();
+        }
+    }
 }
 
 /// `m:ss` or `h:mm:ss`.
 #[cfg(test)]
 mod tests {
     use crate::kit::clock::hms;
-    use crate::stores::player::PlayerCommand;
-    use crate::stores::window::FixtureStores;
     use iptv_settings::Value;
-    use nsh_core::element::{Root, create_root};
 
     use super::*;
-
-    #[component]
-    fn SeekTimerHarness() -> impl IntoElement {
-        let main_owner = Owner::current();
-        let (main, _) = crate::root::player::build_player_store();
-        FixtureStores::default().with(main).provide();
-        let (secondary_owner, secondary) = create_root(|| {
-            let (secondary, _) = crate::root::player::build_secondary_player_store(main_owner, 1);
-            FixtureStores::default().with(secondary).provide();
-            secondary
-        });
-        cleanup(move || {
-            if secondary_owner.is_live() {
-                secondary_owner.dispose();
-            }
-        });
-        view()
-            .child(
-                view()
-                    .label("Arm seek")
-                    .w(px(220.))
-                    .h(px(40.))
-                    .on_press(move || {
-                        main.command(PlayerCommand::SetSeekTarget(Some(200)));
-                        commit_later(main_owner, COMMIT_AFTER);
-                    }),
-            )
-            .child(
-                view()
-                    .label("Arm and retire secondary")
-                    .w(px(220.))
-                    .h(px(40.))
-                    .on_press(move || {
-                        main.command(PlayerCommand::SetSeekTarget(Some(333)));
-                        secondary.command(PlayerCommand::SetSeekTarget(Some(400)));
-                        commit_later(secondary_owner, COMMIT_AFTER);
-                        secondary_owner.dispose();
-                    }),
-            )
-            .child(text(move || match main.seek_target() {
-                Some(target) => format!("Main seek {target}"),
-                None => "Main seek clear".to_owned(),
-            }))
-    }
-
-    #[test]
-    fn seek_timer_runs_on_its_live_window_and_leaves_main_alone_after_secondary_close() {
-        let mut config = nsh_engine::EngineConfig::new(Root::of::<SeekTimerHarness>());
-        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
-        let mut app = nsh_testing::Headless::start(config).unwrap();
-        app.wait_for("text:Main seek clear").unwrap();
-        app.press("label:Arm seek").unwrap();
-        app.wait_for("text:Main seek 200").unwrap();
-        app.fast_forward(COMMIT_AFTER).unwrap();
-        app.wait_for("text:Main seek clear").unwrap();
-
-        app.press("label:Arm and retire secondary").unwrap();
-        app.fast_forward(COMMIT_AFTER).unwrap();
-        app.wait_for("text:Main seek 333").unwrap();
-    }
 
     #[test]
     fn steps_follow_the_settings() {
@@ -357,3 +335,7 @@ mod tests {
         assert_eq!(hms(-5), "0:00");
     }
 }
+
+#[cfg(test)]
+#[path = "../stores/fakes/seek_timer.rs"]
+mod timer_tests;

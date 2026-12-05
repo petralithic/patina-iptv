@@ -320,6 +320,10 @@ impl<'a> Walk<'a> {
                 let name = member_name(&field.member);
                 match self.infer(&field.base)? {
                     Value::Window => self.index.named_value(self.index.window.get(&name)?),
+                    Value::Controller(ty) => {
+                        let field = self.index.structs.get(&ty)?.fields.get(&name)?;
+                        self.index.value(field, self.imports, &self.module)
+                    }
                     Value::Facts(ty) => {
                         let info = self.index.structs.get(&ty)?;
                         let field = info.fields.get(&name)?;
@@ -439,7 +443,7 @@ impl<'a> Walk<'a> {
         if let Some(key) = self.root_key(path) {
             if matches!(
                 self.index.root_returns.get(&key),
-                Some(Value::Facts(_) | Value::Projection(_, _) | Value::Kit)
+                Some(Value::Facts(_) | Value::Controller(_) | Value::Projection(_, _) | Value::Kit)
             ) {
                 return None;
             }
@@ -501,6 +505,11 @@ impl<'a> Walk<'a> {
             }
             Value::Projection(owner, symbol) if !option_method(&method) => {
                 Some(Operation::new(owner, format!("{symbol}.{method}")))
+            }
+            Value::Controller(ty) if !option_method(&method) => {
+                let module = self.index.controllers.get(&ty)?;
+                let owner = &self.index.structs.get(&ty)?.owner;
+                Some(Operation::new(owner, format!("{module}::{method}")))
             }
             Value::Facts(ty)
                 if !option_method(&method)

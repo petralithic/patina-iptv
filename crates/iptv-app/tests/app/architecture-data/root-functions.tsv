@@ -282,7 +282,7 @@ root/pip.rs	ui_shown	feature-operation	-
 root/play_bar.rs	activate	builder-or-workflow	-
 root/play_bar.rs	bind	builder-or-workflow	-
 root/play_bar.rs	build_play_bar_store	builder-or-workflow	-
-root/play_bar.rs	captures	feature-operation	-
+root/play_bar.rs	captures	forwarder	-
 root/play_bar.rs	height	feature-operation	-
 root/play_bar.rs	hide	entry-point	-
 root/play_bar.rs	holding_untracked	entry-point	-
@@ -301,6 +301,8 @@ root/play_bar.rs	used	feature-operation	-
 root/player.rs	backdrop_clear	builder-or-workflow	-
 root/player.rs	build_player_store	builder-or-workflow	-
 root/player.rs	build_secondary_player_store	builder-or-workflow	-
+root/player.rs	build_seek_controller	builder-or-workflow	-
+root/player.rs	cancel_seek	feature-operation	-
 root/player.rs	command	entry-point	-
 root/player.rs	facts	builder-or-workflow	-
 root/player.rs	layout_rect	builder-or-workflow	-
@@ -314,7 +316,8 @@ root/player.rs	player	builder-or-workflow	-
 root/player.rs	playing	feature-operation	-
 root/player.rs	playing_untracked	feature-operation	-
 root/player.rs	report_interruption	feature-operation	-
-root/player.rs	seek_target	feature-operation	-
+root/player.rs	seek_controller	builder-or-workflow	-
+root/player.rs	seek_target	forwarder	-
 root/player.rs	seek_target_untracked	feature-operation	-
 root/player.rs	set_surface_channel	feature-operation	-
 root/player.rs	surface	feature-operation	-

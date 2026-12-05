@@ -117,6 +117,43 @@ pub(crate) fn try_player(owner: Owner) -> Option<Player> {
     owner.run(use_context::<Player>)
 }
 
+pub(crate) fn build_seek_controller(
+    owner: Owner,
+    store: PlayerStore,
+    native: Player,
+    shared: crate::stores::shared::SharedStore,
+    chrome: crate::stores::chrome::ChromeStore,
+    panels: crate::stores::panels::PanelsStore,
+) -> crate::playback::seek::SeekController {
+    crate::playback::seek::SeekController::new(
+        owner,
+        store,
+        native,
+        shared,
+        chrome,
+        panels,
+        crate::playback::seek::SeekHooks {
+            schedule: crate::wiring::runtime_owner::schedule,
+            on_demand_step: Rc::new(move |delta| crate::playback::on_demand::step(owner, delta)),
+            on_demand_seek_to: Rc::new(move |ms| crate::playback::on_demand::seek_to(owner, ms)),
+            captures: Rc::new(move || crate::root::play_bar::captures(owner)),
+            play: Rc::new(move |channel, playback| {
+                crate::playback::player::play(owner, channel, playback);
+            }),
+        },
+    )
+}
+
+pub(crate) fn seek_controller(owner: Owner) -> Option<crate::playback::seek::SeekController> {
+    owner.run(WindowSet::lookup).seek_controller()
+}
+
+pub(crate) fn cancel_seek(owner: Owner) {
+    if let Some(store) = store(owner) {
+        crate::playback::seek::cancel(store);
+    }
+}
+
 pub(crate) fn set_surface_channel(owner: Owner, surface: usize, channel: Option<usize>) {
     if let Some(p) = try_player(owner) {
         p.stream(surface).channel.set(channel);

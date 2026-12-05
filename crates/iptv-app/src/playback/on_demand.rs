@@ -2,14 +2,21 @@
 use nsh_core::prelude::Owner;
 
 pub fn active(owner: Owner) -> bool {
-    let p = crate::root::player::player(owner);
-    p.recorded.with(Option::is_some) || p.vod.with(Option::is_some)
+    active_for(crate::root::player::player(owner))
+}
+
+pub(crate) fn active_for(player: super::player::Player) -> bool {
+    player.recorded.with(Option::is_some) || player.vod.with(Option::is_some)
 }
 pub fn seekable(owner: Owner) -> bool {
-    let stream = crate::root::player::player(owner).main();
+    seekable_for(crate::root::player::player(owner))
+}
+
+pub(crate) fn seekable_for(player: super::player::Player) -> bool {
+    let stream = player.main();
     let published = stream.native_published();
     let seekable = stream.timeline.with(|timeline| timeline.seekable);
-    active(owner) && published && seekable
+    active_for(player) && published && seekable
 }
 
 pub fn seek_to(ui: nsh_core::prelude::Owner, ms: u64) -> bool {

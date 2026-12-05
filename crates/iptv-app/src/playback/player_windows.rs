@@ -536,6 +536,7 @@ fn player_content(
         player: _local_player,
         player_windows: _local_player_windows,
         search: local_search,
+        seek_controller: _,
         shared: local_shared,
     } = *install_stores(local, parent, surface);
     let local_kit =

@@ -1065,6 +1065,46 @@ fn a_signal_waking_a_store_and_returned_by_a_hook_is_one_crossing() {
 }
 
 #[test]
+fn playback_controllers_keep_the_store_methods_and_the_consumer_operation() {
+    let result = crossings(&[
+        ("stores/player.rs", "player", "struct PlayerStore;"),
+        (
+            "playback/seek.rs",
+            "playback",
+            r#"
+                struct SeekController { player: PlayerStore }
+                struct SeekHooks { play: Rc<dyn Fn()> }
+                impl SeekController {
+                    fn elapsed(&self) -> Option<usize> { self.player.playing() }
+                }
+            "#,
+        ),
+        ("playback/player.rs", "playback", "pub fn play() {}"),
+        (
+            "root/play_bar.rs",
+            "play_bar",
+            r#"
+                struct PlayBarHooks { progress: Rc<dyn Fn() -> Option<usize>> }
+                pub fn controller() -> Option<SeekController> { None }
+                fn compose() {
+                    PlayBarHooks {
+                        progress: Rc::new(move || controller().and_then(|seek| seek.elapsed())),
+                    };
+                    SeekHooks { play: Rc::new(move || crate::playback::player::play()) };
+                }
+            "#,
+        ),
+    ]);
+    assert_eq!(
+        result,
+        [
+            "play_bar\tplayback\tseek::elapsed\tcallback",
+            "playback\tplayer\tplaying\tmethod",
+        ]
+    );
+}
+
+#[test]
 fn playback_hooks_keep_callback_and_forwarded_window_argument_identities() {
     let result = crossings(&[
         (

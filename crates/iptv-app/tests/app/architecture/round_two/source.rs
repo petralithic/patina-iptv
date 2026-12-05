@@ -231,6 +231,7 @@ pub(super) enum Value {
     Fact(String, String),
     Projection(String, String),
     Facts(String),
+    Controller(String),
     Tuple(Vec<Option<Value>>),
 }
 
@@ -275,6 +276,7 @@ fn pushed_parameter(arg: &FnArg) -> Option<String> {
 #[derive(Default)]
 pub(super) struct Index {
     pub stores: BTreeMap<String, String>,
+    pub controllers: BTreeMap<String, String>,
     pub window: BTreeMap<String, String>,
     pub structs: BTreeMap<String, FieldsInfo>,
     pub hooks: BTreeMap<String, HookInfo>,
@@ -425,6 +427,9 @@ impl Index {
         if let Some(owner) = self.stores.get(name) {
             return Some(Value::Store(owner.clone()));
         }
+        if self.controllers.contains_key(name) {
+            return Some(Value::Controller(name.to_owned()));
+        }
         if matches!(
             name,
             "WindowStores" | "WindowSet" | "MainStores" | "SecondaryStores"
@@ -538,13 +543,19 @@ impl Index {
                         || source.file.starts_with("root/")
                         || source.file == "kit/facts.rs"
                         || source.file.starts_with("playback/")
-                            && item.ident.to_string().ends_with("Hooks")
+                            && (item.ident.to_string().ends_with("Hooks")
+                                || item.ident.to_string().ends_with("Controller"))
                         || source.file == "playback/player.rs"
                             && matches!(item.ident.to_string().as_str(), "Player" | "Stream")) =>
             {
                 let name = item.ident.to_string();
                 if name.ends_with("Store") {
                     self.stores.insert(name.clone(), source.owner.clone());
+                }
+                if name.ends_with("Controller")
+                    && let Some(module) = source.module().strip_prefix("playback::")
+                {
+                    self.controllers.insert(name.clone(), module.to_owned());
                 }
                 if matches!(
                     name.as_str(),

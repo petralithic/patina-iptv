@@ -211,3 +211,20 @@ their three branch-specific listening facts. `VodHooks::where_watched`
 remains the existing VOD workflow with the actual VOD, shell and Chrome
 inputs recorded; its legacy scanner label earns no credit. The other
 49 disputed rows remain outside C3's traced pairs.
+
+### Seek composition on the converted tree
+
+- `root::player::build_seek_controller` binds the window's four stores,
+  existing native Player, timer lifetime and explicit workflows once.
+  The schedule disposition records the lazy provider. The controller
+  retains the exact Player, Chrome, Panels and Shared operations above.
+- `root::player::seek_controller` returns that existing controller to
+  Panels, Play Bar and input. This is the window-boundary resolution in
+  the existing `play_bar → playback / seek::elapsed` disposition.
+- `root::player::cancel_seek` lets the current C1 source-lifetime paths
+  cancel a draft with only PlayerStore. That ingress is recorded with
+  `playback → player / command::PlayerCommand::SetSeekTarget`.
+- The controller takes step and seek-to operations from On Demand, and
+  archive tune from Player. All three stay within playback ownership.
+  The Play Bar capture operation still crosses ownership. The generated
+  rows use callback evidence for Play Bar visibility and runtime schedule.

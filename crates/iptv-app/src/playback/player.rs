@@ -37,7 +37,6 @@ use iptv_presentation::tracks::Choice;
 use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
 
-use crate::playback::seek;
 use crate::root::live_tune::{admit_and_reserve_for_play, admitted as live_admitted, live_target};
 use crate::wiring::runtime_owner::runtime;
 use crate::{Playback, ViewMode};
@@ -89,7 +88,7 @@ pub(crate) fn start_main_admitted(
     crate::playback::interruption::viewer_acted(owner);
     #[cfg(test)]
     observe(owner, StartPhase::ViewerActed);
-    seek::cancel(owner);
+    crate::root::player::cancel_seek(owner);
     #[cfg(test)]
     observe(owner, StartPhase::SeekCancelled);
     crate::playback::on_demand::flush(owner, player, false);
@@ -611,7 +610,7 @@ fn stop_current(ui: nsh_core::prelude::Owner, handoff: Option<&iptv_core::parent
     let Some(native_player) = crate::root::player::try_player(ui) else {
         return;
     };
-    crate::playback::seek::cancel(ui);
+    crate::root::player::cancel_seek(ui);
     native_player.resume.set(false);
     native_player.early.set(None);
     crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
@@ -639,7 +638,7 @@ pub fn play_recording(
     if crate::root::cast::local_blocked(ui) {
         return;
     }
-    crate::playback::seek::cancel(ui);
+    crate::root::player::cancel_seek(ui);
     crate::playback::on_demand::flush(ui, native_player, false);
     native_player.vod.set(None);
     crate::playback::multiview::close(ui);
@@ -685,7 +684,7 @@ pub fn play_vod(
         return;
     }
     crate::playback::interruption::viewer_acted(ui);
-    crate::playback::seek::cancel(ui);
+    crate::root::player::cancel_seek(ui);
     crate::playback::on_demand::flush(ui, native_player, false);
     let resume = playing.progress.resume_ms();
     crate::playback::multiview::close(ui);

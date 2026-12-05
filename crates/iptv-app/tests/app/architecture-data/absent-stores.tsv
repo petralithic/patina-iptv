@@ -222,6 +222,7 @@ play_bar	root/play_bar.rs	bind#1	false
 play_bar	root/play_bar.rs	hide#1	skip-branch
 play_bar	root/play_bar.rs	holding_untracked#1	false
 play_bar	root/play_bar.rs	shown#1	false
+player	root/player.rs	cancel_seek#1	skip-branch
 player	root/player.rs	command#1	skip-branch
 player	root/player.rs	paused#1	false
 player	root/player.rs	paused_untracked#1	false

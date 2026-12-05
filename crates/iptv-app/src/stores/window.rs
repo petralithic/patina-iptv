@@ -5,6 +5,7 @@ use std::rc::Rc;
 use nsh_core::prelude::{Owner, provide_context, use_context};
 
 use crate::playback::picker::Picker;
+use crate::playback::seek::SeekController;
 use crate::stores::backup::BackupStore;
 use crate::stores::cast::CastStore;
 use crate::stores::channels_list::ChannelsListStore;
@@ -70,6 +71,7 @@ pub(crate) struct MainStores {
     pub(crate) recordings: RecordingsStore,
     pub(crate) remote_editor: RemoteEditorStore,
     pub(crate) search: SearchStore,
+    pub(crate) seek_controller: SeekController,
     pub(crate) settings: SettingsStore,
     pub(crate) shared: SharedStore,
     pub(crate) updates: UpdatesStore,
@@ -190,6 +192,7 @@ shared_stores!(
     player: PlayerStore,
     player_windows: PlayerWindowsStore,
     search: SearchStore,
+    seek_controller: SeekController => clone,
     shared: SharedStore,
 );
 
