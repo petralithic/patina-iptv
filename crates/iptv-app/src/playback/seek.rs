@@ -260,9 +260,72 @@ fn commit(ui: nsh_core::prelude::Owner) {
 #[cfg(test)]
 mod tests {
     use crate::kit::clock::hms;
+    use crate::stores::player::PlayerCommand;
+    use crate::stores::window::FixtureStores;
     use iptv_settings::Value;
+    use nsh_core::element::{Root, create_root};
 
     use super::*;
+
+    #[component]
+    fn SeekTimerHarness() -> impl IntoElement {
+        let main_owner = Owner::current();
+        let (main, _) = crate::root::player::build_player_store();
+        FixtureStores::default().with(main).provide();
+        let (secondary_owner, secondary) = create_root(|| {
+            let (secondary, _) = crate::root::player::build_secondary_player_store(main_owner, 1);
+            FixtureStores::default().with(secondary).provide();
+            secondary
+        });
+        cleanup(move || {
+            if secondary_owner.is_live() {
+                secondary_owner.dispose();
+            }
+        });
+        view()
+            .child(
+                view()
+                    .label("Arm seek")
+                    .w(px(220.))
+                    .h(px(40.))
+                    .on_press(move || {
+                        main.command(PlayerCommand::SetSeekTarget(Some(200)));
+                        commit_later(main_owner, COMMIT_AFTER);
+                    }),
+            )
+            .child(
+                view()
+                    .label("Arm and retire secondary")
+                    .w(px(220.))
+                    .h(px(40.))
+                    .on_press(move || {
+                        main.command(PlayerCommand::SetSeekTarget(Some(333)));
+                        secondary.command(PlayerCommand::SetSeekTarget(Some(400)));
+                        commit_later(secondary_owner, COMMIT_AFTER);
+                        secondary_owner.dispose();
+                    }),
+            )
+            .child(text(move || match main.seek_target() {
+                Some(target) => format!("Main seek {target}"),
+                None => "Main seek clear".to_owned(),
+            }))
+    }
+
+    #[test]
+    fn seek_timer_runs_on_its_live_window_and_leaves_main_alone_after_secondary_close() {
+        let mut config = nsh_engine::EngineConfig::new(Root::of::<SeekTimerHarness>());
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.wait_for("text:Main seek clear").unwrap();
+        app.press("label:Arm seek").unwrap();
+        app.wait_for("text:Main seek 200").unwrap();
+        app.fast_forward(COMMIT_AFTER).unwrap();
+        app.wait_for("text:Main seek clear").unwrap();
+
+        app.press("label:Arm and retire secondary").unwrap();
+        app.fast_forward(COMMIT_AFTER).unwrap();
+        app.wait_for("text:Main seek 333").unwrap();
+    }
 
     #[test]
     fn steps_follow_the_settings() {
