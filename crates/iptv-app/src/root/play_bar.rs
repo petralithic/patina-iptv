@@ -129,7 +129,8 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                 on_demand_title: Rc::new(move || crate::playback::on_demand::title(owner)),
                 playing_channel: Rc::new(move || crate::root::player::playing(owner)),
                 pending_channel: Rc::new(move || {
-                    crate::playback::browse_playback::pending_channel(owner)
+                    crate::root::player::browse_controller(owner)
+                        .and_then(|browse| browse.pending_channel())
                 }),
                 playback_kind: Rc::new(move || crate::root::player::playback(owner)),
                 is_paused: Rc::new(move || crate::root::player::paused(owner)),
@@ -333,7 +334,8 @@ impl PlayBarCoord {
         crate::root::shared::guide_data(self.0);
         let schedule = crate::wiring::runtime_owner::schedule();
         if crate::root::player::playback(self.0) == Playback::Live
-            && let Some(channel) = crate::playback::browse_playback::pending_channel(self.0)
+            && let Some(channel) = crate::root::player::browse_controller(self.0)
+                .and_then(|browse| browse.pending_channel())
         {
             return (
                 channel,

@@ -154,6 +154,55 @@ pub(crate) fn cancel_seek(owner: Owner) {
     }
 }
 
+pub(crate) fn build_browse_controller(
+    owner: Owner,
+    guide: crate::stores::guide::GuideStore,
+    chrome: crate::stores::chrome::ChromeStore,
+    channels: crate::stores::channels_list::ChannelsListStore,
+    player: PlayerStore,
+    shared: crate::stores::shared::SharedStore,
+) -> crate::playback::browse_playback::BrowseController {
+    use crate::playback::browse_playback::{BrowseController, BrowseHooks};
+    use crate::shell::ports::playback_input;
+
+    BrowseController::new(
+        owner,
+        guide,
+        chrome,
+        channels,
+        player,
+        shared,
+        BrowseHooks {
+            input_context: Rc::new(move || crate::wiring::navigation::input_context(&owner)),
+            multiview_picking: Rc::new(move || crate::playback::multiview::picking(owner)),
+            list_view: Rc::new(move || crate::guide::lists::view(owner)),
+            focused_channel: Rc::new(move || crate::guide::lists::focused_channel(owner)),
+            schedule: crate::wiring::runtime_owner::schedule,
+            settings: playback_input::settings,
+            channel_of: Rc::new(|key| crate::guide::favorites::channel_of(key)),
+            allow_guide_channel: Rc::new(|channel| {
+                crate::playback::player::allow_guide_channel(channel)
+            }),
+            maybe_open_external: Rc::new(move |channel| {
+                crate::playback::external_player::maybe_open(owner, channel, None)
+            }),
+            play: Rc::new(move |channel, playback| {
+                crate::playback::player::play(owner, channel, playback);
+            }),
+            show_channel: Rc::new(move |channel| crate::guide::lists::show_channel(owner, channel)),
+            info_on_switch: playback_input::info_on_switch,
+            play_bar_shows: Rc::new(move || crate::root::play_bar::shows(owner)),
+            show_playing: Rc::new(move || crate::root::panels::show_playing(owner)),
+        },
+    )
+}
+
+pub(crate) fn browse_controller(
+    owner: Owner,
+) -> Option<crate::playback::browse_playback::BrowseController> {
+    owner.run(WindowSet::lookup).browse_controller()
+}
+
 pub(crate) fn set_surface_channel(owner: Owner, surface: usize, channel: Option<usize>) {
     if let Some(p) = try_player(owner) {
         p.stream(surface).channel.set(channel);
@@ -188,16 +237,8 @@ pub(crate) fn paused_untracked(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.paused_untracked())
 }
 
-pub(crate) fn pending_zap(owner: Owner) -> Option<ZapTarget> {
-    store(owner).and_then(|s| s.pending_zap())
-}
-
 pub(crate) fn pending_zap_untracked(owner: Owner) -> Option<ZapTarget> {
     store(owner).and_then(|s| s.pending_zap_untracked())
-}
-
-pub(crate) fn touch_zapped_untracked(owner: Owner) -> bool {
-    store(owner).is_some_and(|s| s.touch_zapped_untracked())
 }
 
 pub(crate) fn seek_target(owner: Owner) -> Option<i32> {

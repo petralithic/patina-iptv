@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use nsh_core::prelude::{Owner, provide_context, use_context};
 
+use crate::playback::browse_playback::BrowseController;
 use crate::playback::picker::Picker;
 use crate::playback::seek::SeekController;
 use crate::stores::backup::BackupStore;
@@ -43,6 +44,7 @@ use crate::stores::wizard::WizardStore;
 /// The main window installs every production store.
 pub(crate) struct MainStores {
     pub(crate) backup: BackupStore,
+    pub(crate) browse_controller: BrowseController,
     pub(crate) cast: CastStore,
     pub(crate) channels_list: ChannelsListStore,
     pub(crate) chooser: ChooserStore,
@@ -177,6 +179,7 @@ impl WindowLookup {
 }
 
 shared_stores!(
+    browse_controller: BrowseController => clone,
     channels_list: ChannelsListStore,
     chooser: ChooserStore,
     chrome: ChromeStore,

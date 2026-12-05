@@ -99,7 +99,11 @@ pub(crate) fn watch_focused(ui: nsh_core::prelude::Owner) {
             );
             crate::root::panels::show_playing(ui);
         }
-        crate::guide::ProgramSelection::Live => crate::playback::browse_playback::select(ui),
+        crate::guide::ProgramSelection::Live => {
+            if let Some(browse) = crate::root::player::browse_controller(ui) {
+                browse.select();
+            }
+        }
         crate::guide::ProgramSelection::Replay => {
             let list = {
                 let list = crate::root::guide::list_rc_untracked(ui);

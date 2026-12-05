@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use crate::ViewMode;
 use crate::guide::{Pane, lists};
 use crate::kit::{mode, overlay::Overlay};
-use crate::playback::{browse_playback, external_player, multiview};
+use crate::playback::{external_player, multiview};
 use crate::shell::{desktop, exit_confirmation, input, startup_view};
 
 /// How the host leaves the app after the viewer confirmed it, where it
@@ -129,7 +129,9 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
         return true;
     }
     crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
-    browse_playback::activity(ui);
+    if let Some(browse) = crate::root::player::browse_controller(ui) {
+        browse.activity();
+    }
     untracked(|| {
         let top = crate::wiring::navigation::top_overlay(ui);
         let panels = crate::root::panels::shown(ui) != iptv_presentation::panels::Shown::Hidden

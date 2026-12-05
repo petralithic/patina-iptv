@@ -68,7 +68,9 @@ pub fn bind(ui: nsh_core::prelude::Owner) {
         crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::Close);
         crate::playback::player_keys::stop_playback(ui);
         // Nothing autoplays in the hidden window, nor on showing again.
-        crate::playback::browse_playback::hold(ui);
+        if let Some(browse) = crate::root::player::browse_controller(ui) {
+            browse.hold();
+        }
         HIDDEN_BY_CLOSE.with(|hidden| hidden.set(true));
         window.hide();
     };

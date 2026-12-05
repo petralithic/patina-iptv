@@ -382,7 +382,9 @@ fn open_from(
     };
     cancel_pending(ui);
     let ticket = crate::root::external_player::request_untracked(ui);
-    crate::playback::browse_playback::hold(ui);
+    if let Some(browse) = crate::root::player::browse_controller(ui) {
+        browse.hold();
+    }
     let current = move || {
         crate::root::external_player::request_untracked(ui) == ticket
             && group(ui).is_some_and(|(now, _)| now == list)

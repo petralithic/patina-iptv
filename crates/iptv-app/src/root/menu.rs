@@ -58,7 +58,11 @@ pub(crate) fn build_menu_store(
                 crate::root::player::playing_untracked(ui),
             )
         }),
-        hold_browse_playback: Rc::new(move || crate::playback::browse_playback::hold(ui)),
+        hold_browse_playback: Rc::new(move || {
+            if let Some(browse) = crate::root::player::browse_controller(ui) {
+                browse.hold();
+            }
+        }),
         can_open_player_window: Rc::new(move |ch| {
             crate::playback::player_windows::can_open(ui, ch)
         }),

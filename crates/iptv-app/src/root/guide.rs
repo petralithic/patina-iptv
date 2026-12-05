@@ -3,7 +3,6 @@
 use std::rc::Rc;
 
 use iptv_presentation::browse::{Columns, Outcome};
-use iptv_presentation::browse_playback::{BrowsePlayback, Effect as BrowseEffect, PanAnchor};
 use iptv_presentation::guide::{Focus, Pane};
 use iptv_presentation::lists::{ChannelList, ListView};
 use nsh_core::prelude::*;
@@ -97,8 +96,16 @@ fn hooks(owner: Owner) -> GuideHooks {
         }),
         guide_order: Rc::new(move |keys| crate::root::organization::guide_order(owner, keys)),
         guide_order_focus: Rc::new(move || crate::root::organization::guide_order_focus(owner)),
-        browse_dragged: Rc::new(move || crate::playback::browse_playback::dragged(owner)),
-        browse_activity: Rc::new(move || crate::playback::browse_playback::activity(owner)),
+        browse_dragged: Rc::new(move || {
+            if let Some(browse) = crate::root::player::browse_controller(owner) {
+                browse.dragged();
+            }
+        }),
+        browse_activity: Rc::new(move || {
+            if let Some(browse) = crate::root::player::browse_controller(owner) {
+                browse.activity();
+            }
+        }),
         want_page: Rc::new(|minute| {
             let catalog = crate::wiring::runtime_owner::schedule();
             crate::wiring::data::pages::want(&*catalog, minute);
@@ -288,32 +295,6 @@ pub(crate) fn bump_preview_wait(owner: Owner) -> u64 {
 
 pub(crate) fn preview_wait_matches(owner: Owner, generation: u64) -> bool {
     store(owner).is_some_and(|s| s.preview_wait_matches(generation))
-}
-
-pub(crate) fn browse_playback_untracked(owner: Owner) -> BrowsePlayback {
-    store(owner)
-        .map(|s| s.browse_playback_untracked())
-        .unwrap_or_default()
-}
-
-pub(crate) fn browse_deadline_untracked(owner: Owner) -> Option<u64> {
-    store(owner).and_then(|s| s.browse_deadline_untracked())
-}
-
-pub(crate) fn autoplay_held(owner: Owner) -> Option<Option<String>> {
-    store(owner).and_then(|s| s.autoplay_held())
-}
-
-pub(crate) fn pan_anchor(owner: Owner) -> Option<PanAnchor> {
-    store(owner).and_then(|s| s.pan_anchor())
-}
-
-pub(crate) fn pan_anchor_untracked(owner: Owner) -> Option<PanAnchor> {
-    store(owner).and_then(|s| s.pan_anchor_untracked())
-}
-
-pub(crate) fn browse_tick(owner: Owner, now_ms: u64) -> Option<BrowseEffect> {
-    store(owner).and_then(|s| s.browse_tick(now_ms))
 }
 
 pub(crate) fn step_focus(

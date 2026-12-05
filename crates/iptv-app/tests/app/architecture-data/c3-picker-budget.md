@@ -228,3 +228,22 @@ inputs recorded; its legacy scanner label earns no credit. The other
   archive tune from Player. All three stay within playback ownership.
   The Play Bar capture operation still crosses ownership. The generated
   rows use callback evidence for Play Bar visibility and runtime schedule.
+
+### Browse composition on the converted tree
+
+- `root::player::build_browse_controller` wires the five handles, timer
+  lifetime and named callbacks. This is the composition behind
+  `shell → playback / browse_playback::bind`.
+- `root::player::browse_controller` retrieves the held controller at the
+  boundary. The Panels `pending_channel` and other inbound dispositions
+  account for their existing operations on that controller.
+- The tracked settings revision now comes from Shared directly. The
+  existing Guide list and focus workflows remain callbacks, so the
+  projected 34 avoided answers becomes 32. The effect still samples
+  focus/list and playing/kind as before. The stronger effect evidence
+  replaces the old Guide/Player playback trigger's evidence for the same
+  identity.
+- The window supplies Play Bar visibility, Panels banner, input context,
+  the existing Guide projections, and the allowed-channel, external-open
+  and play workflows. The latter three are within playback ownership.
+  The shell ports retain the settings reads. None earns crossing credit.

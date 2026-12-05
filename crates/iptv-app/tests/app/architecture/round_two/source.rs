@@ -277,6 +277,7 @@ fn pushed_parameter(arg: &FnArg) -> Option<String> {
 pub(super) struct Index {
     pub stores: BTreeMap<String, String>,
     pub controllers: BTreeMap<String, String>,
+    pub controller_methods: BTreeSet<(String, String)>,
     pub window: BTreeMap<String, String>,
     pub structs: BTreeMap<String, FieldsInfo>,
     pub hooks: BTreeMap<String, HookInfo>,
@@ -329,6 +330,19 @@ impl Index {
                         let (owner, facts) = match index.value(&item.self_ty, &imports, &module) {
                             Some(Value::Store(owner)) => (owner, false),
                             Some(Value::Facts(ty)) => (ty, true),
+                            Some(Value::Controller(ty)) => {
+                                for method in &item.items {
+                                    if let syn::ImplItem::Fn(method) = method
+                                        && !matches!(method.vis, Visibility::Inherited)
+                                        && !test_only(&method.attrs)
+                                    {
+                                        index
+                                            .controller_methods
+                                            .insert((ty.clone(), method.sig.ident.to_string()));
+                                    }
+                                }
+                                continue;
+                            }
                             _ => continue,
                         };
                         for item in &item.items {

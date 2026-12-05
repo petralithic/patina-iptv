@@ -104,10 +104,6 @@ pub(crate) fn library_shown_untracked(owner: Owner) -> Option<SourceId> {
     store(owner).and_then(|s| s.library_shown_untracked())
 }
 
-pub(crate) fn library_catalog_shown(owner: Owner) -> bool {
-    store(owner).is_some_and(|s| s.library_catalog_shown())
-}
-
 pub(crate) fn library_catalog_shown_untracked(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.library_catalog_shown_untracked())
 }

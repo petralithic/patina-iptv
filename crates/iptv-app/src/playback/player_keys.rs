@@ -243,7 +243,9 @@ pub(crate) fn zap(ui: nsh_core::prelude::Owner, step: isize) {
         return;
     };
     // Hands playback to the viewer once the channel plays (`Ui::play`).
-    crate::playback::browse_playback::zap(ui, to);
+    if let Some(browse) = crate::root::player::browse_controller(ui) {
+        browse.zap(to);
+    }
 }
 
 /// The channel [`zap`] by `step` goes to, if any: also what a swipe over

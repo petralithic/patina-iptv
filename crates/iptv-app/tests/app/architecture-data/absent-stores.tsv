@@ -33,7 +33,6 @@ cast	root/cast.rs	supports#1	true
 cast	root/cast.rs	volume#1	false
 channels_list	root/channels_list.rs	back#1	skip-branch
 channels_list	root/channels_list.rs	close#1	skip-branch
-channels_list	root/channels_list.rs	follow#1	skip-branch
 channels_list	root/channels_list.rs	is_open#1	false
 channels_list	root/channels_list.rs	is_open_untracked#1	false
 channels_list	root/channels_list.rs	key#1	skip-branch
@@ -228,7 +227,6 @@ player	root/player.rs	paused#1	false
 player	root/player.rs	paused_untracked#1	false
 player	root/player.rs	playback#1	Playback::Live
 player	root/player.rs	playback_untracked#1	Playback::Live
-player	root/player.rs	touch_zapped_untracked#1	false
 player_windows	root/player_windows.rs	admit_auxiliary#1	skip-branch
 player_windows	root/player_windows.rs	any_open#1	false
 player_windows	root/player_windows.rs	command#1	skip-branch
@@ -309,7 +307,6 @@ shared	root/shared.rs	guide_data#1	0
 shared	root/shared.rs	guide_pages#1	0
 shared	root/shared.rs	has_vod#1	false
 shared	root/shared.rs	has_vod_untracked#1	false
-shared	root/shared.rs	library_catalog_shown#1	false
 shared	root/shared.rs	library_catalog_shown_untracked#1	false
 shared	root/shared.rs	library_version#1	0
 shared	root/shared.rs	list_version#1	0

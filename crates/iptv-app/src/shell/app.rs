@@ -16,8 +16,8 @@ use crate::library_ui::{
     guide_repair_view, organization_view, playlists_view, wizard_view,
 };
 use crate::playback::{
-    browse_playback, interruption, multiview, multiview_picker, multiview_view, pip, pip_window,
-    play_bar, player, player_panels, player_windows, touch_zap, video,
+    interruption, multiview, multiview_picker, multiview_view, pip, pip_window, play_bar, player,
+    player_panels, player_windows, touch_zap, video,
 };
 use crate::root::live_tune::LiveTuneEpoch;
 use crate::screens::{
@@ -538,6 +538,14 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     let player_windows = crate::root::player_windows::build_player_windows_store();
     let rate_match = crate::root::rate_match::build_rate_match_store(ui, shared.epoch());
     let channels_list = crate::root::channels_list::build_channels_list_store(ui, chrome);
+    let browse_controller = crate::root::player::build_browse_controller(
+        ui,
+        guide_store,
+        chrome,
+        channels_list,
+        player_store,
+        shared,
+    );
     let chooser = crate::root::chooser::build_chooser_store(ui, Rc::clone(&rt));
     let picker = crate::playback::picker::Picker::new(
         main_player.main(),
@@ -570,6 +578,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     });
     let stores = Rc::new(crate::stores::window::MainStores {
         backup,
+        browse_controller: browse_controller.clone(),
         cast,
         channels_list,
         chooser,
@@ -610,7 +619,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     LiveTuneEpoch::new().provide();
     let touch = TouchHook::new(move || crate::root::chrome::touched(ui));
     settings_wiring::bind(ui);
-    browse_playback::bind(ui);
+    browse_controller.bind();
     crate::root::rate_match::bind(ui, rate_match);
     crate::root::multiview::bind_picker(ui);
     crate::root::panels::bind_offered(ui);
@@ -821,6 +830,14 @@ fn install_secondary_window_stores(
         .unwrap_or_else(crate::root::player_windows::build_player_windows_store);
     let local_channels_list =
         crate::root::channels_list::build_channels_list_store(local, local_chrome);
+    let browse_controller = crate::root::player::build_browse_controller(
+        local,
+        local_guide,
+        local_chrome,
+        local_channels_list,
+        local_player,
+        local_shared,
+    );
     let local_chooser = crate::root::chooser::build_chooser_store(local, Rc::clone(&rt));
     let picker = crate::playback::picker::Picker::new(
         local_native_player.main(),
@@ -832,6 +849,7 @@ fn install_secondary_window_stores(
     );
     let local_menu = crate::root::menu::build_menu_store(local, rt, local_player.surface());
     let stores = Rc::new(crate::stores::window::SecondaryStores {
+        browse_controller,
         channels_list: local_channels_list,
         chooser: local_chooser,
         chrome: local_chrome,

@@ -1075,7 +1075,7 @@ fn playback_controllers_keep_the_store_methods_and_the_consumer_operation() {
                 struct SeekController { player: PlayerStore }
                 struct SeekHooks { play: Rc<dyn Fn()> }
                 impl SeekController {
-                    fn elapsed(&self) -> Option<usize> { self.player.playing() }
+                    pub fn elapsed(&self) -> Option<usize> { self.player.playing() }
                 }
             "#,
         ),

@@ -32,6 +32,7 @@ pub(super) struct Call {
 pub(super) struct Hook {
     pub consumer: String,
     pub field: String,
+    pub supplied_port: bool,
     pub calls: Vec<Call>,
     pub returns: Vec<(String, Vec<Call>)>,
     pub enum_params: BTreeSet<String>,
@@ -506,7 +507,12 @@ impl<'a> Walk<'a> {
             Value::Projection(owner, symbol) if !option_method(&method) => {
                 Some(Operation::new(owner, format!("{symbol}.{method}")))
             }
-            Value::Controller(ty) if !option_method(&method) => {
+            Value::Controller(ty)
+                if self
+                    .index
+                    .controller_methods
+                    .contains(&(ty.clone(), method.clone())) =>
+            {
                 let module = self.index.controllers.get(&ty)?;
                 let owner = &self.index.structs.get(&ty)?.owner;
                 Some(Operation::new(owner, format!("{module}::{method}")))
@@ -678,6 +684,9 @@ impl<'a> Walk<'a> {
                 continue;
             };
             let callback = closure(&field.expr);
+            let supplied_port = callback_path(&field.expr).is_some_and(|path| {
+                matches!(self.absolute_path(path).as_slice(), [tree, module, ..] if tree == "shell" && module == "ports")
+            });
             if let Some(callback) = callback {
                 self.transfer_hook_arguments(&hook.owner, callback);
             }
@@ -716,6 +725,7 @@ impl<'a> Walk<'a> {
             self.observations.hooks.push(Hook {
                 consumer: hook.owner.clone(),
                 field: format!("{ty}::{name}"),
+                supplied_port,
                 calls,
                 returns,
                 enum_params,

@@ -520,7 +520,9 @@ fn player_content(
     // catalog and settings are shared; overlays and input state are fresh.
     let local_touch =
         crate::kit::facts::TouchHook::new(move || crate::root::chrome::touched(local));
+    let stores = install_stores(local, parent, surface);
     let crate::stores::window::SecondaryStores {
+        browse_controller: ref local_browse_controller,
         channels_list: local_channels_list,
         chooser: local_chooser,
         chrome: local_chrome,
@@ -538,7 +540,7 @@ fn player_content(
         search: local_search,
         seek_controller: _,
         shared: local_shared,
-    } = *install_stores(local, parent, surface);
+    } = *stores;
     let local_kit =
         crate::kit::facts::Kit::new(local_shared.theme_facts(), local_chrome.input_facts());
     // A window opened on a channel plays it full screen; New window's opens
@@ -716,7 +718,7 @@ fn player_content(
             crate::root::panels::command(local, crate::root::panels::PanelCommand::Hide);
         }
     });
-    crate::playback::browse_playback::bind(local);
+    local_browse_controller.bind();
     crate::root::play_bar::bind(local);
     crate::root::play_bar::pointer_moved(local);
     #[cfg(feature = "test-support")]

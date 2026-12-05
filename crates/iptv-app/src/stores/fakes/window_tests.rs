@@ -124,13 +124,18 @@ fn secondary_fixture(
     let (picker, media, _) = picker::fixture(Some((parent, 1)), chooser, shared);
     assert!(WindowSet::picker(owner).is_none());
     let panels = root::panels::build_panels_store(shared.epoch());
+    let channels_list = root::channels_list::build_channels_list_store(owner, chrome);
+    let guide = root::guide::build_secondary_guide_store(parent, owner);
+    let browse_controller =
+        root::player::build_browse_controller(owner, guide, chrome, channels_list, player, shared);
     let seek_controller =
         root::player::build_seek_controller(owner, player, native, shared, chrome, panels);
     WindowSet::Secondary(Rc::new(SecondaryStores {
-        channels_list: root::channels_list::build_channels_list_store(owner, chrome),
+        browse_controller,
+        channels_list,
         chooser,
         chrome,
-        guide: root::guide::build_secondary_guide_store(parent, owner),
+        guide,
         media,
         menu,
         organization: crate::stores::organization::OrganizationStore::new(
@@ -768,7 +773,7 @@ fn assert_missing_playback_facts(window: Owner) {
     ));
     assert!(!root::player::paused(window));
     assert!(!root::player::paused_untracked(window));
-    assert!(!root::player::touch_zapped_untracked(window));
+    assert!(root::player::browse_controller(window).is_none());
 
     root::player_windows::admit_auxiliary(window, "synthetic".into(), |_| {
         panic!("a missing window store must not admit playback");
@@ -797,7 +802,6 @@ fn assert_missing_playback_facts(window: Owner) {
     assert_eq!(root::shared::settings_version(window), 0);
     assert_eq!(root::shared::now_ms(window), 0);
     assert!(!root::shared::favorites_contains(window, 0));
-    assert!(!root::shared::library_catalog_shown(window));
     assert!(!root::shared::library_catalog_shown_untracked(window));
     assert!(!root::shared::has_vod(window));
     assert!(!root::shared::has_vod_untracked(window));

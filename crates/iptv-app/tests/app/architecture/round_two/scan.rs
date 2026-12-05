@@ -143,6 +143,10 @@ impl<'a> Scan<'a> {
         hook: &Hook,
         variants: &BTreeMap<&str, BTreeSet<(&str, &str)>>,
     ) {
+        if hook.supplied_port {
+            // Live shell ports already have their own inventory.
+            return;
+        }
         let key = (hook.consumer.clone(), hook.field.clone());
         let calls = self.foreign_targets(&hook.consumer, &hook.calls);
         if !hook.dispatch.is_empty() {

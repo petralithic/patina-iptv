@@ -147,7 +147,9 @@ pub(crate) fn build_channels_list_store(
         preview_group: Rc::new(move |entry| crate::guide::lists::preview(ui, entry)),
         play_channel: Rc::new(move |channel| {
             crate::guide::lists::show_channel(ui, channel);
-            crate::playback::browse_playback::select(ui);
+            if let Some(browse) = crate::root::player::browse_controller(ui) {
+                browse.select();
+            }
         }),
         zap: Rc::new(move |by| crate::playback::player_keys::zap(ui, by)),
         toggle_pause: Rc::new(move || {
@@ -161,10 +163,16 @@ pub(crate) fn build_channels_list_store(
         }),
         open_channel_menu: Rc::new(move |channel| {
             crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
-            crate::playback::browse_playback::hold(ui);
+            if let Some(browse) = crate::root::player::browse_controller(ui) {
+                browse.hold();
+            }
             crate::wiring::navigation::open_channel_menu(ui, channel);
         }),
-        on_drag: Rc::new(move || crate::playback::browse_playback::dragged(ui)),
+        on_drag: Rc::new(move || {
+            if let Some(browse) = crate::root::player::browse_controller(ui) {
+                browse.dragged();
+            }
+        }),
     };
     let store = ChannelsListStore::new(LiveChannelsListPort { ui }, hooks);
     effect(move || {
@@ -228,11 +236,5 @@ pub(crate) fn key(owner: Owner, action: Action) {
 pub(crate) fn back(owner: Owner) {
     if let Some(s) = store(owner) {
         s.back();
-    }
-}
-
-pub(crate) fn follow(owner: Owner, channel: usize, list: &Rows) {
-    if let Some(s) = store(owner) {
-        s.follow(channel, list);
     }
 }

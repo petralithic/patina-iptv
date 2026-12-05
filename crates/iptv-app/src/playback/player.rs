@@ -1969,8 +1969,11 @@ mod admitted_start_tests {
                 paused: player::paused_untracked(owner),
                 playback: player::playback_untracked(owner),
                 pending_zap: player::pending_zap_untracked(owner).is_some(),
-                browse_deadline: crate::root::guide::browse_deadline_untracked(owner),
-                touch_zapped: player::touch_zapped_untracked(owner),
+                browse_deadline: owner
+                    .run(crate::stores::window::WindowSet::lookup)
+                    .guide()
+                    .and_then(|guide| guide.browse_deadline_untracked()),
+                touch_zapped: store.touch_zapped_untracked(),
                 resumes_after_interruption: store.resumes_after_interruption(),
                 vod: native_player.vod.with_untracked(Option::is_some),
                 recorded: native_player.recorded.with_untracked(Option::is_some),

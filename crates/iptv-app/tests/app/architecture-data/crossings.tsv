@@ -179,7 +179,7 @@ guide	player	PlaybackFacts::has_active_playback	callback
 guide	player	PlaybackFacts::has_active_playback_untracked	fact
 guide	player	backdrop_clear	callback
 guide	player	layout_rect	callback
-guide	player	playback	trigger
+guide	player	playback	effect
 guide	player	playing	callback
 guide	player	surface	method
 guide	player_windows	sessions	trigger
@@ -541,7 +541,7 @@ playback	guide	command::GuideCommand::ResetBrowsePlayback	enum-variant
 playback	guide	command::GuideCommand::SetBrowsePlayback	enum-variant
 playback	guide	command::GuideCommand::SetPanAnchor	enum-variant
 playback	guide	command::GuideCommand::Tick	enum-variant
-playback	guide	favorites::channel_of	method
+playback	guide	favorites::channel_of	callback
 playback	guide	favorites::favorite_channels	method
 playback	guide	favorites::played	method
 playback	guide	favorites::recent_channels	method
@@ -561,13 +561,13 @@ playback	guide	list_len	method
 playback	guide	list_rc.row_of	fact
 playback	guide	lists::bind_categories	method
 playback	guide	lists::favorites_changed	method
-playback	guide	lists::focused_channel	method
+playback	guide	lists::focused_channel	callback
 playback	guide	lists::forgo_preview	method
 playback	guide	lists::keep_in	method
 playback	guide	lists::restore	method
-playback	guide	lists::show_channel	method
+playback	guide	lists::show_channel	callback
 playback	guide	lists::show_resumed	method
-playback	guide	lists::view	method
+playback	guide	lists::view	callback
 playback	guide	pan_anchor	method
 playback	guide	pan_anchor_untracked	method
 playback	guide	panels::backdrop	method
@@ -615,7 +615,7 @@ playback	panels	command::PanelCommand::Touch	enum-variant
 playback	panels	enabled	workflow
 playback	panels	layer	method
 playback	panels	select	method
-playback	panels	show_playing	workflow
+playback	panels	show_playing	callback
 playback	parental	request_if	method
 playback	pip	active	method
 playback	pip	apply_report	method
@@ -729,7 +729,7 @@ playback	shell	desktop::pointer_forget	method
 playback	shell	desktop::show_main	method
 playback	shell	desktop::with_window	method
 playback	shell	input::bind	method
-playback	shell	input::context	method
+playback	shell	input::context	callback
 playback	shell	input::window	method
 playback	shell	keymap::media_toggle_override	method
 playback	shell	overlays::overlay_open	method

@@ -37,7 +37,6 @@ root/cast.rs	volume	entry-point	The root workflow is invoked with a live or reti
 root/channels_list.rs	back	entry-point	-
 root/channels_list.rs	build_channels_list_store	builder-or-workflow	-
 root/channels_list.rs	close	feature-operation	-
-root/channels_list.rs	follow	feature-operation	-
 root/channels_list.rs	is_open	entry-point	-
 root/channels_list.rs	is_open_untracked	feature-operation	-
 root/channels_list.rs	key	entry-point	-
@@ -101,10 +100,6 @@ root/external_player.rs	request_untracked	feature-operation	-
 root/external_player.rs	supersede	feature-operation	-
 root/favorites_editor.rs	build_favorites_editor_store	builder-or-workflow	-
 root/favorites_editor.rs	close	feature-operation	-
-root/guide.rs	autoplay_held	feature-operation	-
-root/guide.rs	browse_deadline_untracked	feature-operation	-
-root/guide.rs	browse_playback_untracked	feature-operation	-
-root/guide.rs	browse_tick	feature-operation	-
 root/guide.rs	build_guide_store	builder-or-workflow	-
 root/guide.rs	build_secondary_guide_store	builder-or-workflow	-
 root/guide.rs	bump_preview_wait	feature-operation	-
@@ -129,8 +124,6 @@ root/guide.rs	list_entry_untracked	feature-operation	-
 root/guide.rs	list_len	feature-operation	-
 root/guide.rs	list_rc	builder-or-workflow	-
 root/guide.rs	list_rc_untracked	builder-or-workflow	-
-root/guide.rs	pan_anchor	feature-operation	-
-root/guide.rs	pan_anchor_untracked	feature-operation	-
 root/guide.rs	preview_rect	forwarder	-
 root/guide.rs	preview_wait_matches	feature-operation	-
 root/guide.rs	rail_width	entry-point	Organization is mounted for both windows and its edits/settings hooks can outlive a surface callback.
@@ -299,6 +292,8 @@ root/play_bar.rs	shows	builder-or-workflow	-
 root/play_bar.rs	tapped	builder-or-workflow	-
 root/play_bar.rs	used	feature-operation	-
 root/player.rs	backdrop_clear	builder-or-workflow	-
+root/player.rs	browse_controller	builder-or-workflow	-
+root/player.rs	build_browse_controller	builder-or-workflow	-
 root/player.rs	build_player_store	builder-or-workflow	-
 root/player.rs	build_secondary_player_store	builder-or-workflow	-
 root/player.rs	build_seek_controller	builder-or-workflow	-
@@ -308,7 +303,6 @@ root/player.rs	facts	builder-or-workflow	-
 root/player.rs	layout_rect	builder-or-workflow	-
 root/player.rs	paused	feature-operation	-
 root/player.rs	paused_untracked	feature-operation	-
-root/player.rs	pending_zap	feature-operation	-
 root/player.rs	pending_zap_untracked	feature-operation	-
 root/player.rs	playback	feature-operation	-
 root/player.rs	playback_untracked	feature-operation	-
@@ -322,7 +316,6 @@ root/player.rs	seek_target_untracked	feature-operation	-
 root/player.rs	set_surface_channel	feature-operation	-
 root/player.rs	surface	feature-operation	-
 root/player.rs	synthetic_url	feature-operation	-
-root/player.rs	touch_zapped_untracked	feature-operation	-
 root/player.rs	try_player	builder-or-workflow	-
 root/player_windows.rs	admit_auxiliary	feature-operation	-
 root/player_windows.rs	any_open	feature-operation	-
@@ -405,9 +398,8 @@ root/shared.rs	guide_data	feature-operation	-
 root/shared.rs	guide_pages	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
 root/shared.rs	has_vod	feature-operation	-
 root/shared.rs	has_vod_untracked	feature-operation	-
-root/shared.rs	library_catalog_shown	feature-operation	-
 root/shared.rs	library_catalog_shown_untracked	feature-operation	-
-root/shared.rs	library_shown	feature-operation	-
+root/shared.rs	library_shown	forwarder	-
 root/shared.rs	library_shown_untracked	feature-operation	-
 root/shared.rs	library_version	feature-operation	-
 root/shared.rs	list_version	feature-operation	-

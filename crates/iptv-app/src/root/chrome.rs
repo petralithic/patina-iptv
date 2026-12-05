@@ -176,7 +176,9 @@ pub(crate) fn touched(owner: Owner) {
         crate::playback::external_player::cancel_pending(owner);
     }
     crate::root::player::command(owner, crate::root::player::PlayerCommand::CancelPendingZap);
-    crate::playback::browse_playback::activity(owner);
+    if let Some(browse) = crate::root::player::browse_controller(owner) {
+        browse.activity();
+    }
     crate::root::guide::command(owner, crate::root::guide::GuideCommand::ClaimRow);
     apply(owner, ChromeCommand::ApplyLastPress);
 }

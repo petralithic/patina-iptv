@@ -55,7 +55,8 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
             }),
             playing_channel: Rc::new(move || crate::root::player::playing(owner)),
             pending_channel: Rc::new(move || {
-                crate::playback::browse_playback::pending_channel(owner)
+                crate::root::player::browse_controller(owner)
+                    .and_then(|browse| browse.pending_channel())
             }),
             playback_kind: Rc::new(move || crate::root::player::playback(owner)),
             is_paused: Rc::new(move || crate::root::player::paused(owner)),
@@ -255,7 +256,9 @@ fn touch_zap_takes_swipes(owner: Owner) -> bool {
 }
 
 pub(crate) fn touch_zap_touched(owner: Owner) {
-    crate::playback::browse_playback::activity(owner);
+    if let Some(browse) = crate::root::player::browse_controller(owner) {
+        browse.activity();
+    }
     crate::root::chrome::apply(owner, crate::root::chrome::ChromeCommand::UseLastPress);
 }
 
@@ -276,7 +279,9 @@ pub(crate) fn touch_zap_zap(owner: Owner, direction: SwipeDirection) {
     if crate::root::menu::is_description_open_untracked(owner) {
         crate::root::menu::close_description(owner);
     }
-    crate::playback::browse_playback::zap_by(owner, to, true);
+    if let Some(browse) = crate::root::player::browse_controller(owner) {
+        browse.zap_by(to, true);
+    }
     if untracked(|| crate::root::play_bar::shows(owner)) {
         crate::root::play_bar::used(owner);
     } else {
