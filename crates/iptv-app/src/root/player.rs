@@ -303,7 +303,8 @@ impl VideoCoord {
         let Some(player) = try_player(self.0) else {
             return;
         };
-        if !player.stream(surface).accepts_native(None) {
+        let stream = player.stream(surface);
+        if !stream.accepts_native(None) {
             return;
         }
         let (kind, status) = match error {
@@ -311,7 +312,7 @@ impl VideoCoord {
             | PlayerEventError::NoPosition
             | PlayerEventError::NoRenderToken => return,
             PlayerEventError::NoPacing(field) => {
-                crate::playback::pacing::on_malformed(self.0, surface, field);
+                crate::playback::pacing::on_malformed(stream, surface, field);
                 return;
             }
             PlayerEventError::UnknownAction(action) => {
@@ -390,10 +391,10 @@ impl VideoCoord {
                 return;
             }
             PlayerEvent::Tracks(tracks) => {
-                return crate::playback::media::on_tracks(ui, surface, tracks);
+                return crate::playback::media::on_tracks(stream, surface, tracks);
             }
             PlayerEvent::Format { fps, channels } => {
-                return crate::playback::media::on_format(ui, surface, fps, channels);
+                return crate::playback::media::on_format(stream, fps, channels);
             }
             PlayerEvent::Pip {
                 supported,
@@ -408,7 +409,7 @@ impl VideoCoord {
                 if surface == 0 && stream.accepts_native(Some(pacing.token)) {
                     crate::root::rate_match::pacing(ui, &pacing);
                 }
-                return crate::playback::pacing::on_pacing(ui, surface, pacing);
+                return crate::playback::pacing::on_pacing(stream, surface, pacing);
             }
             PlayerEvent::FirstRender { token } => {
                 #[cfg(feature = "test-support")]

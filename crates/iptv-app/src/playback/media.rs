@@ -10,7 +10,7 @@ use iptv_core::tracks::{Kind, Tracks};
 use iptv_presentation::player_info::StreamFormat;
 use iptv_presentation::tracks::Choice;
 
-use nsh_core::prelude::Owner;
+use super::player::Stream;
 
 /// Whether this host can delay the sound (`audioDelay`): mpv on the
 /// desktop, Media3 through the host's delayed audio sink.
@@ -18,8 +18,7 @@ pub const AUDIO_DELAY: bool = true;
 
 /// `surface` opened another stream: its tracks are not known yet and the
 /// choices made for the last one do not apply.
-pub(crate) fn reset(owner: Owner, surface: usize) {
-    let m = crate::root::player::player(owner).stream(surface);
+pub(crate) fn reset(m: Stream, surface: usize) {
     if m.tracks.with_untracked(|t| *t != Tracks::default()) {
         m.tracks.set(Tracks::default());
     }
@@ -29,12 +28,12 @@ pub(crate) fn reset(owner: Owner, surface: usize) {
     if m.format.with_untracked(|f| *f != StreamFormat::default()) {
         m.format.set(StreamFormat::default());
     }
-    crate::playback::pacing::reset(owner, surface);
+    crate::playback::pacing::reset(m, surface);
 }
 
 /// The viewer picked `value` (a track id, `auto` or `off`) for `kind` of
 /// the full-screen player.
-pub(crate) fn choose(stream: super::player::Stream, kind: Kind, value: String) {
+pub(crate) fn choose(stream: Stream, kind: Kind, value: String) {
     log::info!("iptv tracks: {kind:?} → {value}");
     stream.choice.update(|c| match kind {
         Kind::Video => c.video = value,
@@ -44,27 +43,24 @@ pub(crate) fn choose(stream: super::player::Stream, kind: Kind, value: String) {
 }
 
 /// The host's `tracks` event from `surface`.
-pub(crate) fn on_tracks(owner: Owner, surface: usize, tracks: Tracks) {
+pub(crate) fn on_tracks(m: Stream, surface: usize, tracks: Tracks) {
     log::info!(
         "iptv tracks {surface}: {} video, {} audio, {} subtitles",
         tracks.video.len(),
         tracks.audio.len(),
         tracks.text.len()
     );
-    let m = crate::root::player::player(owner).stream(surface);
     if m.tracks.with_untracked(|t| *t != tracks) {
         m.tracks.set(tracks);
     }
 }
 
-/// The host's `format` event from `surface`: whichever of `fps` and
-/// `channels` it knows.
-pub(crate) fn on_format(owner: Owner, surface: usize, fps: Option<f64>, channels: Option<u32>) {
-    let m = crate::root::player::player(owner).stream(surface);
+/// The host's `format` event for the stream, with its known FPS or channel count.
+pub(crate) fn on_format(m: Stream, fps: Option<f64>, channels: Option<u32>) {
     let mut f = m.format.get_untracked();
     // The declared rate yields to the measured one (`pacing`) for the
     // source it was measured on.
-    if let Some(fps) = fps.filter(|_| !crate::playback::pacing::has_rate(owner, surface)) {
+    if let Some(fps) = fps.filter(|_| !crate::playback::pacing::has_rate(m)) {
         f.fps = fps as f32;
     }
     if let Some(channels) = channels {

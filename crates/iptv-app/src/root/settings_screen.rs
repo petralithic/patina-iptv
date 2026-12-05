@@ -22,6 +22,7 @@ pub(crate) fn build_settings_store(
     ui: nsh_core::prelude::Owner,
     rt: Rc<Runtime>,
     playlists: crate::stores::playlists::PlaylistsStore,
+    player: crate::playback::player::Player,
 ) -> SettingsStore {
     let hooks = SettingsHooks {
         request_parental_settings: Rc::new(move |done| {
@@ -84,7 +85,7 @@ pub(crate) fn build_settings_store(
                 .history
                 .set(iptv_presentation::playback::ChannelHistory::default());
         }),
-        pacing_so_far: Rc::new(move || crate::playback::pacing::so_far(ui)),
+        pacing_so_far: Rc::new(move || crate::playback::pacing::so_far(&player)),
         format_timestamp: Rc::new(|unix| {
             crate::guide::clock::label(unix, crate::guide::clock::wall_unix())
         }),

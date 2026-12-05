@@ -765,7 +765,7 @@ fn close(owner: Owner, surface: usize) {
     if stream.size.with_untracked(Option::is_some) {
         stream.size.set(None);
     }
-    crate::playback::media::reset(owner, surface);
+    crate::playback::media::reset(stream, surface);
 }
 
 /// Resume through fresh authorization, separate from transport recovery/backoff.
@@ -1425,7 +1425,7 @@ fn publish_source(ui: Owner, player: Player, surface: usize, session: u64, sourc
         stream.timeline.set(Default::default());
         stream.seek.set(None);
         // A new stream: its own tracks, from the default choices.
-        crate::playback::media::reset(ui, surface);
+        crate::playback::media::reset(stream, surface);
         stream.source.set(Some(source));
     });
     log::debug!(target: "iptv_app::source_publication", "published source to player");
@@ -2206,7 +2206,7 @@ mod native_pacing_tests {
         let runtime = Runtime::default();
         let _entered = runtime.enter();
         let observations = Rc::new(RefCell::new(Vec::new()));
-        let (owner, send) = create_root(|| {
+        let (owner, (player, send)) = create_root(|| {
             let (store, player) = build_player_store();
             FixtureStores::default().with(store).provide();
             let native_event = store.hooks().on_native_event.clone();
@@ -2234,7 +2234,7 @@ mod native_pacing_tests {
             };
             publish(7);
             send(pacing(7, 24.0));
-            crate::playback::media::reset(Owner::current(), 0);
+            crate::playback::media::reset(stream, 0);
             publish(8);
             send(PlayerEvent::Format {
                 fps: Some(30.0),
@@ -2251,7 +2251,7 @@ mod native_pacing_tests {
                     .borrow_mut()
                     .push((format.fps, format.channels, report));
             });
-            send
+            (player, send)
         });
 
         assert_eq!(*observations.borrow(), [(30.0, 2, None)]);
@@ -2263,7 +2263,7 @@ mod native_pacing_tests {
             observations.borrow().is_empty(),
             "a late report must not write visible state"
         );
-        let log = crate::playback::pacing::so_far(owner);
+        let log = crate::playback::pacing::so_far(&player);
         assert!(log.iter().any(|line| line.contains("token 7, 2 windows")));
 
         send(pacing(8, 50.0));

@@ -162,7 +162,6 @@ playback/interruption.rs	root::player::command
 playback/interruption.rs	root::player::paused
 playback/interruption.rs	root::player::player
 playback/interruption.rs	root::player::report_interruption
-playback/media.rs	root::player::player
 playback/multiview.rs	root::cast::is_remote
 playback/multiview.rs	root::channels_list::close
 playback/multiview.rs	root::chrome::keys_shown
@@ -242,7 +241,6 @@ playback/multiview_view/menu.rs	stores::multiview::MultiviewStore
 playback/on_demand.rs	root::player::player
 playback/on_demand.rs	root::player::try_player
 playback/on_demand.rs	root::vod::observe
-playback/pacing.rs	root::player::player
 playback/picker.rs	root::play_bar::activate
 playback/picker.rs	root::play_bar::label
 playback/picker.rs	root::play_bar::overflow
