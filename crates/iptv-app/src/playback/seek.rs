@@ -46,10 +46,6 @@ pub fn steps_of(s: &Settings) -> Steps {
     }
 }
 
-/// The current steps.
-pub fn steps() -> Steps {
-    steps_of(&crate::wiring::settings::get())
-}
 /// The archive reopens this long after the last seek key.
 const COMMIT_AFTER: Duration = Duration::from_millis(900);
 /// A seek stops this far before the archive's end (the program's end,

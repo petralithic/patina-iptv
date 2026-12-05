@@ -501,7 +501,9 @@ async fn connect_handoff(
     };
     let previous = PreviousPlayback::capture(ui);
     crate::playback::interruption::viewer_acted(ui);
-    crate::playback::player_keys::stopped_for_external(ui, &target);
+    if let Some(transport) = crate::root::player::transport_controller(ui) {
+        transport.stopped_for_external(&target);
+    }
     owner.retire_viewing_inputs(0).await;
     if !current() {
         return;

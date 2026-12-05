@@ -1363,3 +1363,38 @@ fn a_registered_back_callback_is_not_an_effect_input() {
     ]);
     assert_eq!(result, ["guide\tshared\tdata_version\ttrigger"]);
 }
+
+#[test]
+fn a_playback_hook_bundle_counts_its_foreign_operations_at_composition() {
+    let result = crossings(&[
+        (
+            "playback/input.rs",
+            "playback",
+            r#"
+                pub(crate) struct InputHooks { pub channel: Rc<dyn Fn()> }
+                pub(crate) struct InputController { pub hooks: Rc<InputHooks> }
+            "#,
+        ),
+        (
+            "root/input.rs",
+            "player",
+            r#"
+                use crate::playback::input::InputHooks;
+                pub(crate) fn hooks(guide: GuideStore) -> Rc<InputHooks> {
+                    Rc::new(InputHooks { channel: Rc::new(move || guide.show()) })
+                }
+            "#,
+        ),
+        (
+            "shell/app.rs",
+            "shell",
+            r#"
+                use crate::playback::input::InputController;
+                fn compose(guide: GuideStore) {
+                    InputController { hooks: crate::root::input::hooks(guide) };
+                }
+            "#,
+        ),
+    ]);
+    assert_eq!(result, ["playback\tguide\tshow\tcallback"]);
+}

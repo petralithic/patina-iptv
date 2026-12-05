@@ -8,7 +8,6 @@ use iptv_runtime::Runtime;
 use iptv_runtime::model::SourceId;
 use nsh_core::prelude::*;
 
-use crate::playback::picker::Picker;
 use crate::shell::ports::LiveTaskPort;
 use crate::shell::ports::chooser::LiveChooserPort;
 use crate::stores::chooser::{CastAction, CastQuery, ChooserHooks, ChooserStore};
@@ -16,12 +15,6 @@ use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<ChooserStore> {
     owner.run(WindowSet::lookup).chooser()
-}
-
-impl Picker {
-    pub(crate) fn of(owner: Owner) -> Option<Self> {
-        WindowSet::picker(owner)
-    }
 }
 
 /// Creates a window's [`ChooserStore`] with its live port and hooks.

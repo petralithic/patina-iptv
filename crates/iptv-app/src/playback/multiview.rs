@@ -307,7 +307,12 @@ pub fn key(ui: nsh_core::prelude::Owner, action: Action) {
         Action::ToggleEnlarge => Key::LongOk,
         Action::ShowMenu => Key::Menu,
         Action::Back => Key::Back,
-        Action::Stop => return crate::playback::player_keys::stop_playback(ui),
+        Action::Stop => {
+            if let Some(transport) = crate::root::player::transport_controller(ui) {
+                transport.stop_playback();
+            }
+            return;
+        }
         _ => return,
     };
     let area = untracked(crate::kit::viewport::size);

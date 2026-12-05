@@ -6,6 +6,7 @@ use nsh_core::prelude::{Owner, provide_context, use_context};
 
 use crate::playback::browse_playback::BrowseController;
 use crate::playback::picker::Picker;
+use crate::playback::player_keys::KeyController;
 use crate::playback::seek::SeekController;
 use crate::stores::backup::BackupStore;
 use crate::stores::cast::CastStore;
@@ -57,6 +58,7 @@ pub(crate) struct MainStores {
     pub(crate) guide_assign: GuideAssignStore,
     pub(crate) guide_inspect: GuideInspectStore,
     pub(crate) guide_repair: GuideRepairStore,
+    pub(crate) key_controller: Rc<KeyController>,
     pub(crate) media: MediaStore,
     pub(crate) menu: MenuStore,
     pub(crate) multiview: MultiviewStore,
@@ -184,6 +186,7 @@ shared_stores!(
     chooser: ChooserStore,
     chrome: ChromeStore,
     guide: GuideStore,
+    key_controller: Rc<KeyController> => clone,
     media: MediaStore,
     menu: MenuStore,
     organization: OrganizationStore,

@@ -232,6 +232,7 @@ pub(super) enum Value {
     Projection(String, String),
     Facts(String),
     Controller(String),
+    HookBundle,
     Tuple(Vec<Option<Value>>),
 }
 
@@ -443,6 +444,13 @@ impl Index {
         }
         if self.controllers.contains_key(name) {
             return Some(Value::Controller(name.to_owned()));
+        }
+        if self
+            .hooks
+            .get(name)
+            .is_some_and(|hook| hook.owner == "playback")
+        {
+            return Some(Value::HookBundle);
         }
         if matches!(
             name,

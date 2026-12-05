@@ -44,12 +44,13 @@ use iptv_core::guide::Schedule;
 use iptv_runtime::Runtime;
 use iptv_runtime::model::{ImportErrorKind, ResolveFailure, StreamPurpose};
 
-mod recover;
+pub(crate) mod recover;
 pub(crate) mod resume;
 pub(crate) mod watch_time;
 
+pub use self::recover::failed;
 use recover::{fail, watch_stall};
-pub use recover::{failed, on_error, on_state, retry, retry_surface, surface_failed};
+pub use recover::{on_error, on_state, retry, retry_surface, surface_failed};
 
 /// Starts `channel` live or from the archive.
 pub fn play(owner: Owner, channel: usize, playback: Playback) {
@@ -398,8 +399,9 @@ pub(crate) fn stop_archive_after_clock_edit(
     };
     if let (Some(old), Some(new)) = (before.find_channel(&key), after.find_channel(&key))
         && guide_offset(before, old) != guide_offset(after, new)
+        && let Some(transport) = crate::root::player::transport_controller(ui)
     {
-        crate::playback::player_keys::stopped(ui);
+        transport.stopped();
     }
 }
 
@@ -1834,13 +1836,14 @@ mod pending_archive_regressions {
                 .provide();
             main.command(PlayerCommand::SetPlaying(Some(3)));
             main.command(PlayerCommand::SetPaused(true));
-            let (secondary, ()) = nsh_core::element::create_root(|| {
+            let (secondary, transport) = nsh_core::element::create_root(|| {
                 let (secondary_store, _) = build_secondary_player_store(main_owner, 1);
                 crate::stores::window::FixtureStores::default()
                     .with(secondary_store)
                     .provide();
                 player.stream(1).channel.set(Some(7));
                 assert_eq!(secondary_store.playing_untracked(), Some(7));
+                crate::root::player::transport_controller(Owner::current()).unwrap()
             });
 
             assert_eq!(crate::root::player::surface(secondary), Some(1));
@@ -1849,7 +1852,10 @@ mod pending_archive_regressions {
             assert!(main_owner.is_live());
             let cast_intent = runtime.next_cast_intent();
             with_runtime(runtime.clone(), || {
-                crate::playback::player_keys::stop_playback(secondary);
+                transport.stop_playback();
+                if let Some(transport) = crate::root::player::transport_controller(secondary) {
+                    transport.stop_playback();
+                }
                 start_secondary_admitted(secondary, 7);
                 play(secondary, 7, Playback::Live);
                 retry(secondary);
@@ -1964,11 +1970,11 @@ mod admitted_start_tests {
             let native_player = player::try_player(owner).unwrap();
             observations.borrow_mut().push(StartState {
                 phase,
-                seek: player::seek_target_untracked(owner),
+                seek: store.seek_target_untracked(),
                 playing: player::playing_untracked(owner),
                 paused: player::paused_untracked(owner),
                 playback: player::playback_untracked(owner),
-                pending_zap: player::pending_zap_untracked(owner).is_some(),
+                pending_zap: store.pending_zap_untracked().is_some(),
                 browse_deadline: owner
                     .run(crate::stores::window::WindowSet::lookup)
                     .guide()

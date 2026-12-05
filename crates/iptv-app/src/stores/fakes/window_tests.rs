@@ -130,12 +130,31 @@ fn secondary_fixture(
         root::player::build_browse_controller(owner, guide, chrome, channels_list, player, shared);
     let seek_controller =
         root::player::build_seek_controller(owner, player, native, shared, chrome, panels);
+    let transport_controller =
+        root::player::build_transport_controller(owner, player, Some(chrome), None);
+    let key_controller = Rc::new(crate::playback::player_keys::KeyController {
+        player,
+        native,
+        chrome,
+        panels,
+        channels: channels_list,
+        guide,
+        chooser,
+        recordings: None,
+        search,
+        picker: picker.clone(),
+        transport: transport_controller,
+        seek: seek_controller.clone(),
+        browse: browse_controller.clone(),
+        hooks: root::player::key_hooks(owner),
+    });
     WindowSet::Secondary(Rc::new(SecondaryStores {
         browse_controller,
         channels_list,
         chooser,
         chrome,
         guide,
+        key_controller,
         media,
         menu,
         organization: crate::stores::organization::OrganizationStore::new(
@@ -577,7 +596,12 @@ fn assert_missing_main_only_features(window: Owner) {
     root::cast::select_airplay(window);
     root::cast::bump_airplay_menu(window);
     root::cast::set_paused(window, true);
-    root::cast::stop(window);
+    assert!(
+        window
+            .run(WindowSet::lookup)
+            .main(|main| main.cast)
+            .is_none()
+    );
     root::cast::pairing_key(window, Action::Select);
     root::cast::close_pairing(window);
     root::cast::show_airplay_setup(window);
@@ -689,7 +713,7 @@ fn assert_missing_organization_and_parental_stores(window: Owner) {
 }
 
 fn assert_missing_playback_facts(window: Owner) {
-    use iptv_presentation::panels::{Pick, Shown};
+    use iptv_presentation::panels::Shown;
     assert_eq!(root::chrome::input(window), crate::Input::Keys);
     assert_eq!(root::chrome::input_untracked(window), crate::Input::Keys);
     assert!(!root::chrome::keys_shown(window));
@@ -743,7 +767,7 @@ fn assert_missing_playback_facts(window: Owner) {
         root::panels::shown_untracked(window),
         Shown::Hidden
     ));
-    assert!(matches!(root::panels::select(window), Pick::Nothing));
+    assert!(root::player::key_controller(window).is_none());
     assert!(root::panels::channel_number_digits(window).is_empty());
     assert!(!root::panels::channel_number_active(window));
     assert!(!root::panels::captures_input(window));

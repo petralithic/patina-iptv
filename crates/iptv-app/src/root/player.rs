@@ -4,7 +4,6 @@ use std::rc::Rc;
 
 use iptv_core::interruption::Interruption;
 use iptv_player_mpv::{PlayerEvent, PlayerEventError, PlayerEventKind, SourceProps};
-use iptv_presentation::browse_playback::Target as ZapTarget;
 use iptv_presentation::interruption::Response as InterruptionResponse;
 use nsh_core::prelude::*;
 
@@ -179,7 +178,7 @@ pub(crate) fn build_browse_controller(
             focused_channel: Rc::new(move || crate::guide::lists::focused_channel(owner)),
             schedule: crate::wiring::runtime_owner::schedule,
             settings: playback_input::settings,
-            channel_of: Rc::new(|key| crate::guide::favorites::channel_of(key)),
+            channel_of: crate::guide::favorites::channel_of,
             allow_guide_channel: Rc::new(|channel| {
                 crate::playback::player::allow_guide_channel(channel)
             }),
@@ -201,6 +200,89 @@ pub(crate) fn browse_controller(
     owner: Owner,
 ) -> Option<crate::playback::browse_playback::BrowseController> {
     owner.run(WindowSet::lookup).browse_controller()
+}
+
+pub(crate) fn build_transport_controller(
+    owner: Owner,
+    player: PlayerStore,
+    chrome: Option<crate::stores::chrome::ChromeStore>,
+    cast: Option<crate::stores::cast::CastStore>,
+) -> crate::playback::player_keys::TransportController {
+    use crate::playback::player_keys::{TransportController, TransportHooks};
+    use crate::shell::ports::playback_input;
+
+    TransportController {
+        lifetime: owner,
+        player,
+        chrome,
+        cast,
+        hooks: Rc::new(TransportHooks {
+            input_context: Rc::new(move || crate::wiring::navigation::input_context(&owner)),
+            set_paused: Rc::new(move |paused| crate::playback::player::set_paused(owner, paused)),
+            toggle_pause: Rc::new(move || crate::playback::player::toggle_pause(owner)),
+            stop_surface: Rc::new(move |surface| {
+                crate::playback::player::stop_surface(owner, surface)
+            }),
+            cast_intents: playback_input::cast_intents,
+            external_stop: Rc::new(move || crate::playback::external_player::stop(owner)),
+            close_multiview: Rc::new(move || {
+                crate::playback::multiview::close(owner);
+            }),
+            stop: Rc::new(move || crate::playback::player::stop(owner)),
+            stop_for_handoff: Rc::new(move |target| {
+                crate::playback::player::stop_for_handoff(owner, target)
+            }),
+        }),
+    }
+}
+
+pub(crate) fn key_hooks(owner: Owner) -> Rc<crate::playback::player_keys::KeyHooks> {
+    use crate::playback::player_keys::KeyHooks;
+    use crate::shell::ports::playback_input;
+
+    Rc::new(KeyHooks {
+        choice: playback_input::choice,
+        settings: playback_input::settings,
+        failed: Rc::new(move || crate::playback::player::failed(owner)),
+        retry: Rc::new(move || crate::playback::player::recover::retry(owner)),
+        play_bar_remote: Rc::new(move || crate::root::play_bar::remote(owner)),
+        previous_channel: Rc::new(move || crate::playback::player::previous_channel(owner)),
+        go_live: Rc::new(move || crate::playback::player::go_live(owner)),
+        guide_focused_channel: Rc::new(move || crate::guide::lists::focused_channel(owner)),
+        channel_of: crate::guide::favorites::channel_of,
+        schedule: crate::wiring::runtime_owner::schedule,
+        show_channel: Rc::new(move |channel| crate::guide::lists::show_channel(owner, channel)),
+        panel_enabled: Rc::new(move |control| crate::root::panels::enabled(owner, control)),
+        multiview_availability: Rc::new(move || crate::playback::multiview::availability(owner)),
+        multiview_open: Rc::new(move || crate::playback::multiview::open(owner)),
+        pip_enter: Rc::new(move || crate::playback::pip::enter(owner)),
+        toggle_favorite: Rc::new(move |channel| crate::guide::favorites::toggle(owner, channel)),
+    })
+}
+
+pub(crate) fn key_controller(
+    owner: Owner,
+) -> Option<Rc<crate::playback::player_keys::KeyController>> {
+    owner.run(WindowSet::lookup).key_controller()
+}
+
+pub(crate) fn transport_controller(
+    owner: Owner,
+) -> Option<crate::playback::player_keys::TransportController> {
+    let window = owner.run(WindowSet::lookup);
+    if let Some(keys) = window.clone().key_controller() {
+        return Some(keys.transport.clone());
+    }
+    #[cfg(test)]
+    if let crate::stores::window::WindowLookup::Fixture(..) = window {
+        return Some(build_transport_controller(
+            owner,
+            window.clone().player()?,
+            window.clone().chrome(),
+            window.main(|main| main.cast),
+        ));
+    }
+    None
 }
 
 pub(crate) fn set_surface_channel(owner: Owner, surface: usize, channel: Option<usize>) {
@@ -237,16 +319,8 @@ pub(crate) fn paused_untracked(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.paused_untracked())
 }
 
-pub(crate) fn pending_zap_untracked(owner: Owner) -> Option<ZapTarget> {
-    store(owner).and_then(|s| s.pending_zap_untracked())
-}
-
 pub(crate) fn seek_target(owner: Owner) -> Option<i32> {
     store(owner).and_then(|s| s.seek_target())
-}
-
-pub(crate) fn seek_target_untracked(owner: Owner) -> Option<i32> {
-    store(owner).and_then(|s| s.seek_target_untracked())
 }
 
 pub(crate) fn report_interruption(

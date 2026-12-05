@@ -25,6 +25,8 @@ callback	root/play_bar.rs	open_more	3
 callback	root/player.rs	build_browse_controller	14
 callback	root/player.rs	build_hooks	13
 callback	root/player.rs	build_seek_controller	5
+callback	root/player.rs	build_transport_controller	9
+callback	root/player.rs	key_hooks	16
 callback	root/playlists.rs	summary	1
 callback	root/recordings.rs	hooks	11
 callback	root/recordings.rs	is_busy_or_starting	1

@@ -527,6 +527,7 @@ fn player_content(
         chooser: local_chooser,
         chrome: local_chrome,
         guide: local_guide,
+        key_controller: _,
         media: local_media,
         menu: local_menu,
         organization: local_organization,

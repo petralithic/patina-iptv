@@ -343,7 +343,7 @@ impl<'a> Walk<'a> {
                         };
                         parts.get(index.index as usize)?.clone()
                     }
-                    Value::Store(_) | Value::Fact(_, _) | Value::Kit => None,
+                    Value::Store(_) | Value::Fact(_, _) | Value::HookBundle | Value::Kit => None,
                 }
             }
             Expr::Call(call) => {
@@ -444,8 +444,15 @@ impl<'a> Walk<'a> {
         if let Some(key) = self.root_key(path) {
             if matches!(
                 self.index.root_returns.get(&key),
-                Some(Value::Facts(_) | Value::Controller(_) | Value::Projection(_, _) | Value::Kit)
+                Some(
+                    Value::Facts(_)
+                        | Value::Controller(_)
+                        | Value::HookBundle
+                        | Value::Projection(_, _)
+                        | Value::Kit
+                )
             ) {
+                // A bundle is counted through the operations wired in its fields.
                 return None;
             }
             return Some(Target::Root(key));
@@ -692,10 +699,12 @@ impl<'a> Walk<'a> {
             }
             let mut calls = self.subwalk(|walk| walk.visit_expr(&field.expr)).calls;
             if let Some(path) = callback_path(&field.expr)
-                && runtime_schedule_path(&self.absolute_path(path))
+                && let path = self.absolute_path(path)
+                && (hook.owner == "playback" || runtime_schedule_path(&path))
+                && let Some(target) = self.call_target(&path)
             {
                 calls.push(Call {
-                    target: Target::Operation(Operation::new("runtime", "schedule")),
+                    target,
                     route: Route::Method,
                     variant: None,
                 });

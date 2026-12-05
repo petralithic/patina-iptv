@@ -683,7 +683,8 @@ fn key_event(
         let has_long = long_press()
             && nav.keymap.has_long(ctx, key)
             && (crate::shell::keymap::overridden(ctx, key)
-                || !crate::playback::player_keys::seeks(ui, ctx, key));
+                || !crate::root::player::key_controller(ui)
+                    .is_some_and(|keys| keys.seeks(ctx, key)));
         let decision = nav
             .presses
             .feed_timed(here, key, phase, now, source, has_long);
@@ -843,7 +844,8 @@ fn resolve(
             let action = if crate::shell::keymap::overridden(ctx, key) {
                 action
             } else {
-                crate::playback::player_keys::remap(&ui, ctx, key, action)
+                crate::root::player::key_controller(ui)
+                    .map_or(action, |keys| keys.remap(ctx, key, action))
             };
             action.map(|a| (key, press, a))
         }

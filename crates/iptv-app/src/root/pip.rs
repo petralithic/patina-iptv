@@ -34,7 +34,11 @@ pub(crate) fn build_pip_store(owner: Owner, is_main_window: bool) -> PipStore {
                     crate::root::player::PlayerCommand::TogglePaused,
                 );
             }),
-            zap: Rc::new(move |delta| crate::playback::player_keys::zap(owner, delta)),
+            zap: Rc::new(move |delta| {
+                if let Some(keys) = crate::root::player::key_controller(owner) {
+                    keys.zap(delta);
+                }
+            }),
             exit_back_to_app: Rc::new(move || {
                 crate::playback::pip::exit(owner, Exit::BackToApp);
             }),

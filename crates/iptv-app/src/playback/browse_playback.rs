@@ -55,7 +55,7 @@ pub(crate) struct BrowseHooks {
     pub(crate) focused_channel: Rc<dyn Fn() -> Option<usize>>,
     pub(crate) schedule: fn() -> Rc<dyn Schedule>,
     pub(crate) settings: fn() -> Arc<Settings>,
-    pub(crate) channel_of: Rc<dyn Fn(&str) -> Option<usize>>,
+    pub(crate) channel_of: fn(&str) -> Option<usize>,
     pub(crate) allow_guide_channel: Rc<dyn Fn(usize) -> bool>,
     pub(crate) maybe_open_external: Rc<dyn Fn(usize) -> bool>,
     pub(crate) play: Rc<dyn Fn(usize, Playback)>,

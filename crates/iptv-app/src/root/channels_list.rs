@@ -151,7 +151,11 @@ pub(crate) fn build_channels_list_store(
                 browse.select();
             }
         }),
-        zap: Rc::new(move |by| crate::playback::player_keys::zap(ui, by)),
+        zap: Rc::new(move |by| {
+            if let Some(keys) = crate::root::player::key_controller(ui) {
+                keys.zap(by);
+            }
+        }),
         toggle_pause: Rc::new(move || {
             crate::root::player::command(ui, crate::root::player::PlayerCommand::TogglePaused)
         }),

@@ -322,7 +322,9 @@ impl PlayBarCoord {
 
     fn seek_timeline(self, forward: bool) {
         if self.enabled(Control::Timeline) {
-            let step = crate::playback::seek::steps().timebar;
+            let step =
+                crate::playback::seek::steps_of(&crate::shell::ports::playback_input::settings())
+                    .timebar;
             if let Some(seek) = crate::root::player::seek_controller(self.0) {
                 seek.step(if forward { step } else { -step });
             }
@@ -547,7 +549,8 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
             crate::root::panels::touch_zap_zap(owner, iptv_presentation::touch_zap::Direction::Next)
         }
         Control::Rewind | Control::Forward => {
-            let steps = crate::playback::seek::steps();
+            let steps =
+                crate::playback::seek::steps_of(&crate::shell::ports::playback_input::settings());
             if let Some(seek) = crate::root::player::seek_controller(owner) {
                 seek.step(if control == Control::Forward {
                     steps.forward
@@ -593,7 +596,11 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
             crate::playback::pip::enter(owner);
         }
         Control::NewWindow => crate::playback::player_windows::open_window(owner),
-        Control::Guide => crate::playback::player_keys::press_quick(owner, QuickAction::Guide),
+        Control::Guide => {
+            if let Some(keys) = crate::root::player::key_controller(owner) {
+                keys.press_quick(QuickAction::Guide);
+            }
+        }
         Control::Search => crate::root::search::open(owner),
         Control::Fullscreen => {
             let Some(window) = target_window else {

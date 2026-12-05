@@ -119,12 +119,6 @@ pub(crate) fn set_paused(owner: Owner, paused: bool) {
     }
 }
 
-pub(crate) fn stop(owner: Owner) {
-    if let Some(s) = store(owner) {
-        s.stop();
-    }
-}
-
 pub(crate) fn volume(owner: Owner, command: Command) -> bool {
     store(owner).is_some_and(|s| s.volume(command))
 }

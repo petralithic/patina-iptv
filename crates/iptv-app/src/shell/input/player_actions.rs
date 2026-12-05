@@ -10,7 +10,9 @@ pub(super) fn transport(ui: Owner, key: RemoteKey, press: Press, action: Action)
         && nsh_core::prelude::untracked(|| crate::root::cast::is_remote(ui))
         && action == Action::PlayPause
     {
-        crate::playback::player_keys::play_pause(ui, key, press);
+        if let Some(transport) = crate::root::player::transport_controller(ui) {
+            transport.play_pause(key, press);
+        }
         return true;
     }
     if action == Action::Stop
@@ -19,14 +21,18 @@ pub(super) fn transport(ui: Owner, key: RemoteKey, press: Press, action: Action)
             crate::root::cast::is_remote(ui) || crate::root::cast::is_busy(ui)
         })
     {
-        crate::playback::player_keys::stop_playback(ui);
+        if let Some(transport) = crate::root::player::transport_controller(ui) {
+            transport.stop_playback();
+        }
         return true;
     }
     if action == Action::Stop
         && crate::root::player::surface(ui) == Some(0)
         && crate::playback::external_player::is_playing(ui)
     {
-        crate::playback::player_keys::stop_playback(ui);
+        if let Some(transport) = crate::root::player::transport_controller(ui) {
+            transport.stop_playback();
+        }
         return true;
     }
     false
@@ -74,7 +80,9 @@ pub(super) fn preview(
                 crate::shell::back::go_back(ui);
             }
             Action::PlayPause | Action::Stop => {
-                crate::playback::player_keys::apply(ui, key, press, action, repeat);
+                if let Some(keys) = crate::root::player::key_controller(ui) {
+                    keys.apply(key, press, action, repeat);
+                }
             }
             _ => {}
         }
@@ -91,5 +99,6 @@ pub(super) fn controls(
     repeat: bool,
 ) -> bool {
     crate::root::play_bar::key(ui, key, action, repeat)
-        || crate::playback::player_keys::apply(ui, key, press, action, repeat)
+        || crate::root::player::key_controller(ui)
+            .is_some_and(|keys| keys.apply(key, press, action, repeat))
 }

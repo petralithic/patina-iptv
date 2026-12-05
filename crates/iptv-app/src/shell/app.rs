@@ -252,7 +252,9 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 }
             }),
             stop_playback: std::rc::Rc::new(move || {
-                crate::playback::player_keys::stopped(ui);
+                if let Some(transport) = crate::root::player::transport_controller(ui) {
+                    transport.stopped();
+                }
             }),
             open_recordings: std::rc::Rc::new(move || {
                 crate::root::recordings::open(ui);
@@ -576,6 +578,24 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             }
         });
     });
+    let transport_controller =
+        crate::root::player::build_transport_controller(ui, player_store, Some(chrome), Some(cast));
+    let key_controller = Rc::new(crate::playback::player_keys::KeyController {
+        player: player_store,
+        native: main_player,
+        chrome,
+        panels,
+        channels: channels_list,
+        guide: guide_store,
+        chooser,
+        recordings: Some(recordings),
+        search,
+        picker: picker.clone(),
+        transport: transport_controller,
+        seek: seek_controller.clone(),
+        browse: browse_controller.clone(),
+        hooks: crate::root::player::key_hooks(ui),
+    });
     let stores = Rc::new(crate::stores::window::MainStores {
         backup,
         browse_controller: browse_controller.clone(),
@@ -591,6 +611,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         guide_assign,
         guide_inspect,
         guide_repair,
+        key_controller,
         media,
         menu,
         multiview,
@@ -848,12 +869,35 @@ fn install_secondary_window_stores(
         Rc::new(crate::shell::ports::picker::LivePickerPort(Rc::clone(&rt))),
     );
     let local_menu = crate::root::menu::build_menu_store(local, rt, local_player.surface());
+    let transport_controller = crate::root::player::build_transport_controller(
+        local,
+        local_player,
+        Some(local_chrome),
+        None,
+    );
+    let key_controller = Rc::new(crate::playback::player_keys::KeyController {
+        player: local_player,
+        native: local_native_player,
+        chrome: local_chrome,
+        panels: local_panels,
+        channels: local_channels_list,
+        guide: local_guide,
+        chooser: local_chooser,
+        recordings: None,
+        search: local_search,
+        picker: picker.clone(),
+        transport: transport_controller,
+        seek: seek_controller.clone(),
+        browse: browse_controller.clone(),
+        hooks: crate::root::player::key_hooks(local),
+    });
     let stores = Rc::new(crate::stores::window::SecondaryStores {
         browse_controller,
         channels_list: local_channels_list,
         chooser: local_chooser,
         chrome: local_chrome,
         guide: local_guide,
+        key_controller,
         media: local_media,
         menu: local_menu,
         organization: local_organization,

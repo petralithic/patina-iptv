@@ -31,7 +31,6 @@ root/cast.rs	select	entry-point	The root workflow is invoked with a live or reti
 root/cast.rs	select_airplay	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
 root/cast.rs	set_paused	feature-operation	-
 root/cast.rs	show_airplay_setup	entry-point	Settings::apply_effect retains save_and_notify across the PIN gate; save_and_notify calls this hook.
-root/cast.rs	stop	feature-operation	-
 root/cast.rs	supports	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
 root/cast.rs	volume	entry-point	The root workflow is invoked with a live or retired window Owner. Retain its centrally defined absence answer.
 root/channels_list.rs	back	entry-point	-
@@ -40,13 +39,12 @@ root/channels_list.rs	close	feature-operation	-
 root/channels_list.rs	is_open	entry-point	-
 root/channels_list.rs	is_open_untracked	feature-operation	-
 root/channels_list.rs	key	entry-point	-
-root/channels_list.rs	open	feature-operation	-
+root/channels_list.rs	open	forwarder	-
 root/channels_list.rs	pane	entry-point	Input surface routing accepts either window and sees absent startup/closed owners.
 root/channels_list.rs	preview_rect	entry-point	Player geometry is shared; #641 requires the scale read to remain lazy on an absent store or non-previewing pane.
 root/channels_list.rs	set_state	feature-operation	-
 root/channels_list.rs	state	feature-operation	-
 root/channels_list.rs	state_untracked	feature-operation	-
-root/chooser.rs	Picker::of	builder-or-workflow	-
 root/chooser.rs	build_chooser_store	builder-or-workflow	-
 root/chooser.rs	close	entry-point	-
 root/chooser.rs	close_if_cast_or_airplay	entry-point	The cast callback chain can run during a handoff/retirement. Keep the production entry and its old answer.
@@ -242,7 +240,6 @@ root/panels.rs	command	entry-point	-
 root/panels.rs	enabled	builder-or-workflow	-
 root/panels.rs	expire_channel_number	builder-or-workflow	-
 root/panels.rs	push_digit	entry-point	-
-root/panels.rs	select	feature-operation	-
 root/panels.rs	show_playing	builder-or-workflow	-
 root/panels.rs	shown	entry-point	-
 root/panels.rs	shown_untracked	entry-point	-
@@ -286,7 +283,7 @@ root/play_bar.rs	label	builder-or-workflow	-
 root/play_bar.rs	overflow	builder-or-workflow	-
 root/play_bar.rs	pointer_moved	feature-operation	-
 root/play_bar.rs	release_hold	builder-or-workflow	-
-root/play_bar.rs	remote	feature-operation	-
+root/play_bar.rs	remote	builder-or-workflow	-
 root/play_bar.rs	shown	feature-operation	-
 root/play_bar.rs	shows	builder-or-workflow	-
 root/play_bar.rs	tapped	builder-or-workflow	-
@@ -297,13 +294,15 @@ root/player.rs	build_browse_controller	builder-or-workflow	-
 root/player.rs	build_player_store	builder-or-workflow	-
 root/player.rs	build_secondary_player_store	builder-or-workflow	-
 root/player.rs	build_seek_controller	builder-or-workflow	-
+root/player.rs	build_transport_controller	builder-or-workflow	-
 root/player.rs	cancel_seek	feature-operation	-
 root/player.rs	command	entry-point	-
 root/player.rs	facts	builder-or-workflow	-
+root/player.rs	key_controller	builder-or-workflow	-
+root/player.rs	key_hooks	builder-or-workflow	-
 root/player.rs	layout_rect	builder-or-workflow	-
 root/player.rs	paused	feature-operation	-
 root/player.rs	paused_untracked	feature-operation	-
-root/player.rs	pending_zap_untracked	feature-operation	-
 root/player.rs	playback	feature-operation	-
 root/player.rs	playback_untracked	feature-operation	-
 root/player.rs	player	builder-or-workflow	-
@@ -312,10 +311,10 @@ root/player.rs	playing_untracked	feature-operation	-
 root/player.rs	report_interruption	feature-operation	-
 root/player.rs	seek_controller	builder-or-workflow	-
 root/player.rs	seek_target	forwarder	-
-root/player.rs	seek_target_untracked	feature-operation	-
 root/player.rs	set_surface_channel	feature-operation	-
 root/player.rs	surface	feature-operation	-
 root/player.rs	synthetic_url	feature-operation	-
+root/player.rs	transport_controller	builder-or-workflow	-
 root/player.rs	try_player	builder-or-workflow	-
 root/player_windows.rs	admit_auxiliary	feature-operation	-
 root/player_windows.rs	any_open	feature-operation	-

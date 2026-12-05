@@ -545,7 +545,7 @@ playback	guide	favorites::channel_of	callback
 playback	guide	favorites::favorite_channels	method
 playback	guide	favorites::played	method
 playback	guide	favorites::recent_channels	method
-playback	guide	favorites::toggle	method
+playback	guide	favorites::toggle	callback
 playback	guide	focus.group	fact
 playback	guide	focus.now	fact
 playback	guide	focus.pane	fact
@@ -612,7 +612,7 @@ playback	panels	command::PanelCommand::ShowControls	enum-variant
 playback	panels	command::PanelCommand::ShowInfo	enum-variant
 playback	panels	command::PanelCommand::ToggleControls	enum-variant
 playback	panels	command::PanelCommand::Touch	enum-variant
-playback	panels	enabled	workflow
+playback	panels	enabled	callback
 playback	panels	layer	method
 playback	panels	select	method
 playback	panels	show_playing	callback
@@ -642,7 +642,7 @@ playback	play_bar	label	callback
 playback	play_bar	layer	method
 playback	play_bar	overflow	callback
 playback	play_bar	pointer_available	method
-playback	play_bar	remote	method
+playback	play_bar	remote	callback
 playback	play_bar	shown	method
 playback	play_bar	shows	callback
 playback	play_bar	used	method

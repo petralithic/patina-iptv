@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use iptv_core::tracks::Kind as Track;
-use iptv_presentation::panels::{CONTROLS, Control, Panels, Pick, Shown};
+use iptv_presentation::panels::{CONTROLS, Control, Panels, Shown};
 use iptv_presentation::playback_health::Phase;
 use iptv_presentation::player_info::StreamFormat;
 use iptv_presentation::touch_zap::{Direction as SwipeDirection, Outcome as SwipeOutcome};
@@ -48,10 +48,14 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
             }),
             control_enabled: Rc::new(move |control| enabled(owner, control)),
             press_quick: Rc::new(move |action| {
-                crate::playback::player_keys::press_quick(owner, action)
+                if let Some(keys) = crate::root::player::key_controller(owner) {
+                    keys.press_quick(action);
+                }
             }),
             press_control: Rc::new(move |control| {
-                crate::playback::player_keys::press_control(owner, control)
+                if let Some(keys) = crate::root::player::key_controller(owner) {
+                    keys.press_control(control);
+                }
             }),
             playing_channel: Rc::new(move || crate::root::player::playing(owner)),
             pending_channel: Rc::new(move || {
@@ -232,10 +236,6 @@ pub(crate) fn command(owner: Owner, cmd: PanelCommand) {
     }
 }
 
-pub(crate) fn select(owner: Owner) -> Pick {
-    store(owner).map_or(Pick::Nothing, PanelsStore::select)
-}
-
 pub(crate) fn touch_zap_live(owner: Owner) -> bool {
     crate::root::chrome::mode(owner) == ViewMode::Fullscreen
         && crate::root::player::playing(owner).is_some()
@@ -267,8 +267,10 @@ pub(crate) fn touch_zap_zap(owner: Owner, direction: SwipeDirection) {
         log::info!("iptv touch zap: {direction:?}: no live channel");
         return;
     }
-    let Some(to) = untracked(|| crate::playback::player_keys::zap_target(owner, direction.step()))
-    else {
+    let Some(to) = untracked(|| {
+        crate::root::player::key_controller(owner)
+            .and_then(|keys| keys.zap_target(direction.step()))
+    }) else {
         log::info!("iptv touch zap: {direction:?}: no channel");
         return;
     };
@@ -310,13 +312,15 @@ fn touch_zap_apply(owner: Owner, outcome: SwipeOutcome, y: f32) {
             committing,
             ..
         } => {
-            let preview =
-                untracked(|| crate::playback::player_keys::zap_target(owner, direction.step()))
-                    .map(|channel| SwipePreview {
-                        channel,
-                        y,
-                        committing,
-                    });
+            let preview = untracked(|| {
+                crate::root::player::key_controller(owner)
+                    .and_then(|keys| keys.zap_target(direction.step()))
+            })
+            .map(|channel| SwipePreview {
+                channel,
+                y,
+                committing,
+            });
             set_swipe(preview);
         }
         SwipeOutcome::Commit(direction) => {

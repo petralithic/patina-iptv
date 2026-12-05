@@ -247,3 +247,61 @@ inputs recorded; its legacy scanner label earns no credit. The other
   the existing Guide projections, and the allowed-channel, external-open
   and play workflows. The latter three are within playback ownership.
   The shell ports retain the settings reads. None earns crossing credit.
+
+### Key and transport composition on the converted tree
+
+- Shell provides one KeyController per window. `root::player::key_hooks`
+  binds the named operations and `root::player::key_controller` retrieves
+  the held controller at input, Panels, Channels List and PiP ingress.
+  `root::player::build_transport_controller` binds Player, Chrome, and
+  Main's Cast to the same window. `root::player::transport_controller`
+  retrieves it for media-key, player lifecycle, native-window and
+  recordings callbacks. The focused fixtures can supply the three
+  transport stores without constructing a complete app window.
+- The held transport samples the original input context for the keymap
+  override. The live cast port performs the three ordered cancellation
+  calls only on Main. The external, multiview, and player stops keep
+  their former order. The window lifetime checks protect held handles
+  if one of those calls disposes the window.
+- Keys replaces 18 distinct absence answers in live windows. Player's
+  six are `playback_untracked`, `seek_target_untracked`, `surface`,
+  `command`, `pending_zap_untracked`, and `playing`. Panels' three are
+  `captures_input`, `select`, and `command`. Chrome's three are `mode`,
+  `mode_untracked`, and `apply`. Guide's are `list_rc` and `focus_channel`.
+  The other four are the Channels List, Search, and History opener, and
+  the window's picker lookup. Cast and Recordings still branch on
+  presence. The Guide list-focus fallback still runs in its existing
+  workflow. Keys uses eight of Main's stores directly, plus Player,
+  Chrome, and Cast in transport (Player and Chrome are shared with
+  Keys). That gives nine distinct stores on Main and seven on Secondary.
+- Composition supplies the qualified Play Bar `remote` and Panels
+  `enabled` operations, plus unqualified favorites lookup and toggle,
+  Guide focus and show-channel workflows, input context, and the existing
+  playback retry, previous-channel, live, multiview, PiP, pause and stop
+  workflows. Settings and cast cancellation use the playback input port.
+  Those operations keep their original lazy branches.
+
+### Observed C3 totals against W
+
+| Scope | Owner parameters | Qualified root calls | Ambient calls |
+| --- | ---: | ---: | ---: |
+| Six C3 files | 50 → 2 | 152 → 0 | 15 → 0 |
+| All playback | 223 → 175 | 622 → 482 | 101 → 86 |
+| All app source | 838 → 784 | 1,544 → 1,462 | 274 → 263 |
+
+The remaining scoped Owner parameters establish the Browse and Seek
+graph lifetimes. Transport keeps its lifetime as a field. Of the 152
+qualified baseline sites, 143 now use supplied handles, including
+command constructors resolved through their held stores, and nine use
+named composition hooks. All 1,306 crossing identities remain and 15
+change routes. The checked-in architecture data counts 17 root API
+deletions (the 16 entries above and `Picker::of`) and nine new root
+boundary operations, for 445 → 437 root public functions.
+
+Root-to-root calls rise 383 → 420 and shell calls into root rise
+353 → 374, including calls that now retrieve a window's held controller.
+All calls outside root fall 1,161 → 1,042. Four ambient sites move into
+`shell/ports/playback_input.rs`. The four are the settings snapshot,
+flag and choice reads and the shared runtime acquisition for Cast
+cancellation. Shipped source grows 81,680 → 82,243 lines. The explicit controller fields, composition and guarded entry points add shipped lines. The scoped
+ceilings are met and the full-step ceilings still apply to C2 and C1.
