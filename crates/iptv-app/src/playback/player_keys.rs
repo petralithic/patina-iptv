@@ -342,6 +342,103 @@ pub fn press_control(ui: nsh_core::prelude::Owner, control: Control) {
 mod tests {
     use super::*;
 
+    #[nsh_core::prelude::component]
+    fn StopOrderHarness() -> impl nsh_core::prelude::IntoElement {
+        use std::{cell::RefCell, rc::Rc};
+
+        use iptv_core::playback::PlaySource;
+        use nsh_core::prelude::*;
+
+        use crate::stores::chrome::ChromeCommand;
+        use crate::stores::player::PlayerCommand;
+        use crate::stores::shared::SharedStore;
+        use crate::stores::window::FixtureStores;
+        use crate::wiring::runtime_owner::{new_runtime, with_runtime};
+
+        let directory = tempfile::tempdir().unwrap();
+        let runtime = Rc::new(new_runtime(directory.path().to_owned()));
+        cleanup(move || drop(directory));
+        let intent = runtime.cast_intent();
+        let observed = Rc::new(RefCell::new(Vec::new()));
+        let trace = Rc::clone(&observed);
+        let observe_runtime = Rc::clone(&runtime);
+        let owner = Owner::current();
+        let (player, native) = crate::root::player::build_player_store();
+        let shared = SharedStore::new();
+        let chrome = crate::root::chrome::build_chrome_store(owner, shared.settings_facts());
+        FixtureStores::default()
+            .with(player)
+            .with(shared)
+            .with(chrome)
+            .provide();
+        player.command(PlayerCommand::SetPlaying(Some(3)));
+        native
+            .main()
+            .source
+            .set(Some(PlaySource::new("https://example.test/play.ts")));
+        with_runtime(runtime.clone(), || {
+            chrome.apply(ChromeCommand::ApplyMode(
+                crate::kit::mode::Action::EnterFullscreen,
+            ));
+        });
+        effect(move || {
+            trace.borrow_mut().push((
+                player.playing(),
+                native.main().source.with(Option::is_some),
+                chrome.mode(),
+                observe_runtime.cast_intent(),
+            ));
+        });
+        let verified = signal(false);
+        view()
+            .child(
+                view()
+                    .label("Stop")
+                    .w(px(120.))
+                    .h(px(40.))
+                    .on_press(move || {
+                        with_runtime(runtime.clone(), || stop_playback(owner));
+                    }),
+            )
+            .child(
+                view()
+                    .label("Check stop order")
+                    .w(px(180.))
+                    .h(px(40.))
+                    .on_press(move || {
+                        assert_eq!(
+                            *observed.borrow(),
+                            [
+                                (Some(3), true, ViewMode::Fullscreen, intent),
+                                (None, true, ViewMode::Fullscreen, intent + 1),
+                                (None, false, ViewMode::Fullscreen, intent + 1),
+                                (None, false, ViewMode::Guide, intent + 1),
+                            ]
+                        );
+                        verified.set(true);
+                    }),
+            )
+            .child(text(move || {
+                if verified.get() {
+                    "Stop order verified"
+                } else {
+                    "Ready"
+                }
+            }))
+    }
+
+    #[test]
+    fn stopping_main_clears_playing_then_source_then_returns_to_the_guide() {
+        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
+            nsh_core::element::Root::of::<StopOrderHarness>(),
+        ))
+        .unwrap();
+        app.wait_for("text:Ready").unwrap();
+        app.press("label:Stop").unwrap();
+        app.press("label:Check stop order").unwrap();
+        app.wait_for("text:Stop order verified").unwrap();
+    }
+
     #[test]
     fn seek_keys_choose_the_time_bar_keys() {
         // The player's Left/Right: the channel list and the most recent channel.
