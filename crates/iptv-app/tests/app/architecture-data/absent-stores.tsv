@@ -47,9 +47,9 @@ chooser	root/chooser.rs	is_any_open#1	false
 chooser	root/chooser.rs	is_any_open_untracked#1	false
 chooser	root/chooser.rs	is_open#1	false
 chooser	root/chooser.rs	open#1	skip-branch
-chooser	root/chooser.rs	open_presented#1	skip-branch
 chooser	root/chooser.rs	open_remove_missing#1	skip-branch
 chooser	root/chooser.rs	show_receivers#1	skip-branch
+chooser	root/play_bar.rs	open_more#1	return
 chooser	shell/input/modal_actions.rs	chooser#1	return
 chrome	root/chrome.rs	apply#1	skip-branch
 chrome	root/chrome.rs	back_controls#1	false

@@ -1,7 +1,7 @@
 root/backup.rs	5	0	3
 root/cast.rs	31	0	25
 root/channels_list.rs	13	0	11
-root/chooser.rs	15	0	13
+root/chooser.rs	14	0	12
 root/chrome.rs	28	0	23
 root/epg_sources.rs	1	0	1
 root/external_player.rs	12	0	11
@@ -24,7 +24,7 @@ root/recordings.rs	19	0	18
 root/remote_editor.rs	2	0	1
 root/search.rs	11	0	9
 root/settings_screen.rs	8	0	6
-root/shared.rs	26	0	24
+root/shared.rs	25	0	23
 root/updates.rs	8	0	7
 root/vod.rs	7	0	2
 root/wizard.rs	3	0	3

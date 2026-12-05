@@ -1065,6 +1065,44 @@ fn a_signal_waking_a_store_and_returned_by_a_hook_is_one_crossing() {
 }
 
 #[test]
+fn playback_hooks_keep_callback_and_forwarded_window_argument_identities() {
+    let result = crossings(&[
+        (
+            "playback/picker.rs",
+            "playback",
+            r#"
+                struct MoreHooks {
+                    select: Rc<dyn Fn(Control, Option<WindowRef>)>,
+                    focus: Rc<dyn Fn(Control)>,
+                }
+            "#,
+        ),
+        (
+            "root/play_bar.rs",
+            "play_bar",
+            r#"
+                pub fn activate(owner: Owner, control: Control, target_window: Option<WindowRef>) {}
+                pub fn focus(owner: Owner, control: Control, existing_window: Option<WindowRef>) {}
+                fn compose(owner: Owner, current: Option<WindowRef>) {
+                    MoreHooks {
+                        select: Rc::new(move |control, window| activate(owner, control, window)),
+                        focus: Rc::new(move |control| focus(owner, control, current.clone())),
+                    };
+                }
+            "#,
+        ),
+    ]);
+    assert_eq!(
+        result,
+        [
+            "play_bar\tplayback\tactivate::target_window\targument",
+            "playback\tplay_bar\tactivate\tcallback",
+            "playback\tplay_bar\tfocus\tcallback",
+        ]
+    );
+}
+
+#[test]
 fn more_controls_share_the_overflow_record_before_and_after_the_controller_move() {
     let chooser_store = (
         "stores/chooser.rs",

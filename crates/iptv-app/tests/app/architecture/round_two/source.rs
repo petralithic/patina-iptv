@@ -537,6 +537,8 @@ impl Index {
                     && (source.file.starts_with("stores/")
                         || source.file.starts_with("root/")
                         || source.file == "kit/facts.rs"
+                        || source.file.starts_with("playback/")
+                            && item.ident.to_string().ends_with("Hooks")
                         || source.file == "playback/player.rs"
                             && matches!(item.ident.to_string().as_str(), "Player" | "Stream")) =>
             {

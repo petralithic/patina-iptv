@@ -633,14 +633,14 @@ playback	pip	size_for	method
 playback	pip	supported	method
 playback	pip	ui_shown	method
 playback	pip	window_attributes	method
-playback	play_bar	activate	workflow
+playback	play_bar	activate	callback
 playback	play_bar	bind	workflow
 playback	play_bar	estimated_height	method
 playback	play_bar	hide	method
 playback	play_bar	hover	method
-playback	play_bar	label	workflow
+playback	play_bar	label	callback
 playback	play_bar	layer	method
-playback	play_bar	overflow	method
+playback	play_bar	overflow	callback
 playback	play_bar	pointer_available	method
 playback	play_bar	remote	method
 playback	play_bar	shown	method

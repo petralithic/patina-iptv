@@ -59,7 +59,6 @@ root/chooser.rs	is_open	entry-point	-
 root/chooser.rs	open	entry-point	-
 root/chooser.rs	open_kind	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
 root/chooser.rs	open_kind_untracked	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
-root/chooser.rs	open_presented	feature-operation	-
 root/chooser.rs	open_remove_missing	feature-operation	-
 root/chooser.rs	show_receivers	entry-point	The cast callback chain can run during a handoff/retirement. Keep the production entry and its old answer.
 root/chrome.rs	apply	entry-point	-
@@ -291,7 +290,7 @@ root/play_bar.rs	hover	feature-operation	-
 root/play_bar.rs	keep_until	builder-or-workflow	-
 root/play_bar.rs	key	builder-or-workflow	-
 root/play_bar.rs	label	builder-or-workflow	-
-root/play_bar.rs	overflow	feature-operation	-
+root/play_bar.rs	overflow	builder-or-workflow	-
 root/play_bar.rs	pointer_moved	feature-operation	-
 root/play_bar.rs	release_hold	builder-or-workflow	-
 root/play_bar.rs	remote	feature-operation	-
@@ -411,7 +410,6 @@ root/shared.rs	library_version	feature-operation	-
 root/shared.rs	list_version	feature-operation	-
 root/shared.rs	now_ms	entry-point	-
 root/shared.rs	picture_for_channel	feature-operation	-
-root/shared.rs	picture_for_channel_untracked	feature-operation	-
 root/shared.rs	settings_facts	builder-or-workflow	-
 root/shared.rs	settings_version	entry-point	-
 root/shared.rs	share_from	builder-or-workflow	-

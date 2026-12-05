@@ -669,6 +669,9 @@ impl<'a> Walk<'a> {
                 continue;
             };
             let callback = closure(&field.expr);
+            if let Some(callback) = callback {
+                self.transfer_hook_arguments(&hook.owner, callback);
+            }
             let mut calls = self.subwalk(|walk| walk.visit_expr(&field.expr)).calls;
             if let Some(path) = callback_path(&field.expr)
                 && runtime_schedule_path(&self.absolute_path(path))
@@ -711,6 +714,54 @@ impl<'a> Walk<'a> {
             });
             self.observations.callbacks +=
                 usize::from(!matches!(&field.expr, Expr::Path(path) if path.path.is_ident("None")));
+        }
+    }
+
+    // A closure parameter comes from the feature invoking the hook. When
+    // the closure forwards that value to a root workflow, keep the data
+    // crossing in the reverse direction from the supplied operation.
+    fn transfer_hook_arguments(&mut self, producer: &str, callback: &ExprClosure) {
+        let Expr::Call(call) = last_value(&callback.body) else {
+            return;
+        };
+        let Expr::Path(path) = call.func.as_ref() else {
+            return;
+        };
+        let Some(root) = self.root_key(&self.absolute_path(&path.path)) else {
+            return;
+        };
+        let Some(arguments) = self.index.root_arguments.get(&root) else {
+            return;
+        };
+        if arguments.owner == producer {
+            return;
+        }
+        let Some((_, operation)) = root.rsplit_once("::") else {
+            return;
+        };
+        let inputs: BTreeSet<_> = callback.inputs.iter().filter_map(binding).collect();
+        for (value, name) in call.args.iter().zip(&arguments.data) {
+            let (Expr::Path(path), Some(name)) = (value, name) else {
+                continue;
+            };
+            if path
+                .path
+                .get_ident()
+                .is_some_and(|id| inputs.contains(&id.to_string()))
+            {
+                self.observations.transfers.push(Transfer {
+                    consumer: arguments.owner.clone(),
+                    calls: vec![Call {
+                        target: Target::Operation(Operation::new(
+                            producer,
+                            format!("{operation}::{name}"),
+                        )),
+                        route: Route::Argument,
+                        variant: None,
+                    }],
+                    route: Route::Argument,
+                });
+            }
         }
     }
 

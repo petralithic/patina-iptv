@@ -87,9 +87,9 @@ pub(crate) enum WindowSet {
 #[derive(Clone)]
 pub(crate) enum WindowLookup {
     Installing,
-    Ready(WindowSet),
+    Ready(Owner, WindowSet),
     #[cfg(test)]
-    Fixture(FixtureStores),
+    Fixture(Owner, FixtureStores),
 }
 
 impl WindowSet {
@@ -100,15 +100,30 @@ impl WindowSet {
 
     /// Installs a complete set on the given window root.
     pub(crate) fn provide(self, owner: Owner) {
-        owner.run(|| provide_context(WindowLookup::Ready(self)));
+        owner.run(|| provide_context(WindowLookup::Ready(owner, self)));
     }
 
     /// Resolves a live, fully constructed window.
     pub(crate) fn of(owner: Owner) -> Option<Self> {
         match owner.run(Self::lookup) {
-            WindowLookup::Ready(window) => Some(window),
+            WindowLookup::Ready(_, window) => Some(window),
             _ => None,
         }
+    }
+
+    /// Resolves a picker only on the owner that published it.
+    pub(crate) fn picker(owner: Owner) -> Option<Picker> {
+        if !owner.is_live() {
+            return None;
+        }
+        let lookup = owner.run(Self::lookup);
+        let installed = match &lookup {
+            WindowLookup::Installing => return None,
+            WindowLookup::Ready(installed, _) => *installed,
+            #[cfg(test)]
+            WindowLookup::Fixture(installed, _) => *installed,
+        };
+        (owner == installed).then(|| lookup.picker()).flatten()
     }
 
     /// Resolves the current window while running under its owner.
@@ -141,9 +156,9 @@ impl WindowLookup {
     ) -> Option<T> {
         match self {
             WindowLookup::Installing => None,
-            WindowLookup::Ready(window) => select(&window),
+            WindowLookup::Ready(_, window) => select(&window),
             #[cfg(test)]
-            WindowLookup::Fixture(stores) => stores.get(),
+            WindowLookup::Fixture(_, stores) => stores.get(),
         }
     }
 
@@ -192,7 +207,7 @@ impl FixtureStores {
     }
 
     pub(crate) fn provide(self) {
-        provide_context(WindowLookup::Fixture(self));
+        provide_context(WindowLookup::Fixture(Owner::current(), self));
     }
 
     fn get<T: Clone + 'static>(&self) -> Option<T> {

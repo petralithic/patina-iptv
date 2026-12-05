@@ -6,8 +6,10 @@ use nsh_core::prelude::Owner;
 
 use crate::playback::{picker::Picker, player::Stream};
 use crate::stores::{
+    chooser::ChooserStore,
     media::{MediaHooks, MediaPort, MediaStore},
     player::PicturePickerPort,
+    shared::SharedStore,
 };
 
 struct FakeClock;
@@ -28,7 +30,11 @@ impl PicturePickerPort for FakeIdentity {
     }
 }
 
-pub(crate) fn fixture(parent: Option<(Owner, usize)>) -> (Picker, MediaStore, Stream) {
+pub(crate) fn fixture(
+    parent: Option<(Owner, usize)>,
+    chooser: ChooserStore,
+    shared: SharedStore,
+) -> (Picker, MediaStore, Stream) {
     let (store, player) = match parent {
         Some((parent, surface)) => {
             crate::root::player::build_secondary_player_store(parent, surface)
@@ -45,6 +51,13 @@ pub(crate) fn fixture(parent: Option<(Owner, usize)>) -> (Picker, MediaStore, St
         },
     );
     let stream = player.main();
-    let picker = Picker::new(stream, store.facts(), media, Rc::new(FakeIdentity));
+    let picker = Picker::new(
+        stream,
+        store.facts(),
+        media,
+        chooser,
+        shared,
+        Rc::new(FakeIdentity),
+    );
     (picker, media, stream)
 }

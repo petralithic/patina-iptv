@@ -52,8 +52,7 @@ pub(crate) fn reorder_playlists(ui: nsh_core::prelude::Owner) {
 
 // Shell dispatch entry points exposed to feature trees without naming `shell/`.
 pub(crate) use crate::root::chooser::{
-    close as close_chooser, open as open_chooser, open_presented as open_presented_chooser,
-    open_remove_missing,
+    close as close_chooser, open as open_chooser, open_remove_missing,
 };
 pub(crate) use crate::shell::app::guide_layer;
 pub(crate) use crate::shell::app::{guide_chrome_pointer_events, pointer_moved, toggle_panels};

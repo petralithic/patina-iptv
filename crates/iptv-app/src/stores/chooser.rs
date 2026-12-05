@@ -421,6 +421,9 @@ impl ChooserStore {
     }
 
     pub(crate) fn open_presented(&self, key: &'static str, hooks: PresentedHooks) {
+        if !self.owner.is_live() {
+            return;
+        }
         let PresentedFeed::Rows(entries) = (hooks.entries)(PresentedInput::Open) else {
             return;
         };

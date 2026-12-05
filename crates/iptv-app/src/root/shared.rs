@@ -92,12 +92,6 @@ pub(crate) fn picture_for_channel(owner: Owner, channel: Option<&str>) -> Pictur
         .unwrap_or_default()
 }
 
-pub(crate) fn picture_for_channel_untracked(owner: Owner, channel: Option<&str>) -> PictureSize {
-    store(owner)
-        .map(|s| s.picture_for_channel_untracked(channel))
-        .unwrap_or_default()
-}
-
 pub(crate) fn account_streams(owner: Owner) -> Option<u32> {
     store(owner).and_then(|s| s.account_streams())
 }

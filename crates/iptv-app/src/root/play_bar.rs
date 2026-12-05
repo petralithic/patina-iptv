@@ -15,6 +15,7 @@ use nsh_core::prelude::*;
 use nsh_core::time::Instant;
 
 use crate::kit::i18n::tr;
+use crate::playback::picker::{self, MoreHooks};
 use crate::playback::play_bar::{
     available, bar_margin, control_label, control_label_tr, desktop_controls, estimated_height,
     measures, panel_padding, pointer_available,
@@ -454,6 +455,25 @@ pub(crate) fn label(owner: Owner, c: Control) -> &'static str {
     }
 }
 
+fn open_more(owner: Owner, controls: Vec<Control>, target_window: Option<WindowRef>) {
+    let Some(chooser) = owner.run(WindowSet::lookup).chooser() else {
+        return;
+    };
+    picker::open_more(
+        chooser,
+        controls,
+        target_window,
+        MoreHooks {
+            overflow: Rc::new(move |width| overflow(owner, width)),
+            label: Rc::new(move |control| label(owner, control)),
+            activate: Rc::new(move |control, window| activate(owner, control, window)),
+        },
+    );
+}
+
+#[cfg(test)]
+pub(crate) use more_tests::open_more_for_test;
+
 pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<WindowRef>) {
     let coord = PlayBarCoord(owner);
     coord.command(PlayBarCommand::Used);
@@ -498,7 +518,7 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
     }
     match control {
         Control::Mute => crate::root::media::toggle_mute(owner),
-        Control::More => crate::playback::picker::open_more(
+        Control::More => open_more(
             owner,
             coord
                 .layout()
@@ -535,7 +555,7 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
             }
         }
         Control::Tracks | Control::Volume | Control::Picture => {
-            if let Some(picker) = crate::playback::picker::Picker::of(owner) {
+            if let Some(picker) = WindowSet::picker(owner) {
                 picker.open(control);
             }
         }
@@ -649,4 +669,13 @@ pub(crate) fn key(owner: Owner, key: RemoteKey, action: Action, repeat: bool) ->
         _ => return false,
     }
     true
+}
+
+#[cfg(test)]
+mod more_tests {
+    use super::*;
+
+    pub(crate) fn open_more_for_test(owner: Owner, controls: Vec<Control>) {
+        open_more(owner, controls, None);
+    }
 }

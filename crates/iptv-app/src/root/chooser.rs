@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 use crate::playback::picker::Picker;
 use crate::shell::ports::LiveTaskPort;
 use crate::shell::ports::chooser::LiveChooserPort;
-use crate::stores::chooser::{CastAction, CastQuery, ChooserHooks, ChooserStore, PresentedHooks};
+use crate::stores::chooser::{CastAction, CastQuery, ChooserHooks, ChooserStore};
 use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<ChooserStore> {
@@ -20,13 +20,7 @@ fn store(owner: Owner) -> Option<ChooserStore> {
 
 impl Picker {
     pub(crate) fn of(owner: Owner) -> Option<Self> {
-        if !owner.is_live() {
-            return None;
-        }
-        owner
-            .run(WindowSet::lookup)
-            .picker()
-            .filter(|picker| picker.window_owner() == owner)
+        WindowSet::picker(owner)
     }
 }
 
@@ -84,12 +78,6 @@ pub(crate) fn open_kind_untracked(owner: Owner) -> Option<Kind> {
 pub(crate) fn open(owner: Owner, kind: Kind) {
     if let Some(s) = store(owner) {
         s.open(kind);
-    }
-}
-
-pub(crate) fn open_presented(owner: Owner, key: &'static str, hooks: PresentedHooks) {
-    if let Some(s) = store(owner) {
-        s.open_presented(key, hooks);
     }
 }
 

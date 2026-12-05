@@ -241,12 +241,7 @@ playback/multiview_view/menu.rs	stores::multiview::MultiviewStore
 playback/on_demand.rs	root::player::player
 playback/on_demand.rs	root::player::try_player
 playback/on_demand.rs	root::vod::observe
-playback/picker.rs	root::play_bar::activate
-playback/picker.rs	root::play_bar::label
-playback/picker.rs	root::play_bar::overflow
-playback/picker.rs	root::shared::SharedCommand
-playback/picker.rs	root::shared::apply
-playback/picker.rs	root::shared::picture_for_channel_untracked
+playback/picker.rs	stores::chooser::ChooserStore
 playback/picker.rs	stores::chooser::PresentedEntries
 playback/picker.rs	stores::chooser::PresentedFeed
 playback/picker.rs	stores::chooser::PresentedHooks
@@ -255,6 +250,8 @@ playback/picker.rs	stores::chooser::PresentedRow
 playback/picker.rs	stores::media::MediaStore
 playback/picker.rs	stores::player::PicturePickerPort
 playback/picker.rs	stores::player::PlaybackFacts
+playback/picker.rs	stores::shared::SharedCommand
+playback/picker.rs	stores::shared::SharedStore
 playback/pip.rs	root::cast::is_remote
 playback/pip.rs	root::channels_list::close
 playback/pip.rs	root::channels_list::is_open_untracked
@@ -514,10 +511,8 @@ root/chooser.rs	stores::chooser::CastAction
 root/chooser.rs	stores::chooser::CastQuery
 root/chooser.rs	stores::chooser::ChooserHooks
 root/chooser.rs	stores::chooser::ChooserStore
-root/chooser.rs	stores::chooser::PresentedHooks
 root/chooser.rs	stores::window::WindowSet
 root/chooser.rs	stores::window::WindowSet.chooser
-root/chooser.rs	stores::window::WindowSet.picker
 root/chrome.rs	root::guide::GuideCommand
 root/chrome.rs	root::guide::command
 root/chrome.rs	root::player::PlayerCommand
@@ -801,6 +796,7 @@ root/play_bar.rs	stores::play_bar::PlayBarCommand
 root/play_bar.rs	stores::play_bar::PlayBarHooks
 root/play_bar.rs	stores::play_bar::PlayBarStore
 root/play_bar.rs	stores::window::WindowSet
+root/play_bar.rs	stores::window::WindowSet.chooser
 root/play_bar.rs	stores::window::WindowSet.play_bar
 root/player.rs	root::channels_list::preview_rect
 root/player.rs	root::chrome::mode
@@ -1469,7 +1465,6 @@ wiring/listen.rs	root::player_windows::is_surface_sounding
 wiring/listen.rs	root::player_windows::on_surface_untracked
 wiring/navigation.rs	root::chooser::close
 wiring/navigation.rs	root::chooser::open
-wiring/navigation.rs	root::chooser::open_presented
 wiring/navigation.rs	root::chooser::open_remove_missing
 wiring/navigation.rs	root::epg_sources::open
 wiring/navigation.rs	root::menu::close
