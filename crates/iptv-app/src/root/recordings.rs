@@ -136,9 +136,7 @@ pub(crate) fn hooks(ui: Owner, player: crate::playback::player::Player) -> Recor
             }
         }),
         stop_playback: Rc::new(move || {
-            if let Some(transport) = crate::root::player::transport_controller(ui) {
-                transport.stop_playback();
-            }
+            crate::root::player::stop_playback(ui);
         }),
         return_to_player: Rc::new(move || {
             crate::root::chrome::apply(

@@ -67,36 +67,16 @@ pub(crate) struct BrowseHooks {
 
 #[derive(Clone)]
 pub(crate) struct BrowseController {
-    owner: Owner,
-    guide: GuideStore,
-    chrome: ChromeStore,
-    channels: ChannelsListStore,
-    player: PlayerStore,
-    shared: SharedStore,
-    hooks: Rc<BrowseHooks>,
+    pub(crate) owner: Owner,
+    pub(crate) guide: GuideStore,
+    pub(crate) chrome: ChromeStore,
+    pub(crate) channels: ChannelsListStore,
+    pub(crate) player: PlayerStore,
+    pub(crate) shared: SharedStore,
+    pub(crate) hooks: Rc<BrowseHooks>,
 }
 
 impl BrowseController {
-    pub(crate) fn new(
-        owner: Owner,
-        guide: GuideStore,
-        chrome: ChromeStore,
-        channels: ChannelsListStore,
-        player: PlayerStore,
-        shared: SharedStore,
-        hooks: BrowseHooks,
-    ) -> Self {
-        Self {
-            owner,
-            guide,
-            chrome,
-            channels,
-            player,
-            shared,
-            hooks: Rc::new(hooks),
-        }
-    }
-
     fn current(&self) -> Option<Target> {
         self.shared.guide_data();
         let context = (self.hooks.input_context)();
@@ -191,6 +171,9 @@ impl BrowseController {
     /// start playing in the hidden window, nor when it shows again), or a
     /// right-click or long press moved the focus to open a menu (`menu_view`).
     pub(crate) fn hold(&self) {
+        if !self.owner.is_live() {
+            return;
+        }
         let focused = untracked(|| self.current()).map(|t| t.key);
         self.guide.command(GuideCommand::HoldAutoplay(focused));
     }
@@ -232,6 +215,9 @@ impl BrowseController {
         self.activity();
     }
     pub(crate) fn activity(&self) {
+        if !self.owner.is_live() {
+            return;
+        }
         self.guide
             .command(GuideCommand::BrowseActivity(self.shared.now_ms()));
         self.arm();

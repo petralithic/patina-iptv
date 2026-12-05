@@ -24,6 +24,7 @@ pub(crate) fn build_menu_store(
     ui: nsh_core::prelude::Owner,
     rt: Rc<Runtime>,
     surface: usize,
+    browse: crate::playback::browse_playback::BrowseController,
 ) -> MenuStore {
     let hooks = MenuHooks {
         clock_text: Rc::new(crate::clock),
@@ -58,11 +59,7 @@ pub(crate) fn build_menu_store(
                 crate::root::player::playing_untracked(ui),
             )
         }),
-        hold_browse_playback: Rc::new(move || {
-            if let Some(browse) = crate::root::player::browse_controller(ui) {
-                browse.hold();
-            }
-        }),
+        hold_browse_playback: Rc::new(move || browse.hold()),
         can_open_player_window: Rc::new(move |ch| {
             crate::playback::player_windows::can_open(ui, ch)
         }),

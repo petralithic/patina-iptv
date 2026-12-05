@@ -97,14 +97,10 @@ fn hooks(owner: Owner) -> GuideHooks {
         guide_order: Rc::new(move |keys| crate::root::organization::guide_order(owner, keys)),
         guide_order_focus: Rc::new(move || crate::root::organization::guide_order_focus(owner)),
         browse_dragged: Rc::new(move || {
-            if let Some(browse) = crate::root::player::browse_controller(owner) {
-                browse.dragged();
-            }
+            crate::root::player::browse_dragged(owner);
         }),
         browse_activity: Rc::new(move || {
-            if let Some(browse) = crate::root::player::browse_controller(owner) {
-                browse.activity();
-            }
+            crate::root::player::browse_activity(owner);
         }),
         want_page: Rc::new(|minute| {
             let catalog = crate::wiring::runtime_owner::schedule();

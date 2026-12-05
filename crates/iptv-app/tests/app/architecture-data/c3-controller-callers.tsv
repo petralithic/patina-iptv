@@ -1,0 +1,59 @@
+controller	source_at_62991521	resolution	operation	evidence
+browse	playback/archive_playback.rs:161	entry	hold_browse	The archive workflow still has only the Owner at this boundary. Its existing hold is one named operation.
+browse	playback/external_player.rs:385	entry	hold_browse	External player admission and return currently start at an Owner. Hold and stop-for-external stay in the existing positions.
+browse	root/channels_list.rs:150	entry	select_browse	Browse and Keys both depend on ChannelsListStore and are built later. The hook calls its named window operation.
+browse	root/channels_list.rs:170	entry	hold_browse	Browse and Keys both depend on ChannelsListStore and are built later. The hook calls its named window operation.
+browse	root/channels_list.rs:176	entry	browse_dragged	Browse and Keys both depend on ChannelsListStore and are built later. The hook calls its named window operation.
+browse	root/chrome.rs:179	entry	browse_activity	Chrome is built before Browse. The existing touch ingress performs one Browse activity operation at the same write.
+browse	root/guide.rs:100	entry	browse_dragged	The GuideStore is built before Browse, which in turn holds Guide. Drag and activity hooks use one named operation each.
+browse	root/guide.rs:105	entry	browse_activity	The GuideStore is built before Browse, which in turn holds Guide. Drag and activity hooks use one named operation each.
+browse	root/live_tune.rs:103	entry	select_browse	The live selection workflow already has only its window Owner at this boundary.
+browse	root/menu.rs:62	capture	hold_browse	Menu is built after Browse on both paths. MenuStore::new stores the hook; binds follow publication. Browse::hold checks liveness before reading signals.
+browse	root/organization.rs:255	entry	hold_browse	Organization hooks are composed before Browse and called after an overlay's own actions.
+browse	root/organization.rs:265	entry	hold_browse	Organization hooks are composed before Browse and called after an overlay's own actions.
+browse	root/organization.rs:280	entry	hold_browse	Organization hooks are composed before Browse and called after an overlay's own actions.
+browse	root/panels.rs:259	entry	browse_activity	Swipe dispatch starts at an Owner and retains the original untracked target read and touch order.
+browse	root/panels.rs:284	entry	browse_zap_by	Swipe dispatch starts at an Owner and retains the original untracked target read and touch order.
+browse	root/panels.rs:62	entry	browse_pending_channel	Panels is built before Seek, Browse and Keys. Pending facts and dispatch go to the same window's named operation.
+browse	root/play_bar.rs:132	entry	browse_pending_channel	Play Bar is built before Channels List and Browse. Program and hook callers use the same projection on the originating window.
+browse	root/play_bar.rs:339	entry	browse_pending_channel	Play Bar is built before Channels List and Browse. Program and hook callers use the same projection on the originating window.
+browse	shell/back.rs:132	ingress	browse_activity	Platform Back resolves Browse at the existing activity write; preview key Back reuses the input event's controller. Both share the activity absence answer.
+browse	shell/desktop.rs:73	capture	hold_browse	Desktop bind runs after Main WindowSet publication and holds its Browse and transport in the native close callbacks. Both methods guard disposal.
+browse	shell/input.rs:550	ingress	browse_activity	key_event resolves input controllers once. The held-key callback re-resolves after its liveness, press generation and capture checks, never across awaits.
+browse	shell/input.rs:942	ingress	browse_activity	key_event resolves input controllers once. The held-key callback re-resolves after its liveness, press generation and capture checks, never across awaits.
+browse	stores/fakes/window_tests.rs:800	test	browse_pending_channel	Keep absent-window expectations at callable named entries. The live installer test also exercises captured Seek hooks after closing Secondary.
+key	playback/pip.rs:290	entry	zap	Owner-only PiP actions use the same Stop and zap entries as other callers. Next and Previous pass their own delta.
+key	playback/pip.rs:295	entry	zap	Owner-only PiP actions use the same Stop and zap entries as other callers. Next and Previous pass their own delta.
+key	root/channels_list.rs:155	entry	zap	Browse and Keys both depend on ChannelsListStore and are built later. The hook calls its named window operation.
+key	root/panels.rs:271	entry	zap_target	Swipe dispatch starts at an Owner and retains the original untracked target read and touch order.
+key	root/panels.rs:316	entry	zap_target	Swipe dispatch starts at an Owner and retains the original untracked target read and touch order.
+key	root/panels.rs:51	entry	press_quick	Panels is built before Seek, Browse and Keys. Pending facts and dispatch go to the same window's named operation.
+key	root/panels.rs:56	entry	press_control	Panels is built before Seek, Browse and Keys. Pending facts and dispatch go to the same window's named operation.
+key	root/pip.rs:38	entry	zap	PiP hooks are constructed before Keys, so the zap callback names the shared entry.
+key	root/play_bar.rs:600	entry	press_quick	Keys requires Play Bar-adjacent UI and is installed later. Guide activation retains its existing branch.
+key	shell/input.rs:686	ingress	seeks	key_event resolves input controllers once. The held-key callback re-resolves after its liveness, press generation and capture checks, never across awaits.
+key	shell/input.rs:847	ingress	remap	key_event resolves input controllers once. The held-key callback re-resolves after its liveness, press generation and capture checks, never across awaits.
+key	shell/input/player_actions.rs:102	ingress	apply_key	Applies the event's already selected handles. The two stop branches retain their existing cast and external guards.
+key	shell/input/player_actions.rs:83	ingress	apply_key	Applies the event's already selected handles. The two stop branches retain their existing cast and external guards.
+key	stores/fakes/window_tests.rs:770	test	zap_target	Keep absent-window expectations at callable named entries. The live installer test also exercises captured Seek hooks after closing Secondary.
+seek	root/panels.rs:108	entry	seek_elapsed	Panels is built before Seek, Browse and Keys. Pending facts and dispatch go to the same window's named operation.
+seek	root/play_bar.rs:146	capture	elapsed	Main and Secondary build Seek after Panels but before Play Bar. PlayBarStore::new only stores hooks. Seek guards liveness before its first signal access.
+seek	root/play_bar.rs:149	capture	span	Main and Secondary build Seek after Panels but before Play Bar. PlayBarStore::new only stores hooks. Seek guards liveness before its first signal access.
+seek	root/play_bar.rs:152	capture	to	Main and Secondary build Seek after Panels but before Play Bar. PlayBarStore::new only stores hooks. Seek guards liveness before its first signal access.
+seek	root/play_bar.rs:328	entry	step_seek	The timeline hook uses the captured Seek; the separate Play Bar keyboard or activation path starts with an Owner.
+seek	root/play_bar.rs:554	entry	step_seek	The timeline hook uses the captured Seek; the separate Play Bar keyboard or activation path starts with an Owner.
+seek	root/play_bar.rs:619	entry	commit_pending_seek	The timeline hook uses the captured Seek; the separate Play Bar keyboard or activation path starts with an Owner.
+transport	playback/external_player.rs:504	entry	return_to_guide_for_external	External player admission and return currently start at an Owner. Hold and stop-for-external stay in the existing positions.
+transport	playback/multiview.rs:311	entry	return_to_guide_after_stop	The current Multiview workflow calls the same return-to-guide operation only in its existing branch.
+transport	playback/pip.rs:200	entry	stop_playback	Owner-only PiP actions use the same Stop and zap entries as other callers. Next and Previous pass their own delta.
+transport	playback/player.rs:1846	test	retained_transport	Retain the live secondary's Transport with the same input selection, then exercise the real Stop entry after disposal.
+transport	playback/player.rs:1856	test	stop_playback	Retain the live secondary's Transport with the same input selection, then exercise the real Stop entry after disposal.
+transport	playback/player.rs:402	entry	return_to_guide_after_stop	Guide-offset change is an existing Owner-only playback lifecycle entry.
+transport	playback/player_keys.rs:468	test	stop_playback	Main Stop order goes through the production Stop entry. The sequence assertion stays unchanged.
+transport	root/media.rs:36	entry	stop_playback	Media's sleep hook is installed before the transport is built and may fire later. The root entry checks the originating window.
+transport	root/recordings.rs:139	entry	stop_playback	Recordings hooks precede Transport; the existing Stop callback uses the originating window's named entry.
+transport	shell/app.rs:255	entry	return_to_guide_after_stop	VOD hooks are composed before the Main transport and use the named end-of-playback entry.
+transport	shell/desktop.rs:69	capture	stop_playback	Desktop bind runs after Main WindowSet publication and holds its Browse and transport in the native close callbacks. Both methods guard disposal.
+transport	shell/input/player_actions.rs:13	ingress	play_pause	Applies the event's already selected handles. The two stop branches retain their existing cast and external guards.
+transport	shell/input/player_actions.rs:24	ingress	stop_playback	Applies the event's already selected handles. The two stop branches retain their existing cast and external guards.
+transport	shell/input/player_actions.rs:33	ingress	stop_playback	Applies the event's already selected handles. The two stop branches retain their existing cast and external guards.

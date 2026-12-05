@@ -47,7 +47,11 @@ fn close_keeps_recording() -> bool {
 }
 
 /// Keeps the app's window; call while the app renders.
-pub fn bind(ui: nsh_core::prelude::Owner) {
+pub(crate) fn bind(
+    ui: nsh_core::prelude::Owner,
+    browse: crate::playback::browse_playback::BrowseController,
+    transport: crate::playback::player_keys::TransportController,
+) {
     let window = current_window();
     WINDOW.with(|w| *w.borrow_mut() = Some(window.clone()));
     if !DESKTOP {
@@ -66,13 +70,9 @@ pub fn bind(ui: nsh_core::prelude::Owner) {
             store.hidden();
         }
         crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::Close);
-        if let Some(transport) = crate::root::player::transport_controller(ui) {
-            transport.stop_playback();
-        }
+        transport.stop_playback();
         // Nothing autoplays in the hidden window, nor on showing again.
-        if let Some(browse) = crate::root::player::browse_controller(ui) {
-            browse.hold();
-        }
+        browse.hold();
         HIDDEN_BY_CLOSE.with(|hidden| hidden.set(true));
         window.hide();
     };
@@ -80,12 +80,13 @@ pub fn bind(ui: nsh_core::prelude::Owner) {
     // open): Patina quits. During a capture Windows and Linux ask first, so
     // no recorder runs without a window (#275); macOS keeps recording with
     // its Dock icon, the window hidden, and asks on Quit.
+    let hide_last = hide_main.clone();
     let close_last = move |window: &WindowRef| {
         let recording = crate::wiring::runtime_owner::runtime().recording_background_needed();
         if recording && !close_keeps_recording() {
             quit_confirm::open(ui);
         } else if recording {
-            hide_main(window);
+            hide_last(window);
         } else {
             quit(ui);
         }
@@ -95,12 +96,13 @@ pub fn bind(ui: nsh_core::prelude::Owner) {
     // close does (#475).
     let windows_open = std::cell::Cell::new(false);
     let last_window = window.clone();
+    let close_after_auxiliary = close_last.clone();
     effect(move || {
         let open = crate::playback::player_windows::any_open(ui);
         if windows_open.replace(open) && !open {
             untracked(|| {
                 if !QUITTING.with(Cell::get) && main_hidden() {
-                    close_last(&last_window);
+                    close_after_auxiliary(&last_window);
                 }
             });
         }

@@ -463,7 +463,7 @@ play_bar	playback	PlayBarHooks::control_label	stay	read-fact	source-anchor	root/
 play_bar	playback	PlayBarHooks::control_shown	stay	read-fact	source-anchor	root/play_bar.rs:77	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	PlayBarHooks::layout	stay	read-fact	source-anchor	root/play_bar.rs:75	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	PlayBarHooks::play_again	stay	command	source-anchor	root/play_bar.rs:124	Keep the named request so its owning feature performs the action.
-play_bar	playback	PlayBarHooks::seek_timeline	stay	read-fact	source-anchor	root/play_bar.rs:147	Keep the foreign value, with the current tracked or untracked access.
+play_bar	playback	PlayBarHooks::seek_timeline	stay	command	traced	root/play_bar.rs:build_play_bar_store,PlayBarCoord::seek_timeline; playback/seek.rs:SeekController::step	The Play Bar timeline hook captures Seek after Panels construction and calls its same step through the existing enable and settings guards. The keyboard entry uses step_seek. Both retain the timeline dependency.
 play_bar	playback	PlayBarHooks::show_timeline	stay	command	source-anchor	root/play_bar.rs:76	Keep the named request so its owning feature performs the action.
 play_bar	playback	PlayBarHooks::shows	stay	read-fact	source-anchor	root/play_bar.rs:43	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	Player::recorded	stay	read-fact	source-anchor	root/play_bar.rs:59	Keep the foreign value, with the current tracked or untracked access.

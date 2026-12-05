@@ -252,9 +252,7 @@ pub(crate) fn hooks(
                 )),
             );
             crate::guide::lists::open_groups(ui);
-            if let Some(browse) = crate::root::player::browse_controller(ui) {
-                browse.hold();
-            }
+            crate::root::player::hold_browse(ui);
         }),
         prepare_group_reorder: Rc::new(move |list| {
             leave_fullscreen();
@@ -262,9 +260,7 @@ pub(crate) fn hooks(
                 crate::guide::lists::preview(ui, entry);
             }
             crate::guide::lists::open_groups(ui);
-            if let Some(browse) = crate::root::player::browse_controller(ui) {
-                browse.hold();
-            }
+            crate::root::player::hold_browse(ui);
         }),
         prepare_context_reorder: Rc::new(move |scope, list, focus| {
             let from_player = leave_fullscreen();
@@ -277,9 +273,7 @@ pub(crate) fn hooks(
                 let now = crate::root::guide::focus_now_untracked(ui);
                 crate::guide::lists::tap(ui, channel, now);
             }
-            if let Some(browse) = crate::root::player::browse_controller(ui) {
-                browse.hold();
-            }
+            crate::root::player::hold_browse(ui);
             (placement, keys)
         }),
         guide_order_keys: Rc::new(guide_order_keys_fn),

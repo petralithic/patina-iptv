@@ -29,6 +29,7 @@ fn route(key: RemoteKey, press: Press) -> Route {
 
 pub(super) fn act(
     ui: nsh_core::prelude::Owner,
+    input: &super::InputControllers,
     key: RemoteKey,
     press: Press,
     action: Action,
@@ -41,10 +42,10 @@ pub(super) fn act(
             ui,
             crate::root::chrome::ChromeCommand::SetInput(crate::Input::Keys),
         ),
-        Route::Apply => super::apply(ui, key, press, action, repeat),
+        Route::Apply => super::apply(ui, input, key, press, action, repeat),
         Route::ApplyAndSwallow => {
             arm_back_guard(ui);
-            super::apply(ui, key, press, action, repeat);
+            super::apply(ui, input, key, press, action, repeat);
         }
     }
 }

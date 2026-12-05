@@ -1,11 +1,9 @@
-//! Live settings reads for playback input.
+//! Live settings and pending cast operations used by playback input.
 
-use std::{rc::Rc, sync::Arc};
+use std::sync::Arc;
 
-use iptv_runtime::{Runtime, model::StreamPurpose};
+use iptv_runtime::model::StreamPurpose;
 use iptv_settings::{Settings, keys};
-
-use crate::playback::player_keys::PendingCastIntents;
 
 pub(crate) fn settings() -> Arc<Settings> {
     crate::wiring::settings::get()
@@ -19,24 +17,9 @@ pub(crate) fn choice(key: keys::EnumKey) -> &'static str {
     crate::wiring::settings::choice(key)
 }
 
-struct LivePendingCastIntents(Rc<Runtime>);
-
-impl PendingCastIntents for LivePendingCastIntents {
-    fn next_intent(&self) {
-        self.0.next_cast_intent();
-    }
-
-    fn cancel_resolution(&self) {
-        self.0.cancel_stream_resolution(StreamPurpose::Cast);
-    }
-
-    fn cancel_native(&self) {
-        self.0.cancel_pending_native_cast();
-    }
-}
-
-pub(crate) fn cast_intents() -> Box<dyn PendingCastIntents> {
-    Box::new(LivePendingCastIntents(
-        crate::wiring::runtime_owner::runtime(),
-    ))
+pub(crate) fn cancel_pending_cast() {
+    let runtime = crate::wiring::runtime_owner::runtime();
+    runtime.next_cast_intent();
+    runtime.cancel_stream_resolution(StreamPurpose::Cast);
+    runtime.cancel_pending_native_cast();
 }

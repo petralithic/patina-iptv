@@ -46,7 +46,6 @@ play_bar	playback	PlayBarHooks::control_label	PlayBarHooks::control_label
 play_bar	playback	PlayBarHooks::control_shown	PlayBarHooks::control_shown
 play_bar	playback	PlayBarHooks::layout	PlayBarHooks::layout
 play_bar	playback	PlayBarHooks::play_again	PlayBarHooks::play_again
-play_bar	playback	PlayBarHooks::seek_timeline	PlayBarHooks::seek_timeline
 play_bar	playback	PlayBarHooks::show_timeline	PlayBarHooks::show_timeline
 play_bar	playback	PlayBarHooks::shows	PlayBarHooks::shows
 play_bar	shared	PlayBarHooks::channel_name	PlayBarHooks::channel_name

@@ -1398,3 +1398,28 @@ fn a_playback_hook_bundle_counts_its_foreign_operations_at_composition() {
     ]);
     assert_eq!(result, ["playback\tguide\tshow\tcallback"]);
 }
+
+#[test]
+fn captured_timeline_step_keeps_the_play_bar_callback_identity() {
+    let result = crossings(&[
+        (
+            "playback/seek.rs",
+            "playback",
+            "pub(crate) struct SeekController; impl SeekController { pub(crate) fn step(&self, delta: i32) {} }",
+        ),
+        (
+            "stores/play_bar.rs",
+            "play_bar",
+            "struct PlayBarHooks { seek_timeline: Rc<dyn Fn(i32)> }",
+        ),
+        (
+            "root/play_bar.rs",
+            "play_bar",
+            "fn build(seek: SeekController) { PlayBarHooks { seek_timeline: Rc::new(move |delta| seek.step(delta)) }; }",
+        ),
+    ]);
+    assert_eq!(
+        result,
+        ["play_bar\tplayback\tPlayBarHooks::seek_timeline\tcallback"]
+    );
+}

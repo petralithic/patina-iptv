@@ -1,18 +1,24 @@
 //! Transport, auxiliary windows, player controls, and the guide preview.
 use nsh_core::prelude::Owner;
 
-use super::{Action, Move, Pane, Press, RemoteKey, ViewMode};
+use crate::playback::player_keys::{KeyController, TransportController};
 
-pub(super) fn transport(ui: Owner, key: RemoteKey, press: Press, action: Action) -> bool {
+use super::{Action, InputControllers, Move, Pane, Press, RemoteKey, ViewMode};
+
+pub(super) fn transport(
+    ui: Owner,
+    input: &InputControllers,
+    key: RemoteKey,
+    press: Press,
+    action: Action,
+) -> bool {
     // Transport keys control the owned receiver even while its destination
     // picker or another overlay has focus.
     if crate::root::player::surface(ui) == Some(0)
         && nsh_core::prelude::untracked(|| crate::root::cast::is_remote(ui))
         && action == Action::PlayPause
     {
-        if let Some(transport) = crate::root::player::transport_controller(ui) {
-            transport.play_pause(key, press);
-        }
+        play_pause(input.transport(), key, press);
         return true;
     }
     if action == Action::Stop
@@ -21,18 +27,14 @@ pub(super) fn transport(ui: Owner, key: RemoteKey, press: Press, action: Action)
             crate::root::cast::is_remote(ui) || crate::root::cast::is_busy(ui)
         })
     {
-        if let Some(transport) = crate::root::player::transport_controller(ui) {
-            transport.stop_playback();
-        }
+        input.stop_playback();
         return true;
     }
     if action == Action::Stop
         && crate::root::player::surface(ui) == Some(0)
         && crate::playback::external_player::is_playing(ui)
     {
-        if let Some(transport) = crate::root::player::transport_controller(ui) {
-            transport.stop_playback();
-        }
+        input.stop_playback();
         return true;
     }
     false
@@ -47,6 +49,7 @@ pub(super) fn auxiliary(ui: Owner, action: Action) -> bool {
 
 pub(super) fn preview(
     ui: Owner,
+    input: &InputControllers,
     key: RemoteKey,
     press: Press,
     action: Action,
@@ -77,12 +80,10 @@ pub(super) fn preview(
                 crate::root::play_bar::remote(ui);
             }
             Action::Back => {
-                crate::shell::back::go_back(ui);
+                crate::shell::back::go_back_with(ui, || input.activity());
             }
             Action::PlayPause | Action::Stop => {
-                if let Some(keys) = crate::root::player::key_controller(ui) {
-                    keys.apply(key, press, action, repeat);
-                }
+                apply_key(input.live_keys(), key, press, action, repeat);
             }
             _ => {}
         }
@@ -93,12 +94,28 @@ pub(super) fn preview(
 
 pub(super) fn controls(
     ui: Owner,
+    input: &InputControllers,
     key: RemoteKey,
     press: Press,
     action: Action,
     repeat: bool,
 ) -> bool {
     crate::root::play_bar::key(ui, key, action, repeat)
-        || crate::root::player::key_controller(ui)
-            .is_some_and(|keys| keys.apply(key, press, action, repeat))
+        || apply_key(input.live_keys(), key, press, action, repeat)
+}
+
+fn play_pause(transport: Option<&TransportController>, key: RemoteKey, press: Press) {
+    if let Some(transport) = transport {
+        transport.play_pause(key, press);
+    }
+}
+
+fn apply_key(
+    keys: Option<&KeyController>,
+    key: RemoteKey,
+    press: Press,
+    action: Action,
+    repeat: bool,
+) -> bool {
+    keys.is_some_and(|keys| keys.apply(key, press, action, repeat))
 }

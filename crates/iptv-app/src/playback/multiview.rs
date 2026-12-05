@@ -308,9 +308,7 @@ pub fn key(ui: nsh_core::prelude::Owner, action: Action) {
         Action::ShowMenu => Key::Menu,
         Action::Back => Key::Back,
         Action::Stop => {
-            if let Some(transport) = crate::root::player::transport_controller(ui) {
-                transport.stop_playback();
-            }
+            crate::root::player::stop_playback(ui);
             return;
         }
         _ => return,

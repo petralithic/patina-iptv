@@ -174,11 +174,15 @@ fn secondary_fixture(
         ),
         picker,
         pip: root::pip::build_pip_store(owner, false),
-        play_bar: root::play_bar::build_play_bar_store(owner, shared.epoch()),
+        play_bar: root::play_bar::build_play_bar_store(
+            owner,
+            shared.epoch(),
+            seek_controller.clone(),
+        ),
         player,
         player_windows: root::player_windows::build_player_windows_store(),
         search,
-        seek_controller,
+        seek_controller: seek_controller.clone(),
         shared,
     }))
     .provide(owner);
@@ -245,7 +249,7 @@ fn a_secondary_cannot_resolve_the_main_store_set() {
                     .is_some()
             );
             assert!(WindowSet::picker(main).is_some());
-            let (secondary, ()) = create_root(|| {
+            let (secondary, hooks) = create_root(|| {
                 let secondary = Owner::current();
                 assert!(matches!(WindowSet::of(secondary), Some(WindowSet::Main(_))));
                 let observed = Rc::new(Cell::new(false));
@@ -282,8 +286,16 @@ fn a_secondary_cannot_resolve_the_main_store_set() {
                 );
                 assert!(WindowSet::picker(secondary).is_some());
                 assert_missing_main_only_features(secondary);
+                secondary.run(WindowSet::lookup).play_bar().unwrap().hooks()
             });
             secondary.dispose();
+            let main_player = main.run(WindowSet::lookup).player().unwrap();
+            let main_seek = main_player.seek_target_untracked();
+            assert_eq!((hooks.seek_elapsed)(), None);
+            assert_eq!((hooks.seek_span)(), None);
+            (hooks.seek_to)(30, false);
+            (hooks.seek_timeline)(true);
+            assert_eq!(main_player.seek_target_untracked(), main_seek);
             assert!(WindowSet::of(secondary).is_none());
             assert!(WindowSet::picker(secondary).is_none());
             assert!(matches!(WindowSet::of(main), Some(WindowSet::Main(_))));
@@ -767,7 +779,7 @@ fn assert_missing_playback_facts(window: Owner) {
         root::panels::shown_untracked(window),
         Shown::Hidden
     ));
-    assert!(root::player::key_controller(window).is_none());
+    assert!(root::player::zap_target(window, 1).is_none());
     assert!(root::panels::channel_number_digits(window).is_empty());
     assert!(!root::panels::channel_number_active(window));
     assert!(!root::panels::captures_input(window));
@@ -797,7 +809,7 @@ fn assert_missing_playback_facts(window: Owner) {
     ));
     assert!(!root::player::paused(window));
     assert!(!root::player::paused_untracked(window));
-    assert!(root::player::browse_controller(window).is_none());
+    assert!(root::player::browse_pending_channel(window).is_none());
 
     root::player_windows::admit_auxiliary(window, "synthetic".into(), |_| {
         panic!("a missing window store must not admit playback");

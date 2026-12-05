@@ -117,6 +117,10 @@ pub(crate) fn bind_back(ui: nsh_core::prelude::Owner) {
 /// first run's welcome screen, the store failure screen) opens the prompt
 /// instead, over every other layer.
 pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
+    go_back_with(ui, || crate::root::player::browse_activity(ui))
+}
+
+pub(super) fn go_back_with(ui: Owner, activity: impl FnOnce()) -> bool {
     // Back acts on the group the guide's focus is on (`lists::settle`).
     crate::guide::lists::settle(ui);
     // A compact window comes back as it was, the video full screen.
@@ -129,9 +133,7 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
         return true;
     }
     crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
-    if let Some(browse) = crate::root::player::browse_controller(ui) {
-        browse.activity();
-    }
+    activity();
     untracked(|| {
         let top = crate::wiring::navigation::top_overlay(ui);
         let panels = crate::root::panels::shown(ui) != iptv_presentation::panels::Shown::Hidden

@@ -85,36 +85,16 @@ pub(crate) struct SeekHooks {
 /// Controls one window's seek draft and timer.
 #[derive(Clone)]
 pub(crate) struct SeekController {
-    owner: Owner,
-    player: PlayerStore,
-    native: Player,
-    shared: SharedStore,
-    chrome: ChromeStore,
-    panels: PanelsStore,
-    hooks: SeekHooks,
+    pub(crate) owner: Owner,
+    pub(crate) player: PlayerStore,
+    pub(crate) native: Player,
+    pub(crate) shared: SharedStore,
+    pub(crate) chrome: ChromeStore,
+    pub(crate) panels: PanelsStore,
+    pub(crate) hooks: SeekHooks,
 }
 
 impl SeekController {
-    pub(crate) fn new(
-        owner: Owner,
-        player: PlayerStore,
-        native: Player,
-        shared: SharedStore,
-        chrome: ChromeStore,
-        panels: PanelsStore,
-        hooks: SeekHooks,
-    ) -> Self {
-        Self {
-            owner,
-            player,
-            native,
-            shared,
-            chrome,
-            panels,
-            hooks,
-        }
-    }
-
     /// The archived program playing: its start and length in seconds and how
     /// far into it the archive can go now.
     fn program(&self) -> Option<(i32, i32, i32)> {
@@ -133,6 +113,9 @@ impl SeekController {
     /// Seconds into the archived program: the seek being chosen, else where
     /// the stream is. `None` unless a program plays from the archive.
     pub(crate) fn elapsed(&self) -> Option<(i32, i32)> {
+        if !self.owner.is_live() {
+            return None;
+        }
         if crate::playback::on_demand::active_for(self.native) {
             let t = self.native.main().timeline.get();
             return Some((
@@ -157,6 +140,9 @@ impl SeekController {
     /// Moves the seek target by `delta` seconds; the archive reopens there
     /// once the keys pause. False when nothing plays from the archive.
     pub(crate) fn step(&self, delta: i32) -> bool {
+        if !self.owner.is_live() {
+            return false;
+        }
         if crate::playback::on_demand::active_for(self.native) {
             let moved = (self.hooks.on_demand_step)(delta);
             if moved {
@@ -212,6 +198,9 @@ impl SeekController {
     /// The program playing from the archive: its length in seconds and how
     /// far into it a seek may go now. `None` unless one plays.
     pub(crate) fn span(&self) -> Option<(i32, i32)> {
+        if !self.owner.is_live() {
+            return None;
+        }
         if crate::playback::on_demand::active_for(self.native) {
             if !crate::playback::on_demand::seekable_for(self.native) {
                 return None;
@@ -227,6 +216,9 @@ impl SeekController {
     /// [`Self::span`]'s limit): shown at once, opened once `commit` says so or the
     /// pointer pauses.
     pub(crate) fn to(&self, target: i32, commit_now: bool) {
+        if !self.owner.is_live() {
+            return;
+        }
         if crate::playback::on_demand::active_for(self.native) {
             (self.hooks.on_demand_seek_to)(target.max(0) as u64 * 1000);
             return;

@@ -124,14 +124,14 @@ pub(crate) fn build_seek_controller(
     chrome: crate::stores::chrome::ChromeStore,
     panels: crate::stores::panels::PanelsStore,
 ) -> crate::playback::seek::SeekController {
-    crate::playback::seek::SeekController::new(
+    crate::playback::seek::SeekController {
         owner,
-        store,
+        player: store,
         native,
         shared,
         chrome,
         panels,
-        crate::playback::seek::SeekHooks {
+        hooks: crate::playback::seek::SeekHooks {
             schedule: crate::wiring::runtime_owner::schedule,
             on_demand_step: Rc::new(move |delta| crate::playback::on_demand::step(owner, delta)),
             on_demand_seek_to: Rc::new(move |ms| crate::playback::on_demand::seek_to(owner, ms)),
@@ -140,10 +140,10 @@ pub(crate) fn build_seek_controller(
                 crate::playback::player::play(owner, channel, playback);
             }),
         },
-    )
+    }
 }
 
-pub(crate) fn seek_controller(owner: Owner) -> Option<crate::playback::seek::SeekController> {
+fn seek_controller(owner: Owner) -> Option<crate::playback::seek::SeekController> {
     owner.run(WindowSet::lookup).seek_controller()
 }
 
@@ -164,14 +164,14 @@ pub(crate) fn build_browse_controller(
     use crate::playback::browse_playback::{BrowseController, BrowseHooks};
     use crate::shell::ports::playback_input;
 
-    BrowseController::new(
+    BrowseController {
         owner,
         guide,
         chrome,
         channels,
         player,
         shared,
-        BrowseHooks {
+        hooks: Rc::new(BrowseHooks {
             input_context: Rc::new(move || crate::wiring::navigation::input_context(&owner)),
             multiview_picking: Rc::new(move || crate::playback::multiview::picking(owner)),
             list_view: Rc::new(move || crate::guide::lists::view(owner)),
@@ -192,13 +192,11 @@ pub(crate) fn build_browse_controller(
             info_on_switch: playback_input::info_on_switch,
             play_bar_shows: Rc::new(move || crate::root::play_bar::shows(owner)),
             show_playing: Rc::new(move || crate::root::panels::show_playing(owner)),
-        },
-    )
+        }),
+    }
 }
 
-pub(crate) fn browse_controller(
-    owner: Owner,
-) -> Option<crate::playback::browse_playback::BrowseController> {
+fn browse_controller(owner: Owner) -> Option<crate::playback::browse_playback::BrowseController> {
     owner.run(WindowSet::lookup).browse_controller()
 }
 
@@ -223,7 +221,7 @@ pub(crate) fn build_transport_controller(
             stop_surface: Rc::new(move |surface| {
                 crate::playback::player::stop_surface(owner, surface)
             }),
-            cast_intents: playback_input::cast_intents,
+            cancel_pending_cast: playback_input::cancel_pending_cast,
             external_stop: Rc::new(move || crate::playback::external_player::stop(owner)),
             close_multiview: Rc::new(move || {
                 crate::playback::multiview::close(owner);
@@ -260,29 +258,173 @@ pub(crate) fn key_hooks(owner: Owner) -> Rc<crate::playback::player_keys::KeyHoo
     })
 }
 
-pub(crate) fn key_controller(
-    owner: Owner,
-) -> Option<Rc<crate::playback::player_keys::KeyController>> {
+fn key_controller(owner: Owner) -> Option<Rc<crate::playback::player_keys::KeyController>> {
     owner.run(WindowSet::lookup).key_controller()
 }
 
-pub(crate) fn transport_controller(
-    owner: Owner,
-) -> Option<crate::playback::player_keys::TransportController> {
+fn transport_controller(owner: Owner) -> Option<crate::playback::player_keys::TransportController> {
     let window = owner.run(WindowSet::lookup);
-    if let Some(keys) = window.clone().key_controller() {
+    let keys = window.clone().key_controller();
+    transport_in(owner, &window, keys.as_deref())
+}
+
+fn transport_in(
+    _owner: Owner,
+    _window: &crate::stores::window::WindowLookup,
+    keys: Option<&crate::playback::player_keys::KeyController>,
+) -> Option<crate::playback::player_keys::TransportController> {
+    if let Some(keys) = keys {
         return Some(keys.transport.clone());
     }
     #[cfg(test)]
-    if let crate::stores::window::WindowLookup::Fixture(..) = window {
+    if let crate::stores::window::WindowLookup::Fixture(..) = _window {
         return Some(build_transport_controller(
-            owner,
-            window.clone().player()?,
-            window.clone().chrome(),
-            window.main(|main| main.cast),
+            _owner,
+            _window.clone().player()?,
+            _window.clone().chrome(),
+            _window.clone().main(|main| main.cast),
         ));
     }
     None
+}
+
+/// Controllers for one event on its originating window. Holding these
+/// handles does not keep the window's graph alive.
+pub(crate) struct InputControllers {
+    keys: Option<Rc<crate::playback::player_keys::KeyController>>,
+    browse: Option<crate::playback::browse_playback::BrowseController>,
+    transport: Option<crate::playback::player_keys::TransportController>,
+}
+
+impl InputControllers {
+    pub(crate) fn for_window(owner: Owner) -> Self {
+        let window = owner.run(WindowSet::lookup);
+        let keys = window.clone().key_controller();
+        let transport = transport_in(owner, &window, keys.as_deref());
+        Self {
+            keys,
+            browse: window.browse_controller(),
+            transport,
+        }
+    }
+
+    pub(crate) fn live_keys(&self) -> Option<&crate::playback::player_keys::KeyController> {
+        self.keys
+            .as_deref()
+            .filter(|keys| keys.transport.lifetime.is_live())
+    }
+
+    pub(crate) fn activity(&self) {
+        note_browse_activity(self.browse.as_ref());
+    }
+
+    pub(crate) fn transport(&self) -> Option<&crate::playback::player_keys::TransportController> {
+        self.transport.as_ref()
+    }
+
+    pub(crate) fn stop_playback(&self) {
+        stop_transport(self.transport.as_ref());
+    }
+}
+
+pub(crate) fn seek_elapsed(owner: Owner) -> Option<(i32, i32)> {
+    seek_controller(owner)?.elapsed()
+}
+
+pub(crate) fn step_seek(owner: Owner, delta: i32) {
+    if let Some(seek) = seek_controller(owner) {
+        seek.step(delta);
+    }
+}
+
+pub(crate) fn commit_pending_seek(owner: Owner) {
+    if let Some(seek) = seek_controller(owner)
+        && seek.pending()
+    {
+        seek.commit_now();
+    }
+}
+
+pub(crate) fn hold_browse(owner: Owner) {
+    if let Some(browse) = browse_controller(owner) {
+        browse.hold();
+    }
+}
+
+pub(crate) fn browse_activity(owner: Owner) {
+    note_browse_activity(browse_controller(owner).as_ref());
+}
+
+fn note_browse_activity(browse: Option<&crate::playback::browse_playback::BrowseController>) {
+    if let Some(browse) = browse {
+        browse.activity();
+    }
+}
+
+pub(crate) fn browse_dragged(owner: Owner) {
+    if let Some(browse) = browse_controller(owner) {
+        browse.dragged();
+    }
+}
+
+pub(crate) fn select_browse(owner: Owner) {
+    if let Some(browse) = browse_controller(owner) {
+        browse.select();
+    }
+}
+
+pub(crate) fn browse_pending_channel(owner: Owner) -> Option<usize> {
+    browse_controller(owner)?.pending_channel()
+}
+
+pub(crate) fn browse_zap_by(owner: Owner, channel: usize, touch: bool) {
+    if let Some(browse) = browse_controller(owner) {
+        browse.zap_by(channel, touch);
+    }
+}
+
+pub(crate) fn press_quick(owner: Owner, action: iptv_presentation::panels::QuickAction) {
+    if let Some(keys) = key_controller(owner) {
+        keys.press_quick(action);
+    }
+}
+
+pub(crate) fn press_control(owner: Owner, control: iptv_presentation::panels::Control) {
+    if let Some(keys) = key_controller(owner) {
+        keys.press_control(control);
+    }
+}
+
+pub(crate) fn zap(owner: Owner, step: isize) {
+    if let Some(keys) = key_controller(owner) {
+        keys.zap(step);
+    }
+}
+
+pub(crate) fn zap_target(owner: Owner, step: isize) -> Option<usize> {
+    key_controller(owner)?.zap_target(step)
+}
+
+pub(crate) fn stop_playback(owner: Owner) {
+    stop_transport(transport_controller(owner).as_ref());
+}
+
+fn stop_transport(transport: Option<&crate::playback::player_keys::TransportController>) {
+    if let Some(transport) = transport {
+        transport.stop_playback();
+    }
+}
+
+pub(crate) fn return_to_guide_after_stop(owner: Owner) {
+    if let Some(transport) = transport_controller(owner) {
+        transport.stopped();
+    }
+}
+
+pub(crate) fn return_to_guide_for_external(owner: Owner, target: &iptv_core::parental::Target) {
+    if let Some(transport) = transport_controller(owner) {
+        transport.stopped_for_external(target);
+    }
 }
 
 pub(crate) fn set_surface_channel(owner: Owner, surface: usize, channel: Option<usize>) {

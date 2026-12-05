@@ -252,9 +252,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 }
             }),
             stop_playback: std::rc::Rc::new(move || {
-                if let Some(transport) = crate::root::player::transport_controller(ui) {
-                    transport.stopped();
-                }
+                crate::root::player::return_to_guide_after_stop(ui);
             }),
             open_recordings: std::rc::Rc::new(move || {
                 crate::root::recordings::open(ui);
@@ -536,7 +534,8 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         panels,
     );
     let pip = crate::root::pip::build_pip_store(ui, true);
-    let play_bar = crate::root::play_bar::build_play_bar_store(ui, shared.epoch());
+    let play_bar =
+        crate::root::play_bar::build_play_bar_store(ui, shared.epoch(), seek_controller.clone());
     let player_windows = crate::root::player_windows::build_player_windows_store();
     let rate_match = crate::root::rate_match::build_rate_match_store(ui, shared.epoch());
     let channels_list = crate::root::channels_list::build_channels_list_store(ui, chrome);
@@ -564,7 +563,12 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         playlists,
         main_player,
     );
-    let menu = crate::root::menu::build_menu_store(ui, Rc::clone(&rt), player_store.surface());
+    let menu = crate::root::menu::build_menu_store(
+        ui,
+        Rc::clone(&rt),
+        player_store.surface(),
+        browse_controller.clone(),
+    );
     effect(move || {
         shared.settings_version();
         untracked(|| remote_editor.on_settings_changed());
@@ -645,7 +649,11 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     crate::root::multiview::bind_picker(ui);
     crate::root::panels::bind_offered(ui);
     interruption::bind(ui);
-    desktop::bind(ui);
+    desktop::bind(
+        ui,
+        browse_controller,
+        stores.key_controller.transport.clone(),
+    );
     desktop::menus(ui);
     // Leaving full screen closes the panels and any fullscreen-only search.
     effect(move || {
@@ -844,7 +852,11 @@ fn install_secondary_window_stores(
         local_panels,
     );
     let local_pip = crate::root::pip::build_pip_store(local, false);
-    let local_play_bar = crate::root::play_bar::build_play_bar_store(local, local_shared.epoch());
+    let local_play_bar = crate::root::play_bar::build_play_bar_store(
+        local,
+        local_shared.epoch(),
+        seek_controller.clone(),
+    );
     let local_player_windows = parent
         .run(WindowSet::lookup)
         .player_windows()
@@ -868,7 +880,12 @@ fn install_secondary_window_stores(
         local_shared,
         Rc::new(crate::shell::ports::picker::LivePickerPort(Rc::clone(&rt))),
     );
-    let local_menu = crate::root::menu::build_menu_store(local, rt, local_player.surface());
+    let local_menu = crate::root::menu::build_menu_store(
+        local,
+        rt,
+        local_player.surface(),
+        browse_controller.clone(),
+    );
     let transport_controller = crate::root::player::build_transport_controller(
         local,
         local_player,

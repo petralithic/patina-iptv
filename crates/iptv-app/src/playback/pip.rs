@@ -197,9 +197,7 @@ pub fn exit(ui: nsh_core::prelude::Owner, how: Exit) -> bool {
             crate::wiring::navigation::focus_main();
         }
         Exit::Close => {
-            if let Some(transport) = crate::root::player::transport_controller(ui) {
-                transport.stop_playback();
-            }
+            crate::root::player::stop_playback(ui);
         }
     }
     true
@@ -287,14 +285,10 @@ pub fn on_action(ui: nsh_core::prelude::Owner, action: PipAction) {
         PipAction::Play => crate::playback::player::set_paused(ui, false),
         PipAction::Pause => crate::playback::player::set_paused(ui, true),
         PipAction::Next => {
-            if let Some(keys) = crate::root::player::key_controller(ui) {
-                keys.zap(1);
-            }
+            crate::root::player::zap(ui, 1);
         }
         PipAction::Previous => {
-            if let Some(keys) = crate::root::player::key_controller(ui) {
-                keys.zap(-1);
-            }
+            crate::root::player::zap(ui, -1);
         }
     }
 }

@@ -281,7 +281,7 @@ inputs recorded; its legacy scanner label earns no credit. The other
   workflows. Settings and cast cancellation use the playback input port.
   Those operations keep their original lazy branches.
 
-### Observed C3 totals against W
+### C3 totals at 62991521 against W
 
 | Scope | Owner parameters | Qualified root calls | Ambient calls |
 | --- | ---: | ---: | ---: |
@@ -305,3 +305,56 @@ All calls outside root fall 1,161 → 1,042. Four ambient sites move into
 flag and choice reads and the shared runtime acquisition for Cast
 cancellation. Shipped source grows 81,680 → 82,243 lines. The explicit controller fields, composition and guarded entry points add shipped lines. The scoped
 ceilings are met and the full-step ceilings still apply to C2 and C1.
+
+### Controller entries after review
+
+[c3-controller-callers.tsv](c3-controller-callers.tsv) traces the 58
+sites at `62991521`, including the five test sites. Six production
+calls now capture the controller during composition, ten are at event
+ingress, and 37 go through named operations. The table gives the
+construction order and lifetime for each route.
+
+Main and Secondary construct Seek before Play Bar and Browse before
+Menu. The builders store their hooks, and the windows bind after
+publication. Desktop close binds after Main is published. The captured
+hooks check their owning graph before reading or writing stores. The
+secondary installer test retains the Play Bar hooks, closes the
+secondary, calls the hooks, and checks that Main's seek stays untouched.
+Guide and Channels List are needed to construct Browse. Panels is
+needed to construct Seek and Keys. The earlier hooks dispatch through
+named entries that resolve their own originating window.
+
+The keyboard event, its delayed action, and the native keyboard menu
+action select the originating window's input handles once, then pass
+them through classification, remapping and dispatch. A delayed action
+selects after the lifetime, generation and capture checks. Platform
+Back shares the same Browse activity operation. A key routed to Back
+passes its already held input.
+
+There are 16 operation-level controller resolutions and one
+input-bundle resolution path in source. The latter is called at three
+production keyboard ingress sites. Those routes use five underlying
+WindowSet lookup expressions, all in `root/player.rs`. There are zero
+caller-side raw controller lookups and zero operations with repeated
+absent-window answers. Transport Stop and Browse activity each share
+one absence check between the event and Owner-only entry.
+
+| Metric | W | 62991521 | After review |
+| --- | ---: | ---: | ---: |
+| Scoped Owner / root calls / ambient | 50 / 152 / 15 | 2 / 0 / 0 | 0 / 0 / 0 |
+| All playback Owner / root calls / ambient | 223 / 622 / 101 | 175 / 482 / 86 | 173 / 482 / 86 |
+| App Owner parameters | 838 | 784 | 801 |
+| App qualified root calls | 1,544 | 1,462 | 1,447 |
+| Outside root | 1,161 | 1,042 | 1,031 |
+| Root-to-root | 383 | 420 | 416 |
+| Ambient | 274 | 263 | 263 |
+| Public root functions | 445 | 437 | 454 |
+| Shipped lines | 81,680 | 82,243 | 82,334 |
+
+The constructor and Cast port trims remove 67 counted lines. Captures,
+entry points and event routing add a net 158, so the revised change adds
+654 relative to W and 91 relative to the prior head. The original 16
+budgeted root functions and `Picker::of` remain deleted. Review removes
+four public controller getters and adds 16 named operation entries and
+five input methods, a net increase of 17 from the prior head. Crossing
+identities stay at 1,306 with the same 15 route changes against W.

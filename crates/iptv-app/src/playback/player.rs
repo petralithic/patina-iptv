@@ -399,9 +399,8 @@ pub(crate) fn stop_archive_after_clock_edit(
     };
     if let (Some(old), Some(new)) = (before.find_channel(&key), after.find_channel(&key))
         && guide_offset(before, old) != guide_offset(after, new)
-        && let Some(transport) = crate::root::player::transport_controller(ui)
     {
-        transport.stopped();
+        crate::root::player::return_to_guide_after_stop(ui);
     }
 }
 
@@ -1843,7 +1842,10 @@ mod pending_archive_regressions {
                     .provide();
                 player.stream(1).channel.set(Some(7));
                 assert_eq!(secondary_store.playing_untracked(), Some(7));
-                crate::root::player::transport_controller(Owner::current()).unwrap()
+                crate::root::player::InputControllers::for_window(Owner::current())
+                    .transport()
+                    .cloned()
+                    .unwrap()
             });
 
             assert_eq!(crate::root::player::surface(secondary), Some(1));
@@ -1853,9 +1855,7 @@ mod pending_archive_regressions {
             let cast_intent = runtime.next_cast_intent();
             with_runtime(runtime.clone(), || {
                 transport.stop_playback();
-                if let Some(transport) = crate::root::player::transport_controller(secondary) {
-                    transport.stop_playback();
-                }
+                crate::root::player::stop_playback(secondary);
                 start_secondary_admitted(secondary, 7);
                 play(secondary, 7, Playback::Live);
                 retry(secondary);

@@ -34,7 +34,14 @@ fn store(owner: Owner) -> Option<PlayBarStore> {
 }
 
 /// Creates a window's [`PlayBarStore`].
-pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore {
+pub(crate) fn build_play_bar_store(
+    owner: Owner,
+    epoch: Instant,
+    seek: crate::playback::seek::SeekController,
+) -> PlayBarStore {
+    let elapsed = seek.clone();
+    let span = seek.clone();
+    let step = seek.clone();
     let coord = PlayBarCoord(owner);
     owner.run(|| {
         PlayBarStore::new(
@@ -129,8 +136,7 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                 on_demand_title: Rc::new(move || crate::playback::on_demand::title(owner)),
                 playing_channel: Rc::new(move || crate::root::player::playing(owner)),
                 pending_channel: Rc::new(move || {
-                    crate::root::player::browse_controller(owner)
-                        .and_then(|browse| browse.pending_channel())
+                    crate::root::player::browse_pending_channel(owner)
                 }),
                 playback_kind: Rc::new(move || crate::root::player::playback(owner)),
                 is_paused: Rc::new(move || crate::root::player::paused(owner)),
@@ -142,18 +148,14 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                     crate::root::player::try_player(owner)
                         .map_or(0.0, |p| p.main().format.with(|f| f.fps))
                 }),
-                seek_elapsed: Rc::new(move || {
-                    crate::root::player::seek_controller(owner).and_then(|seek| seek.elapsed())
+                seek_elapsed: Rc::new(move || elapsed.elapsed()),
+                seek_span: Rc::new(move || span.span()),
+                seek_to: Rc::new(move |target, done| seek.to(target, done)),
+                seek_timeline: Rc::new(move |forward| {
+                    coord.seek_timeline(forward, |delta| {
+                        step.step(delta);
+                    })
                 }),
-                seek_span: Rc::new(move || {
-                    crate::root::player::seek_controller(owner).and_then(|seek| seek.span())
-                }),
-                seek_to: Rc::new(move |target, done| {
-                    if let Some(seek) = crate::root::player::seek_controller(owner) {
-                        seek.to(target, done);
-                    }
-                }),
-                seek_timeline: Rc::new(move |forward| coord.seek_timeline(forward)),
                 guide_data: Rc::new(move || crate::root::shared::guide_data(owner)),
                 focus_now: Rc::new(move || crate::root::guide::focus_now(owner)),
                 catalog: Rc::new(crate::wiring::runtime_owner::schedule),
@@ -320,14 +322,12 @@ impl PlayBarCoord {
         order::arrange(&offered, &priority, measures(), available)
     }
 
-    fn seek_timeline(self, forward: bool) {
-        if self.enabled(Control::Timeline) {
+    fn seek_timeline(self, forward: bool, step_by: impl FnOnce(i32)) {
+        if self.0.is_live() && self.enabled(Control::Timeline) {
             let step =
                 crate::playback::seek::steps_of(&crate::shell::ports::playback_input::settings())
                     .timebar;
-            if let Some(seek) = crate::root::player::seek_controller(self.0) {
-                seek.step(if forward { step } else { -step });
-            }
+            step_by(if forward { step } else { -step });
             self.command(PlayBarCommand::Used);
         }
     }
@@ -336,8 +336,7 @@ impl PlayBarCoord {
         crate::root::shared::guide_data(self.0);
         let schedule = crate::wiring::runtime_owner::schedule();
         if crate::root::player::playback(self.0) == Playback::Live
-            && let Some(channel) = crate::root::player::browse_controller(self.0)
-                .and_then(|browse| browse.pending_channel())
+            && let Some(channel) = crate::root::player::browse_pending_channel(self.0)
         {
             return (
                 channel,
@@ -551,13 +550,12 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
         Control::Rewind | Control::Forward => {
             let steps =
                 crate::playback::seek::steps_of(&crate::shell::ports::playback_input::settings());
-            if let Some(seek) = crate::root::player::seek_controller(owner) {
-                seek.step(if control == Control::Forward {
-                    steps.forward
-                } else {
-                    -steps.rewind
-                });
-            }
+            let delta = if control == Control::Forward {
+                steps.forward
+            } else {
+                -steps.rewind
+            };
+            crate::root::player::step_seek(owner, delta);
         }
         Control::PlayPause => crate::playback::player::toggle_pause(owner),
         Control::Record => crate::root::recordings::toggle_current(owner),
@@ -597,9 +595,7 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
         }
         Control::NewWindow => crate::playback::player_windows::open_window(owner),
         Control::Guide => {
-            if let Some(keys) = crate::root::player::key_controller(owner) {
-                keys.press_quick(QuickAction::Guide);
-            }
+            crate::root::player::press_quick(owner, QuickAction::Guide);
         }
         Control::Search => crate::root::search::open(owner),
         Control::Fullscreen => {
@@ -616,11 +612,7 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
             });
         }
         Control::Timeline => {
-            if let Some(seek) = crate::root::player::seek_controller(owner)
-                && seek.pending()
-            {
-                seek.commit_now();
-            }
+            crate::root::player::commit_pending_seek(owner);
             coord.command(PlayBarCommand::FocusControl(Control::PlayPause));
         }
     }
@@ -653,7 +645,9 @@ pub(crate) fn key(owner: Owner, key: RemoteKey, action: Action, repeat: bool) ->
         Action::MoveLeft | Action::MoveRight => {
             let forward = action == Action::MoveRight;
             if coord.focused(Control::Timeline) && coord.enabled(Control::Timeline) {
-                coord.seek_timeline(forward);
+                coord.seek_timeline(forward, |delta| {
+                    crate::root::player::step_seek(owner, delta)
+                });
             } else {
                 let enabled = coord
                     .layout()

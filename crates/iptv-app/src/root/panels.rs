@@ -48,20 +48,13 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
             }),
             control_enabled: Rc::new(move |control| enabled(owner, control)),
             press_quick: Rc::new(move |action| {
-                if let Some(keys) = crate::root::player::key_controller(owner) {
-                    keys.press_quick(action);
-                }
+                crate::root::player::press_quick(owner, action);
             }),
             press_control: Rc::new(move |control| {
-                if let Some(keys) = crate::root::player::key_controller(owner) {
-                    keys.press_control(control);
-                }
+                crate::root::player::press_control(owner, control);
             }),
             playing_channel: Rc::new(move || crate::root::player::playing(owner)),
-            pending_channel: Rc::new(move || {
-                crate::root::player::browse_controller(owner)
-                    .and_then(|browse| browse.pending_channel())
-            }),
+            pending_channel: Rc::new(move || crate::root::player::browse_pending_channel(owner)),
             playback_kind: Rc::new(move || crate::root::player::playback(owner)),
             is_paused: Rc::new(move || crate::root::player::paused(owner)),
             is_favorite: Rc::new(move || {
@@ -104,9 +97,7 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
                 crate::root::media::sleep_remaining_minutes(owner)
             }),
             display_hz: Rc::new(|| crate::wiring::device::display().map(|d| d.active.hz)),
-            seek_elapsed: Rc::new(move || {
-                crate::root::player::seek_controller(owner).and_then(|seek| seek.elapsed())
-            }),
+            seek_elapsed: Rc::new(move || crate::root::player::seek_elapsed(owner)),
             seek_target_active: Rc::new(move || crate::root::player::seek_target(owner).is_some()),
             video_rect: Rc::new(move || crate::root::player::layout_rect(owner, 0)),
             play_bar_captures: Rc::new(move || crate::root::play_bar::captures(owner)),
@@ -256,9 +247,7 @@ fn touch_zap_takes_swipes(owner: Owner) -> bool {
 }
 
 pub(crate) fn touch_zap_touched(owner: Owner) {
-    if let Some(browse) = crate::root::player::browse_controller(owner) {
-        browse.activity();
-    }
+    crate::root::player::browse_activity(owner);
     crate::root::chrome::apply(owner, crate::root::chrome::ChromeCommand::UseLastPress);
 }
 
@@ -267,10 +256,7 @@ pub(crate) fn touch_zap_zap(owner: Owner, direction: SwipeDirection) {
         log::info!("iptv touch zap: {direction:?}: no live channel");
         return;
     }
-    let Some(to) = untracked(|| {
-        crate::root::player::key_controller(owner)
-            .and_then(|keys| keys.zap_target(direction.step()))
-    }) else {
+    let Some(to) = untracked(|| crate::root::player::zap_target(owner, direction.step())) else {
         log::info!("iptv touch zap: {direction:?}: no channel");
         return;
     };
@@ -281,9 +267,7 @@ pub(crate) fn touch_zap_zap(owner: Owner, direction: SwipeDirection) {
     if crate::root::menu::is_description_open_untracked(owner) {
         crate::root::menu::close_description(owner);
     }
-    if let Some(browse) = crate::root::player::browse_controller(owner) {
-        browse.zap_by(to, true);
-    }
+    crate::root::player::browse_zap_by(owner, to, true);
     if untracked(|| crate::root::play_bar::shows(owner)) {
         crate::root::play_bar::used(owner);
     } else {
@@ -312,15 +296,12 @@ fn touch_zap_apply(owner: Owner, outcome: SwipeOutcome, y: f32) {
             committing,
             ..
         } => {
-            let preview = untracked(|| {
-                crate::root::player::key_controller(owner)
-                    .and_then(|keys| keys.zap_target(direction.step()))
-            })
-            .map(|channel| SwipePreview {
-                channel,
-                y,
-                committing,
-            });
+            let preview = untracked(|| crate::root::player::zap_target(owner, direction.step()))
+                .map(|channel| SwipePreview {
+                    channel,
+                    y,
+                    committing,
+                });
             set_swipe(preview);
         }
         SwipeOutcome::Commit(direction) => {

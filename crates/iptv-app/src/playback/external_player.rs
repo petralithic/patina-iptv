@@ -382,9 +382,7 @@ fn open_from(
     };
     cancel_pending(ui);
     let ticket = crate::root::external_player::request_untracked(ui);
-    if let Some(browse) = crate::root::player::browse_controller(ui) {
-        browse.hold();
-    }
+    crate::root::player::hold_browse(ui);
     let current = move || {
         crate::root::external_player::request_untracked(ui) == ticket
             && group(ui).is_some_and(|(now, _)| now == list)
@@ -501,9 +499,7 @@ async fn connect_handoff(
     };
     let previous = PreviousPlayback::capture(ui);
     crate::playback::interruption::viewer_acted(ui);
-    if let Some(transport) = crate::root::player::transport_controller(ui) {
-        transport.stopped_for_external(&target);
-    }
+    crate::root::player::return_to_guide_for_external(ui, &target);
     owner.retire_viewing_inputs(0).await;
     if !current() {
         return;

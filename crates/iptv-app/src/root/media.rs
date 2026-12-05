@@ -33,9 +33,7 @@ pub(crate) fn build_media_store(
             }
         }),
         stop_playback: Rc::new(move || {
-            if let Some(transport) = crate::root::player::transport_controller(ui) {
-                transport.stop_playback();
-            }
+            crate::root::player::stop_playback(ui);
         }),
     };
     MediaStore::new(LiveMediaPort::new(epoch), hooks)

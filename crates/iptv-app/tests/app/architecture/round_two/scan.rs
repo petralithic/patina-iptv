@@ -244,7 +244,17 @@ impl<'a> Scan<'a> {
             return;
         } else if calls.len() == 1 {
             for operation in &calls {
-                crossings.add(&hook.consumer, operation.clone(), Route::Callback);
+                // The existing Play Bar timeline slot invokes the Seek step
+                // through a supplied controller now. Keep the same identity.
+                let identity = if hook.field == "PlayBarHooks::seek_timeline"
+                    && operation.owner == "playback"
+                    && operation.symbol == "seek::step"
+                {
+                    Operation::new(&operation.owner, &hook.field)
+                } else {
+                    operation.clone()
+                };
+                crossings.add(&hook.consumer, identity, Route::Callback);
             }
         } else if calls.is_empty()
             && (labels.contains_key(&key)

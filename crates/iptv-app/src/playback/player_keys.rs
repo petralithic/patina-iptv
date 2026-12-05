@@ -41,13 +41,6 @@ use super::picker::Picker;
 use super::player::Player;
 use super::seek::SeekController;
 
-/// The ordered runtime operations performed when a viewer stops Main.
-pub(crate) trait PendingCastIntents {
-    fn next_intent(&self);
-    fn cancel_resolution(&self);
-    fn cancel_native(&self);
-}
-
 type StopForHandoff = dyn Fn(&iptv_core::parental::Target);
 
 pub(crate) struct TransportHooks {
@@ -55,7 +48,7 @@ pub(crate) struct TransportHooks {
     pub(crate) set_paused: Rc<dyn Fn(bool)>,
     pub(crate) toggle_pause: Rc<dyn Fn()>,
     pub(crate) stop_surface: Rc<dyn Fn(usize)>,
-    pub(crate) cast_intents: fn() -> Box<dyn PendingCastIntents>,
+    pub(crate) cancel_pending_cast: fn(),
     pub(crate) external_stop: Rc<dyn Fn()>,
     pub(crate) close_multiview: Rc<dyn Fn()>,
     pub(crate) stop: Rc<dyn Fn()>,
@@ -74,6 +67,9 @@ pub(crate) struct TransportController {
 impl TransportController {
     /// Native Play and Pause are idempotent except for an explicit override.
     pub(crate) fn play_pause(&self, key: RemoteKey, press: Press) {
+        if !self.lifetime.is_live() {
+            return;
+        }
         if crate::wiring::navigation::media_toggle_override(
             (self.hooks.input_context)(),
             key,
@@ -99,10 +95,7 @@ impl TransportController {
             (self.hooks.stop_surface)(surface);
             return;
         }
-        let cast_intents = (self.hooks.cast_intents)();
-        cast_intents.next_intent();
-        cast_intents.cancel_resolution();
-        cast_intents.cancel_native();
+        (self.hooks.cancel_pending_cast)();
         if !self.lifetime.is_live() {
             return;
         }
@@ -465,9 +458,7 @@ mod tests {
                     .h(px(40.))
                     .on_press(move || {
                         with_runtime(runtime.clone(), || {
-                            crate::root::player::transport_controller(owner)
-                                .unwrap()
-                                .stop_playback()
+                            crate::root::player::stop_playback(owner);
                         });
                     }),
             )

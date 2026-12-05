@@ -158,9 +158,7 @@ pub(crate) fn select(
     // remains the internal player operation and still applies its own gates.
     crate::playback::external_player::cancel_pending(ui);
     let ticket = crate::root::external_player::request_untracked(ui);
-    if let Some(browse) = crate::root::player::browse_controller(ui) {
-        browse.hold();
-    }
+    crate::root::player::hold_browse(ui);
     let guarded = choice.clone();
     let current = move || {
         ui.is_live()

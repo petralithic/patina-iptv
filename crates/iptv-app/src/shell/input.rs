@@ -13,6 +13,8 @@ use nsh_core::prelude::*;
 use nsh_core::{KeyCapture, KeyEvent};
 
 use crate::guide::{Move, Pane};
+use crate::playback::player_keys::KeyController;
+use crate::root::player::InputControllers;
 use crate::shell::overlays::Overlay;
 use crate::{Input, ViewMode};
 
@@ -447,7 +449,15 @@ pub(crate) fn bind(ui: nsh_core::prelude::Owner) -> InputScope {
                 let entry = crate::root::guide::focus_untracked(ui).group;
                 crate::root::menu::open_group_options(ui, entry);
             } else {
-                apply(ui, RemoteKey::Menu, Press::Short, Action::ShowMenu, false);
+                let input = InputControllers::for_window(ui);
+                apply(
+                    ui,
+                    &input,
+                    RemoteKey::Menu,
+                    Press::Short,
+                    Action::ShowMenu,
+                    false,
+                );
             }
         });
     }
@@ -522,6 +532,7 @@ fn key_event(
         return;
     };
     crate::kit::toast::set_active(window_surface);
+    let input = InputControllers::for_window(ui);
     // A compact window (any window's picture in picture) takes only the
     // transport keys, and Back (Escape on a keyboard), which brings it back
     // as it was.
@@ -547,9 +558,7 @@ fn key_event(
                 crate::root::chrome::ChromeCommand::SetExitDeadline(None),
             );
         }
-        if let Some(browse) = crate::root::player::browse_controller(ui) {
-            browse.activity();
-        }
+        input.activity();
         crate::guide::lists::claim_row(ui);
     }
     // Menu has no hold by default: held, its repeats would close and reopen
@@ -682,9 +691,7 @@ fn key_event(
         // A seek key in a replay has no long press: held, it repeats.
         let has_long = long_press()
             && nav.keymap.has_long(ctx, key)
-            && (crate::shell::keymap::overridden(ctx, key)
-                || !crate::root::player::key_controller(ui)
-                    .is_some_and(|keys| keys.seeks(ctx, key)));
+            && (crate::shell::keymap::overridden(ctx, key) || !seeks(input.live_keys(), ctx, key));
         let decision = nav
             .presses
             .feed_timed(here, key, phase, now, source, has_long);
@@ -704,12 +711,13 @@ fn key_event(
         Some(_) => {}
         None => release_controls(ui),
     }
-    let action = decision.and_then(|d| resolve(ui, &nav.borrow().keymap, d));
+    let action = decision.and_then(|d| resolve(ui, &input, &nav.borrow().keymap, d));
     if let Some((key, press, action)) = action {
         // A hold decided by an auto-repeat is the hold's one action, not a
         // repeat of it.
         act(
             ui,
+            &input,
             key,
             press,
             action,
@@ -765,10 +773,11 @@ fn key_event(
                     nav.borrow_mut().cut_short();
                     return;
                 }
-                let action = resolve(ui, &nav.borrow().keymap, decision);
+                let input = InputControllers::for_window(ui);
+                let action = resolve(ui, &input, &nav.borrow().keymap, decision);
                 if let Some((key, press, action)) = action {
                     log::info!("iptv long press by timer: {action:?}");
-                    act(ui, key, press, action, false);
+                    act(ui, &input, key, press, action, false);
                 }
             });
         });
@@ -791,10 +800,24 @@ fn key_event(
     );
 }
 
+fn seeks(keys: Option<&KeyController>, ctx: Context, key: RemoteKey) -> bool {
+    keys.is_some_and(|keys| keys.seeks(ctx, key))
+}
+
+fn remap(
+    keys: Option<&KeyController>,
+    ctx: Context,
+    key: RemoteKey,
+    action: Option<Action>,
+) -> Option<Action> {
+    keys.map_or(action, |keys| keys.remap(ctx, key, action))
+}
+
 /// The action a press decided on, after the player's remapping; none for
 /// a press dropped because its surface changed during the hold.
 fn resolve(
     ui: nsh_core::prelude::Owner,
+    input: &InputControllers,
     keymap: &Keymap,
     decision: Decision<Surface>,
 ) -> Option<(RemoteKey, Press, Action)> {
@@ -844,8 +867,7 @@ fn resolve(
             let action = if crate::shell::keymap::overridden(ctx, key) {
                 action
             } else {
-                crate::root::player::key_controller(ui)
-                    .map_or(action, |keys| keys.remap(ctx, key, action))
+                remap(input.live_keys(), ctx, key, action)
             };
             action.map(|a| (key, press, a))
         }
@@ -914,7 +936,14 @@ fn keep_controls_until(ui: nsh_core::prelude::Owner, at: u64) {
     }
 }
 
-fn apply(ui: nsh_core::prelude::Owner, key: RemoteKey, press: Press, action: Action, repeat: bool) {
+fn apply(
+    ui: nsh_core::prelude::Owner,
+    input: &InputControllers,
+    key: RemoteKey,
+    press: Press,
+    action: Action,
+    repeat: bool,
+) {
     // A held key must not reopen a menu, toggle a favorite repeatedly or
     // turn a guide preview into fullscreen. Remapped keys can repeat too.
     if repeat
@@ -927,7 +956,7 @@ fn apply(ui: nsh_core::prelude::Owner, key: RemoteKey, press: Press, action: Act
     {
         return;
     }
-    if player_actions::transport(ui, key, press, action) {
+    if player_actions::transport(ui, input, key, press, action) {
         return;
     }
     if action != Action::Ignore {
@@ -939,9 +968,7 @@ fn apply(ui: nsh_core::prelude::Owner, key: RemoteKey, press: Press, action: Act
     if !matches!(action, Action::ChannelUp | Action::ChannelDown) {
         crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
     }
-    if let Some(browse) = crate::root::player::browse_controller(ui) {
-        browse.activity();
-    }
+    input.activity();
     // The first key after touch or a pointer starts from a row on screen.
     if crate::root::chrome::input(ui) != Input::Keys {
         if let Some((first, last)) = crate::root::guide::visible_rows(ui) {
@@ -974,14 +1001,14 @@ fn apply(ui: nsh_core::prelude::Owner, key: RemoteKey, press: Press, action: Act
     if number::apply(ui, action) {
         return;
     }
-    if player_actions::preview(ui, key, press, action, repeat) {
+    if player_actions::preview(ui, input, key, press, action, repeat) {
         return;
     }
     // Any key but Back dismisses the hint card (Back does, as its own step).
     if action != Action::Back && crate::root::guide::focus(ui).hint {
         crate::root::guide::command(ui, crate::root::guide::GuideCommand::ClearHint);
     }
-    if !player_actions::controls(ui, key, press, action, repeat) {
+    if !player_actions::controls(ui, input, key, press, action, repeat) {
         guide_actions::apply(ui, key, action);
     }
 }
@@ -1019,11 +1046,16 @@ mod tests {
             .child(text(move || {
                 format!("Request {}", crate::root::external_player::request(ui))
             }))
-            .child(
-                view().label("Repeat select").h(px(40.0)).on_press(move || {
-                    apply(ui, RemoteKey::Red, Press::Short, Action::Select, true)
-                }),
-            )
+            .child(view().label("Repeat select").h(px(40.0)).on_press(move || {
+                apply(
+                    ui,
+                    &InputControllers::for_window(ui),
+                    RemoteKey::Red,
+                    Press::Short,
+                    Action::Select,
+                    true,
+                )
+            }))
             .child(
                 view()
                     .label("Unrelated touch")
