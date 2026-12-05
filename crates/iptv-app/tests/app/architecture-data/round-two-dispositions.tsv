@@ -35,14 +35,14 @@ channels_list	menu	has_group_options	stay	read-fact	traced	root/channels_list.rs
 channels_list	menu	open_channel	stay	command	traced	root/channels_list.rs:151–155	Opens the menu only after canceling pending zap and holding browse playback.
 channels_list	menu	open_group_options	stay	command	traced	root/channels_list.rs:148–150	Opens options for the supplied group via navigation.
 channels_list	panels	command::PanelCommand::Hide	stay	command	traced	root/channels_list.rs:126–128	One typed command to hide the owning panels.
-channels_list	playback	browse_playback::dragged	stay	reaction	traced	root/channels_list.rs:156	Preserve the on_drag reaction at the browse-playback owner.
-channels_list	playback	browse_playback::hold	stay	command	traced	root/channels_list.rs:151–155	Holds browse playback between canceling the zap and opening the menu.
-channels_list	playback	browse_playback::select	stay	root-workflow	traced	root/channels_list.rs:137–140	Selects playback after first showing the channel in Guide.
+channels_list	playback	browse_playback::dragged	stay	command	traced	root/channels_list.rs:167; playback/browse_playback.rs:171	Preserve the on_drag reaction at the browse-playback owner.
+channels_list	playback	browse_playback::hold	stay	command	traced	root/channels_list.rs:164; playback/browse_playback.rs:129	Holds browse playback between canceling the zap and opening the menu.
+channels_list	playback	browse_playback::select	stay	root-workflow	traced	root/channels_list.rs:150; playback/browse_playback.rs:182	Selects playback after first showing the channel in Guide.
 channels_list	playback	multiview::list_closed	B2	root-workflow	traced	root/channels_list.rs:132–135	This callback is part of the plan’s named multiview search/channel-picker workflow. Preserve the window owner and the exact order of pick versus close.
 channels_list	playback	multiview::pick_from	stay	read-fact	traced	root/channels_list.rs:129	Requests multiview selection scope from the captured window.
 channels_list	playback	multiview::picked	B2	root-workflow	traced	root/channels_list.rs:132–135	This callback is part of the plan’s named multiview search/channel-picker workflow. Preserve the window owner and the exact order of pick versus close.
 channels_list	playback	multiview::picking	stay	read-fact	traced	root/channels_list.rs:131	Samples whether multiview is picking from the captured window.
-channels_list	playback	player_keys::zap	stay	command	traced	root/channels_list.rs:141	Zaps by the given relative delta on the captured window.
+channels_list	playback	player_keys::zap	stay	command	traced	root/channels_list.rs:152; playback/player_keys.rs:233	Zaps by the given relative delta on the captured window.
 channels_list	player	command::PlayerCommand::CancelPendingZap	stay	command	traced	root/channels_list.rs:151–155	Cancels a pending zap before holding browse playback and opening the channel menu.
 channels_list	player	command::PlayerCommand::TogglePaused	stay	command	traced	root/channels_list.rs:142–144	One typed playback toggle to the originating window.
 channels_list	player	playing_untracked	stay	read-fact	traced	root/channels_list.rs:130	Untracked current channel read. Preserve untracked sampling.
@@ -64,10 +64,10 @@ chooser	live_tune	play_recent	stay	command	prior-independent-audit		Retain this 
 chooser	panels	touch_zap_touched	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
 chooser	play_bar	estimated_height	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 chooser	play_bar	shows	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
-chooser	playback	PresentedHooks::entries	stay	reaction	source-traced	playback/picker.rs:246–251; stores/chooser.rs:423–425,690–704	Playback supplies the tracked rows and their round-trip selection tokens.
-chooser	playback	PresentedHooks::initial_focus	stay	read-fact	source-traced	playback/picker.rs:252; stores/chooser.rs:430–434	Playback supplies focus once when opening the session.
-chooser	playback	PresentedHooks::pick	stay	command	source-traced	playback/picker.rs:254; stores/chooser.rs:562–570,574–616	Playback interprets and dispatches the chosen token after the session closes.
-chooser	playback	PresentedHooks::title	stay	read-fact	source-traced	playback/picker.rs:253; stores/chooser.rs:334–347	Playback supplies the live localized picker title.
+chooser	playback	PresentedHooks::entries	stay	reaction	traced	playback/picker.rs:245; stores/chooser.rs:423-425,690-704; playback/picker.rs:240	Playback supplies the tracked rows and their round-trip selection tokens.
+chooser	playback	PresentedHooks::initial_focus	stay	read-fact	traced	playback/picker.rs:246; stores/chooser.rs:430-434; playback/picker.rs:240	Playback supplies focus once when opening the session.
+chooser	playback	PresentedHooks::pick	stay	command	traced	playback/picker.rs:248; stores/chooser.rs:562-570,574-616; playback/picker.rs:240	Playback interprets and dispatches the chosen token after the session closes.
+chooser	playback	PresentedHooks::title	stay	read-fact	traced	playback/picker.rs:247; stores/chooser.rs:334-347; playback/picker.rs:240	Playback supplies the live localized picker title.
 chooser	player	PlaybackFacts::main_stream_key_untracked	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 chooser	player	playing_untracked	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 chooser	runtime	schedule	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
@@ -173,8 +173,8 @@ guide	organization	guide_order_keys	stay	read-fact	source-anchor	root/guide.rs:9
 guide	organization	invalidate_changed_guide_order	stay	reaction	source-anchor	root/guide.rs:95	Keep the existing reaction and its tracked/untracked boundary.
 guide	organization	read_screen	stay	read-fact	source-anchor	root/organization.rs:96; root/guide.rs:16–134	Keep the foreign value, with the current tracked or untracked access.
 guide	panels	show_playing	stay	command	source-anchor	root/guide.rs:50	Keep the named request so its owning feature performs the action.
-guide	playback	browse_playback::activity	stay	read-fact	source-anchor	root/guide.rs:101	Keep the foreign value, with the current tracked or untracked access.
-guide	playback	browse_playback::dragged	stay	read-fact	source-anchor	root/guide.rs:100	Keep the foreign value, with the current tracked or untracked access.
+guide	playback	browse_playback::activity	stay	command	traced	root/guide.rs:101; playback/browse_playback.rs:175	The caller reaches playback::browse_playback::activity on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
+guide	playback	browse_playback::dragged	stay	command	traced	root/guide.rs:100; playback/browse_playback.rs:171	The caller reaches playback::browse_playback::dragged on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 guide	player	PlaybackFacts::has_active_playback	stay	read-fact	source-anchor	root/guide.rs:38	Keep the foreign value, with the current tracked or untracked access.
 guide	player	PlaybackFacts::has_active_playback_untracked	stay	read-fact	source-anchor	stores/player.rs:81; root/guide.rs:16–134	Keep the foreign value, with the current tracked or untracked access.
 guide	player	backdrop_clear	stay	read-fact	source-anchor	root/guide.rs:35	Keep the foreign value, with the current tracked or untracked access.
@@ -241,7 +241,7 @@ kit	shared	favorites	stay	read-fact	proposal		Keep the existing owner projection
 kit	shared	revision	stay	read-fact	proposal		Keep the existing owner projection and its tracking behavior.
 kit	shared	theme	stay	read-fact	proposal		Keep the existing owner projection and its tracking behavior.
 media	cast	volume	stay	command	traced	root/media.rs:23	Direct cast volume command consumes the passed command value.
-media	playback	player_keys::stop_playback	stay	command	traced	root/media.rs:35–37	Media requests a playback action on the captured window.
+media	playback	player_keys::stop_playback	stay	command	traced	root/media.rs:36; playback/player_keys.rs:179	Media requests a playback action on the captured window.
 media	player	surface	stay	read-fact	traced	shell/app.rs:519–520,800–820; root/media.rs:16–22	Constructor surface is a scalar used to decide window role, not an extra operation before a chained read.
 media	player_windows	audible	stay	read-fact	traced	root/media.rs:24–26	Local main is audible according to PlayerWindows selection. The check is short-circuited for secondary windows.
 media	player_windows	command::WindowCommand::ListenToMain	stay	command	traced	root/media.rs:27–34	This particular app-defined command changes the listening window.
@@ -281,7 +281,7 @@ menu	parental	manage	stay	command	prior-independent-audit		Retain this named dep
 menu	play_bar	estimated_height	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 menu	play_bar	shows	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 menu	playback	archive_playback::select	stay	command	prior-independent-audit		Keep the named action on the owner that carries it out.
-menu	playback	browse_playback::hold	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
+menu	playback	browse_playback::hold	stay	command	traced	root/menu.rs:61; playback/browse_playback.rs:129	The caller reaches playback::browse_playback::hold on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 menu	playback	player::allow_guide_channel	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
 menu	playback	player::guide_offset	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
 menu	playback	player_windows::can_open	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
@@ -357,7 +357,7 @@ organization	guide	lists::tap	stay	command	source-anchor	root/organization.rs:27
 organization	live_tune	live_target	stay	own-port-read	source-anchor	root/organization.rs:200	Keep the service read in the baseline. A port migration is a reroute and requires proof that its tracking and sampling stay the same.
 organization	navigation	settings_guarded	stay	root-workflow	source-anchor	root/organization.rs:236	Keep the ordered cross-owner operation and inspect its fan-out separately.
 organization	panels	command::PanelCommand::Hide	stay	read-fact	source-anchor	root/organization.rs:211	Keep the foreign value, with the current tracked or untracked access.
-organization	playback	browse_playback::hold	stay	read-fact	source-anchor	root/organization.rs:255	Keep the foreign value, with the current tracked or untracked access.
+organization	playback	browse_playback::hold	stay	read-fact	traced	root/organization.rs:255,263,276; playback/browse_playback.rs:129	The caller reaches playback::browse_playback::hold on the originating window through the listed closure-body route. Keep the operation when replacing its Owner argument.
 organization	runtime	schedule	stay	own-port-read	source-anchor	root/organization.rs:183	Keep the service read in the baseline. A port migration is a reroute and requires proof that its tracking and sampling stay the same.
 organization	settings	close	stay	command	source-anchor	root/organization.rs:210	Keep the named request so its owning feature performs the action.
 organization	settings	is_open	stay	read-fact	source-anchor	root/organization.rs:243	Keep the foreign value, with the current tracked or untracked access.
@@ -387,7 +387,7 @@ panels	playback	Stream::format	stay	read-fact	source-anchor	root/panels.rs:85	Ke
 panels	playback	Stream::health	stay	read-fact	source-anchor	root/panels.rs:114	Keep the foreign value, with the current tracked or untracked access.
 panels	playback	Stream::size	stay	read-fact	wiring-range	root/panels.rs:28–140	Keep the foreign value, with the current tracked or untracked access.
 panels	playback	Stream::tracks	stay	read-fact	source-anchor	root/panels.rs:92	Keep the foreign value, with the current tracked or untracked access.
-panels	playback	browse_playback::pending_channel	stay	read-fact	source-anchor	root/panels.rs:57	Keep the foreign value, with the current tracked or untracked access.
+panels	playback	browse_playback::pending_channel	stay	read-fact	traced	root/panels.rs:58; playback/browse_playback.rs:340	The caller reaches playback::browse_playback::pending_channel on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 panels	playback	multiview::account_limit	stay	read-fact	source-anchor	root/panels.rs:121	Keep the foreign value, with the current tracked or untracked access.
 panels	playback	multiview::availability	stay	read-fact	source-anchor	root/panels.rs:44	Keep the foreign value, with the current tracked or untracked access.
 panels	playback	multiview::detour	stay	read-fact	source-anchor	root/panels.rs:41	Keep the foreign value, with the current tracked or untracked access.
@@ -399,9 +399,9 @@ panels	playback	on_demand::title	stay	read-fact	source-anchor	root/panels.rs:67	
 panels	playback	on_demand::vod_title	stay	read-fact	source-anchor	root/panels.rs:71	Keep the foreign value, with the current tracked or untracked access.
 panels	playback	pip::playing	stay	read-fact	source-anchor	root/panels.rs:47	Keep the foreign value, with the current tracked or untracked access.
 panels	playback	player::toggle_pause	stay	command	source-anchor	root/panels.rs:130	Keep the named request so its owning feature performs the action.
-panels	playback	player_keys::press_control	stay	read-fact	source-anchor	root/panels.rs:53	Keep the foreign value, with the current tracked or untracked access.
-panels	playback	player_keys::press_quick	stay	root-workflow	source-anchor	root/panels.rs:50	Keep the ordered cross-owner operation and inspect its fan-out separately.
-panels	playback	seek::elapsed	stay	read-fact	source-anchor	root/panels.rs:102	Keep the foreign value, with the current tracked or untracked access.
+panels	playback	player_keys::press_control	stay	command	traced	root/panels.rs:54; playback/player_keys.rs:292	The caller reaches playback::player_keys::press_control on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
+panels	playback	player_keys::press_quick	stay	root-workflow	traced	root/panels.rs:51; playback/player_keys.rs:264	The caller reaches playback::player_keys::press_quick on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
+panels	playback	seek::elapsed	stay	read-fact	traced	root/panels.rs:102; playback/seek.rs:75	The caller reaches playback::seek::elapsed on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 panels	player	layout_rect	stay	read-fact	source-anchor	root/player.rs:217; root/panels.rs:28–140	Keep the foreign value, with the current tracked or untracked access.
 panels	player	paused	stay	read-fact	source-anchor	root/panels.rs:61	Keep the foreign value, with the current tracked or untracked access.
 panels	player	playback	stay	read-fact	source-anchor	root/panels.rs:40	Keep the foreign value, with the current tracked or untracked access.
@@ -426,13 +426,13 @@ parental	playback	player::start_surface_with_grant	stay	read-fact	source-anchor	
 parental	player	surface	stay	read-fact	source-anchor	shell/app.rs:135	Keep the foreign value, with the current tracked or untracked access.
 parental	runtime	schedule	stay	own-port-read	wiring-range	shell/app.rs:196–212	Keep the service read in the baseline. A port migration is a reroute and requires proof that its tracking and sampling stay the same.
 parental	shared	ParentalHooks::on_settings_changed	B2	reaction	traced	shell/app.rs:208–210,777–779; wiring/settings_wiring.rs:20–22	Both call settings refresh, which applies SharedCommand::BumpSettings. Check the corresponding runtime event before replacing the callback. Keep today’s order.
-pip	playback	PipHooks::listen_choice	C	read-fact	disputed	root/pip.rs:27–30; wiring/listen.rs:18–40	Semantic listening fact rather than an independent raw playback field. Multiview and PlayerWindows own selection. The sounding branch also reads media mute. Trace the branch-specific producers during C.
-pip	playback	PipHooks::listen_heard	C	read-fact	disputed	root/pip.rs:27–30; wiring/listen.rs:18–40	Semantic listening fact rather than an independent raw playback field. Multiview and PlayerWindows own selection. The sounding branch also reads media mute. Trace the branch-specific producers during C.
+pip	playback	PipHooks::listen_choice	C	read-fact	traced	root/pip.rs:27; wiring/listen.rs:20-24	The PiP hook calls listen::choice. It reads Multiview's detour and tile count first, and reads PlayerWindows::any_open only when that fails. Retain the independently consumed listening fact and the short circuit.
+pip	playback	PipHooks::listen_heard	C	read-fact	traced	root/pip.rs:28; wiring/listen.rs:28-31	The PiP hook calls listen::heard. It reads the originating PlayerStore's surface before the Multiview audible workflow. A missing surface skips that workflow. Retain the same hook.
 pip	playback	PipHooks::listen_select	C	root-workflow	traced	root/pip.rs:30; wiring/listen.rs:43–65	Selects either main or auxiliary audio using player windows and media. Keep this as a named cross-owner workflow and do not merge it into the three listening reads.
-pip	playback	PipHooks::listen_sounding	C	read-fact	disputed	root/pip.rs:27–30; wiring/listen.rs:18–40	Semantic listening fact rather than an independent raw playback field. Multiview and PlayerWindows own selection. The sounding branch also reads media mute. Trace the branch-specific producers during C.
+pip	playback	PipHooks::listen_sounding	C	read-fact	traced	root/pip.rs:29; wiring/listen.rs:34-40	The PiP hook calls listen::sounding. Main reads heard before testing Media mute; an auxiliary queries PlayerWindows for that surface; absence is false. Retain this fact as a separate hook.
 pip	playback	Stream::size	stay	read-fact	traced	root/pip.rs:24–26	Nearest player handle only locates its stream. Size is the one tracked read.
 pip	playback	pip::exit	C	root-workflow	traced	root/pip.rs:38–43; stores/pip.rs:86–92; playback/pip.rs:163–199	Both consumer callbacks call the named exit workflow with Exit from iptv_presentation. Keep one underlying workflow identity and both BackToApp and Close paths.
-pip	playback	player_keys::zap	stay	command	traced	root/pip.rs:37	Sends a zap to the originating player window.
+pip	playback	player_keys::zap	stay	command	traced	root/pip.rs:37; playback/player_keys.rs:233	Sends a zap to the originating player window.
 pip	player	command::PlayerCommand::TogglePaused	stay	command	traced	root/pip.rs:31–36	One named app-domain command.
 pip	player	paused	stay	read-fact	traced	root/pip.rs:23	Paused is a read fact, separate from its command.
 pip	shared	now_ms	stay	own-port-read	traced	root/pip.rs:22	One clock read from the local epoch.
@@ -469,17 +469,17 @@ play_bar	playback	PlayBarHooks::shows	stay	read-fact	source-anchor	root/play_bar
 play_bar	playback	Player::recorded	stay	read-fact	source-anchor	root/play_bar.rs:59	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	Stream::format	stay	read-fact	source-anchor	root/play_bar.rs:140	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	Stream::size	stay	read-fact	wiring-range	root/play_bar.rs:37–180	Keep the foreign value, with the current tracked or untracked access.
-play_bar	playback	activate::target_window	stay	read-fact	source-traced	root/play_bar.rs:500–510; playback/picker.rs:215,236–240	Move the origin WindowRef into the More session. Zero credit for the two previous argument routes.
-play_bar	playback	browse_playback::pending_channel	stay	read-fact	source-anchor	root/play_bar.rs:129	Keep the foreign value, with the current tracked or untracked access.
+play_bar	playback	activate::target_window	stay	read-fact	traced	playback/picker.rs:209,230-234; root/play_bar.rs:457,504-508	Move the origin WindowRef into the More session. Zero credit for the two previous argument routes.
+play_bar	playback	browse_playback::pending_channel	stay	read-fact	traced	root/play_bar.rs:131; playback/browse_playback.rs:340	The caller reaches playback::browse_playback::pending_channel on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 play_bar	playback	multiview::detour	stay	read-fact	source-anchor	root/play_bar.rs:56	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	multiview::offer	stay	read-fact	source-anchor	root/play_bar.rs:111	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	on_demand::active	stay	read-fact	source-anchor	root/play_bar.rs:125	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	on_demand::seekable	stay	read-fact	source-anchor	root/play_bar.rs:126	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	on_demand::title	stay	read-fact	source-anchor	root/play_bar.rs:127	Keep the foreign value, with the current tracked or untracked access.
-play_bar	playback	picker::is_for	stay	read-fact	source-traced	root/play_bar.rs:99–105,490–495; playback/picker.rs:70–74	Playback evaluates which hosted chooser the play bar is toggling.
-play_bar	playback	seek::elapsed	stay	read-fact	source-anchor	root/play_bar.rs:142	Keep the foreign value, with the current tracked or untracked access.
-play_bar	playback	seek::span	stay	read-fact	source-anchor	root/play_bar.rs:143	Keep the foreign value, with the current tracked or untracked access.
-play_bar	playback	seek::to	stay	read-fact	source-anchor	root/play_bar.rs:145	Keep the foreign value, with the current tracked or untracked access.
+play_bar	playback	picker::is_for	stay	read-fact	traced	root/play_bar.rs:101,493; playback/picker.rs:71	Playback evaluates which hosted chooser the play bar is toggling.
+play_bar	playback	seek::elapsed	stay	read-fact	traced	root/play_bar.rs:143; playback/seek.rs:75	The caller reaches playback::seek::elapsed on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
+play_bar	playback	seek::span	stay	read-fact	traced	root/play_bar.rs:144; playback/seek.rs:172	The caller reaches playback::seek::span on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
+play_bar	playback	seek::to	stay	command	traced	root/play_bar.rs:146; playback/seek.rs:187	The caller reaches playback::seek::to on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 play_bar	player	paused	stay	read-fact	source-anchor	root/play_bar.rs:94	Keep the foreign value, with the current tracked or untracked access.
 play_bar	player	playback	stay	read-fact	source-anchor	root/play_bar.rs:56	Keep the foreign value, with the current tracked or untracked access.
 play_bar	player	playing	stay	read-fact	source-anchor	root/play_bar.rs:121	Keep the foreign value, with the current tracked or untracked access.
@@ -493,28 +493,28 @@ play_bar	shell	overlays::overlay_open	stay	read-fact	source-anchor	root/play_bar
 play_bar	vod	returns_to	stay	read-fact	source-anchor	root/play_bar.rs:62	Keep the foreign value, with the current tracked or untracked access.
 playback	cast	airplay_picker	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	cast	hold_paused	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	cast	is_remote	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	cast	is_remote	C	read-fact	traced	playback/player_keys.rs:195; stores/cast.rs:321	The cited controller uses cast::is_remote through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	cast	local_blocked	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	cast	paused_now	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	cast	set_paused	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	cast	stop	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	channels_list	close	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	channels_list	follow	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	channels_list	is_open	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	cast	stop	C	command	traced	playback/player_keys.rs:196; stores/cast.rs:566	The cited controller uses cast::stop through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	channels_list	close	C	command	traced	playback/browse_playback.rs:278; stores/channels_list.rs:222	The cited controller uses channels_list::close through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	channels_list	follow	C	command	traced	playback/browse_playback.rs:232; stores/channels_list.rs:227	The cited controller uses channels_list::follow through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	channels_list	is_open	C	read-fact	traced	playback/browse_playback.rs:277; stores/channels_list.rs:103	The cited controller uses channels_list::is_open through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	channels_list	is_open_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	channels_list	open	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	channels_list	state	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	channels_list	open	C	command	traced	playback/player_keys.rs:149-150,282,311; stores/channels_list.rs:205	The cited controller uses channels_list::open through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	channels_list	state	C	read-fact	traced	playback/browse_playback.rs:26; stores/channels_list.rs:111	The cited controller uses channels_list::state through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	chooser	close	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	chooser	close_silent	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	chooser	open	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	chooser	open_presented	stay	command	source-traced	playback/picker.rs:172–179,243; wiring/navigation.rs:73; root/chooser.rs:77–81	Replace the old open_more route with the neutral hosted entry in playback. Eight reverse operations remain distinct.
-playback	chrome	apply::ChromeCommand::ApplyMode	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	chooser	open	C	command	traced	playback/player_keys.rs:136; playback/player_keys.rs:278; stores/chooser.rs:408	The cited controller uses chooser::open through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	chooser	open_presented	stay	command	traced	playback/picker.rs:175-179,237; wiring/navigation.rs:55-57; root/chooser.rs:90-94; stores/chooser.rs:423	Both picker routes call ChooserStore::open_presented through the navigation re-export. Keep the originating chooser and the live entries/focus/title/pick callbacks.
+playback	chrome	apply::ChromeCommand::ApplyMode	C	command	traced	playback/browse_playback.rs:282; playback/player_keys.rs:273; playback/player_keys.rs:226; stores/chrome.rs:229	Send the same ApplyMode command to the supplied chrome store at this call site. Preserve the command and current ordering.
 playback	chrome	apply::ChromeCommand::PointerDown	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	chrome	apply::ChromeCommand::SetInput	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	chrome	apply::ChromeCommand::SetLastPress	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	chrome	keys_shown	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	chrome	mode	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	chrome	mode_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	chrome	keys_shown	C	read-fact	traced	playback/seek.rs:225; stores/chrome.rs:131	The cited controller uses chrome::keys_shown through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	chrome	mode	C	read-fact	traced	playback/browse_playback.rs:33,54; playback/browse_playback.rs:341; playback/player_keys.rs:84; stores/chrome.rs:144	The cited controller uses chrome::mode through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	chrome	mode_untracked	C	read-fact	traced	playback/browse_playback.rs:233; playback/browse_playback.rs:359; playback/player_keys.rs:245; stores/chrome.rs:148	The cited controller uses chrome::mode_untracked through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	chrome	touched	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	external_player	activate	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	external_player	active	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
@@ -526,50 +526,50 @@ playback	external_player	mark_pending	C	command	proposal		Pass the required stor
 playback	external_player	pending_target	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	external_player	request_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	external_player	supersede	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	autoplay_held	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	browse_deadline_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	browse_playback_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	browse_tick	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	command::GuideCommand::BrowseActivity	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	command::GuideCommand::BrowseDragged	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	command::GuideCommand::BrowseFocus	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	command::GuideCommand::BrowsePlaying	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	command::GuideCommand::BrowseSelect	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	command::GuideCommand::ClearAutoplayHold	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	command::GuideCommand::HoldAutoplay	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	guide	autoplay_held	C	read-fact	traced	playback/browse_playback.rs:145; stores/guide.rs:446	The cited controller uses guide::autoplay_held through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	guide	browse_deadline_untracked	C	read-fact	traced	playback/browse_playback.rs:287,293; stores/guide.rs:441	The cited controller uses guide::browse_deadline_untracked through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	guide	browse_playback_untracked	C	read-fact	traced	playback/browse_playback.rs:218; stores/guide.rs:437	The cited controller uses guide::browse_playback_untracked through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	guide	browse_tick	C	command	traced	playback/browse_playback.rs:195; stores/guide.rs:458	The cited controller uses guide::browse_tick through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	guide	command::GuideCommand::BrowseActivity	C	command	traced	playback/browse_playback.rs:178; stores/guide.rs:496	Send the same BrowseActivity command to the supplied guide store at this call site. Preserve the command and current ordering.
+playback	guide	command::GuideCommand::BrowseDragged	C	command	traced	playback/browse_playback.rs:172; stores/guide.rs:496	Send the same BrowseDragged command to the supplied guide store at this call site. Preserve the command and current ordering.
+playback	guide	command::GuideCommand::BrowseFocus	C	command	traced	playback/browse_playback.rs:326; playback/browse_playback.rs:160; stores/guide.rs:496	Send the same BrowseFocus command to the supplied guide store at this call site. Preserve the command and current ordering.
+playback	guide	command::GuideCommand::BrowsePlaying	C	command	traced	playback/browse_playback.rs:244; stores/guide.rs:496	Send the same BrowsePlaying command to the supplied guide store at this call site. Preserve the command and current ordering.
+playback	guide	command::GuideCommand::BrowseSelect	C	command	traced	playback/browse_playback.rs:188; stores/guide.rs:496	Send the same BrowseSelect command to the supplied guide store at this call site. Preserve the command and current ordering.
+playback	guide	command::GuideCommand::ClearAutoplayHold	C	command	traced	playback/browse_playback.rs:148; stores/guide.rs:496	Send the same ClearAutoplayHold command to the supplied guide store at this call site. Preserve the command and current ordering.
+playback	guide	command::GuideCommand::HoldAutoplay	C	command	traced	playback/browse_playback.rs:131; stores/guide.rs:496	Send the same HoldAutoplay command to the supplied guide store at this call site. Preserve the command and current ordering.
 playback	guide	command::GuideCommand::ResetBrowsePlayback	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	command::GuideCommand::SetBrowsePlayback	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	command::GuideCommand::SetPanAnchor	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	guide	command::GuideCommand::SetBrowsePlayback	C	command	traced	playback/browse_playback.rs:222; stores/guide.rs:496	Send the same SetBrowsePlayback command to the supplied guide store at this call site. Preserve the command and current ordering.
+playback	guide	command::GuideCommand::SetPanAnchor	C	command	traced	playback/browse_playback.rs:314; stores/guide.rs:496	Send the same SetPanAnchor command to the supplied guide store at this call site. Preserve the command and current ordering.
 playback	guide	command::GuideCommand::Tick	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	favorites::channel_of	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	guide	favorites::channel_of	C	read-fact	traced	playback/browse_playback.rs:346; playback/browse_playback.rs:202,259; playback/player_keys.rs:249; guide/favorites.rs:22	The cited controller uses guide::favorites::channel_of through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	guide	favorites::favorite_channels	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	guide	favorites::played	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	guide	favorites::recent_channels	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	favorites::toggle	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	guide	favorites::toggle	C	command	traced	playback/player_keys.rs:325; guide/favorites.rs:3	The cited controller uses guide::favorites::toggle through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	guide	focus.group	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	focus.now	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	guide	focus.now	C	read-fact	traced	playback/browse_playback.rs:38; stores/guide.rs:354	The controller reads the tracked Guide focus and uses its minute for current airing. Leave the minute read at the same point.
 playback	guide	focus.pane	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	focus.program	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	focus_channel	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	guide	focus.program	C	read-fact	traced	playback/browse_playback.rs:38; stores/guide.rs:354	The tracked Guide focus is projected through the current ListView before testing the airing. Do not move the view read across the Guide branch guard.
+playback	guide	focus_channel	C	read-fact	traced	playback/player_keys.rs:255; stores/guide.rs:370	The cited controller uses guide::focus_channel through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	guide	focus_channel_untracked	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	guide	focus_now	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	guide	focus_now_untracked	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	focus_pane	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	list_channel	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	guide	focus_pane	C	read-fact	traced	playback/browse_playback.rs:34; stores/guide.rs:382	The cited controller uses guide::focus_pane through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	guide	list_channel	C	read-fact	traced	playback/browse_playback.rs:30; stores/guide.rs:406	The cited controller uses guide::list_channel through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	guide	list_entry_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	list_len	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	list_rc.row_of	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	guide	list_len	C	read-fact	traced	playback/browse_playback.rs:308; stores/guide.rs:394	The cited controller uses guide::list_len through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	guide	list_rc.row_of	C	read-fact	traced	playback/player_keys.rs:244,254; stores/guide.rs:386	Zap samples Guide's current list once, then asks that same value for each candidate row. The focus fallback stays lazy.
 playback	guide	lists::bind_categories	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	guide	lists::favorites_changed	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	lists::focused_channel	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	guide	lists::focused_channel	C	read-fact	traced	playback/browse_playback.rs:309; playback/browse_playback.rs:39; playback/player_keys.rs:246; guide/lists.rs:55	Use the originating Guide store's same pane/row projection. The browse binding samples it untracked; current and zap_target preserve the existing branch conditions.
 playback	guide	lists::forgo_preview	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	guide	lists::keep_in	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	guide	lists::restore	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	lists::show_channel	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	guide	lists::show_channel	C	command	traced	playback/browse_playback.rs:230; playback/browse_playback.rs:360; playback/player_keys.rs:269; guide/lists.rs:411	The controller continues to call guide::lists::show_channel through the existing named workflow. Supply it from the originating window at composition and retain its crossing as a callback.
 playback	guide	lists::show_resumed	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	lists::view	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	pan_anchor	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	guide	pan_anchor_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	guide	lists::view	C	read-fact	traced	playback/browse_playback.rs:36; guide/lists.rs:47	The cited controller uses guide::lists::view through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	guide	pan_anchor	C	read-fact	traced	playback/browse_playback.rs:45; stores/guide.rs:450	The cited controller uses guide::pan_anchor through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	guide	pan_anchor_untracked	C	read-fact	traced	playback/browse_playback.rs:311; stores/guide.rs:454	The cited controller uses guide::pan_anchor_untracked through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	guide	panels::backdrop	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	live_tune	admit_and_reserve_for_play	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	live_tune	admitted	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
@@ -604,18 +604,18 @@ playback	multiview	tile_on	C	command	proposal		Pass the required store or fact i
 playback	multiview	tile_paused	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	multiview	tile_surfaces_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	organization	inline_layout	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	panels	captures_input	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	panels	captures_input	C	read-fact	traced	playback/player_keys.rs:85; stores/panels.rs:192	The cited controller uses panels::captures_input through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	panels	command::PanelCommand::Hide	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	panels	command::PanelCommand::MoveFocus	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	panels	command::PanelCommand::ShowCard	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	panels	command::PanelCommand::ShowControls	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	panels	command::PanelCommand::ShowInfo	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	panels	command::PanelCommand::ToggleControls	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	panels	command::PanelCommand::Touch	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	panels	enabled	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	panels	command::PanelCommand::MoveFocus	C	command	traced	playback/player_keys.rs:92,95; stores/panels.rs:214	Send the same MoveFocus command to the supplied panels store at this call site. Preserve the command and current ordering.
+playback	panels	command::PanelCommand::ShowCard	C	command	traced	playback/player_keys.rs:115; stores/panels.rs:214	Send the same ShowCard command to the supplied panels store at this call site. Preserve the command and current ordering.
+playback	panels	command::PanelCommand::ShowControls	C	command	traced	playback/player_keys.rs:131; playback/player_keys.rs:286; stores/panels.rs:214	Send the same ShowControls command to the supplied panels store at this call site. Preserve the command and current ordering.
+playback	panels	command::PanelCommand::ShowInfo	C	command	traced	playback/player_keys.rs:112,134; playback/seek.rs:226; stores/panels.rs:214	Send the same ShowInfo command to the supplied panels store at this call site. Preserve the command and current ordering.
+playback	panels	command::PanelCommand::ToggleControls	C	command	traced	playback/player_keys.rs:128; stores/panels.rs:214	Send the same ToggleControls command to the supplied panels store at this call site. Preserve the command and current ordering.
+playback	panels	command::PanelCommand::Touch	C	command	traced	playback/player_keys.rs:293; playback/player_keys.rs:265; stores/panels.rs:214	Send the same Touch command to the supplied panels store at this call site. Preserve the command and current ordering.
+playback	panels	enabled	C	root-workflow	traced	playback/player_keys.rs:294; root/panels.rs:178	The controller continues to call panels::enabled through the existing named workflow. Supply it from the originating window at composition and retain its crossing as a callback.
 playback	panels	layer	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	panels	select	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	panels	show_playing	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	panels	select	C	command	traced	playback/player_keys.rs:98; stores/panels.rs:241	The cited controller uses panels::select through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	panels	show_playing	C	root-workflow	traced	playback/browse_playback.rs:284; playback/browse_playback.rs:237; root/panels.rs:368	The controller continues to call panels::show_playing through the existing named workflow. Supply it from the originating window at composition and retain its crossing as a callback.
 playback	parental	request_if	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	pip	active	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	pip	apply_report	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
@@ -633,44 +633,44 @@ playback	pip	size_for	C	command	proposal		Pass the required store or fact into t
 playback	pip	supported	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	pip	ui_shown	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	pip	window_attributes	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	play_bar	activate	stay	root-workflow	source-traced	playback/picker.rs:240; root/play_bar.rs:457–588	The selected More control and its originating window use the existing activation workflow.
+playback	play_bar	activate	stay	root-workflow	traced	playback/picker.rs:234; root/play_bar.rs:457	The selected More control and its originating window use the existing activation workflow.
 playback	play_bar	bind	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	play_bar	estimated_height	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	play_bar	hide	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	play_bar	hover	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	play_bar	label	stay	root-workflow	source-traced	playback/picker.rs:239; root/play_bar.rs:448–455	The More row label retains its tracked playback reads.
+playback	play_bar	label	stay	root-workflow	traced	playback/picker.rs:233; root/play_bar.rs:448	The More row label retains its tracked playback reads.
 playback	play_bar	layer	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	play_bar	overflow	stay	read-fact	source-traced	playback/picker.rs:218–230; root/play_bar.rs:444–446	The open More session runs the existing play bar layout for the measured width.
+playback	play_bar	overflow	stay	read-fact	traced	playback/picker.rs:219; root/play_bar.rs:444	The open More session runs the existing play bar layout for the measured width.
 playback	play_bar	pointer_available	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	play_bar	remote	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	play_bar	remote	C	command	traced	playback/player_keys.rs:124; root/play_bar.rs:420	The controller continues to call play_bar::remote through the existing named workflow. Supply it from the originating window at composition and retain its crossing as a callback.
 playback	play_bar	shown	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	play_bar	shows	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	play_bar	shows	C	root-workflow	traced	playback/browse_playback.rs:235; playback/seek.rs:225; root/play_bar.rs:361-371,440-442; root/play_bar.rs:361	Keep the live Play Bar visibility workflow. Browse evaluates shows only for the touched fallback and untracked. Seek invokes captures after keys_shown; captures calls shows only on TV.
 playback	play_bar	used	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	command::PlayerCommand::CancelPendingZap	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	player	command::PlayerCommand::CancelPendingZap	C	command	traced	playback/browse_playback.rs:208,228,253; stores/player.rs:257	Send the same CancelPendingZap command to the supplied player store at this call site. Preserve the command and current ordering.
 playback	player	command::PlayerCommand::ClearPendingZap	C	command	source-traced	playback/player.rs:104	Pass the required store or fact into the controller and retain the underlying operation.
 playback	player	command::PlayerCommand::ObservedInterruption	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	command::PlayerCommand::SchedulePendingZap	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	player	command::PlayerCommand::SchedulePendingZap	C	command	traced	playback/browse_playback.rs:367; stores/player.rs:257	Send the same SchedulePendingZap command to the supplied player store at this call site. Preserve the command and current ordering.
 playback	player	command::PlayerCommand::SetPaused	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	player	command::PlayerCommand::SetPlayback	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	command::PlayerCommand::SetPlaying	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	command::PlayerCommand::SetSeekTarget	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	player	command::PlayerCommand::SetPlaying	C	command	traced	playback/player_keys.rs:222; stores/player.rs:257	Send the same SetPlaying command to the supplied player store at this call site. Preserve the command and current ordering.
+playback	player	command::PlayerCommand::SetSeekTarget	C	command	traced	playback/seek.rs:159; playback/seek.rs:239,255; playback/seek.rs:125; playback/seek.rs:195; stores/player.rs:257	Send the same SetSeekTarget command to the supplied player store at this call site. Preserve the command and current ordering.
 playback	player	command::PlayerCommand::StartSecondaryAdmitted	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	player	command::PlayerCommand::ViewerActed	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	player	layout_rect	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	player	paused	C	reaction	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	player	paused_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	pending_zap	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	pending_zap_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	playback	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	playback_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	playing	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	playing_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	player	pending_zap	C	read-fact	traced	playback/browse_playback.rs:15; playback/browse_playback.rs:344; stores/player.rs:225	The cited controller uses player::pending_zap through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	player	pending_zap_untracked	C	read-fact	traced	playback/player_keys.rs:248; stores/player.rs:229	The cited controller uses player::pending_zap_untracked through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	player	playback	C	read-fact	traced	playback/browse_playback.rs:322; playback/seek.rs:83; stores/player.rs:209	The cited controller uses player::playback through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	player	playback_untracked	C	read-fact	traced	playback/player_keys.rs:36,55,69; playback/browse_playback.rs:273; playback/seek.rs:62,237; stores/player.rs:213	Keep the untracked playback-kind sample, including the three key remap, seeks and OK guards hidden inside matches! and the archive-only seek checks.
+playback	player	playing	C	read-fact	traced	playback/browse_playback.rs:320; playback/player_keys.rs:324; playback/player_keys.rs:268; playback/player_keys.rs:250; playback/seek.rs:86; stores/player.rs:201	Keep tracked playing reads in their branch or reactive binding. In zap_target, the playing read is eager after pending-zap resolution because Option::or evaluates its argument.
+playback	player	playing_untracked	C	read-fact	traced	playback/browse_playback.rs:272; playback/seek.rs:236; playback/seek.rs:61; stores/player.rs:205	The cited controller uses player::playing_untracked through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	player	report_interruption	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	seek_target	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	seek_target_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	surface	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	player	seek_target	C	read-fact	traced	playback/seek.rs:89; stores/player.rs:237	The cited controller uses player::seek_target through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	player	seek_target_untracked	C	read-fact	traced	playback/seek.rs:232; playback/seek.rs:150; playback/seek.rs:111; stores/player.rs:241	The cited controller uses player::seek_target_untracked through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	player	surface	C	read-fact	traced	playback/player_keys.rs:184; stores/player.rs:184	The cited controller uses player::surface through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	player	synthetic_url	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	player	touch_zapped_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	player	touch_zapped_untracked	C	read-fact	traced	playback/browse_playback.rs:216; stores/player.rs:233	Sample only for the Player target, before playback admission can clear the touch-zap flag.
 playback	player_windows	admit_auxiliary	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	player_windows	any_open	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	player_windows	audible	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
@@ -692,25 +692,25 @@ playback	player_windows	on_surface_untracked	C	command	proposal		Pass the requir
 playback	player_windows	session_count	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	player_windows	sessions	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	player_windows	sessions_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	recordings	current	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	recordings	open	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	runtime	schedule	C	own-port-read	proposal		Reach this service through the owning port without changing the read's timing.
+playback	recordings	current	C	command	traced	playback/player_keys.rs:90,308; stores/recordings.rs:349	The cited controller uses recordings::current through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	recordings	open	C	command	traced	playback/player_keys.rs:307; stores/recordings.rs:191	The cited controller uses recordings::open through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	runtime	schedule	C	own-port-read	traced	playback/browse_playback.rs:310,321; playback/browse_playback.rs:44,64; playback/browse_playback.rs:261; playback/browse_playback.rs:364; playback/player_keys.rs:257; playback/seek.rs:87; playback/seek.rs:65; wiring/runtime_owner.rs:100	Retain the lazy schedule service. Browse queries it only at its existing candidate and effect points, seek only with an archive channel/program, and zap uses one catalog for blocked-channel filtering.
 playback	search	close	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	search	open	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	search	open	C	command	traced	playback/player_keys.rs:309; stores/search.rs:459	The cited controller uses search::open through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	search	open_to_pick	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	search	picking	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	shared	account_streams	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	shared	apply::SharedCommand::ApplyPictureToAll	stay	command	source-traced	playback/picker.rs:143–153	Transfer the picture command from chooser to playback at zero net credit.
+playback	shared	apply::SharedCommand::ApplyPictureToAll	stay	command	traced	playback/picker.rs:152; stores/shared.rs:199	Transfer the picture command from chooser to playback at zero net credit.
 playback	shared	apply::SharedCommand::BumpListVersion	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	shared	apply::SharedCommand::SetChannelPicture	stay	command	source-traced	playback/picker.rs:143–149	Transfer the picture command from chooser to playback at zero net credit.
+playback	shared	apply::SharedCommand::SetChannelPicture	stay	command	traced	playback/picker.rs:148; stores/shared.rs:199	Transfer the picture command from chooser to playback at zero net credit.
 playback	shared	data_version	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	shared	guide_data	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	shared	library_catalog_shown	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	shared	library_shown	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	shared	library_shown_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	shared	guide_data	C	reaction	traced	playback/browse_playback.rs:13; stores/shared.rs:117	The unconsumed return value establishes the tracked guide-data subscription. Keep that read in current, before the target and pane gates.
+playback	shared	library_catalog_shown	C	read-fact	traced	playback/browse_playback.rs:141; stores/shared.rs:183	The cited controller uses shared::library_catalog_shown through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	shared	library_shown	C	read-fact	traced	playback/browse_playback.rs:20,65; stores/shared.rs:171	The cited controller uses shared::library_shown through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	shared	library_shown_untracked	C	read-fact	traced	playback/browse_playback.rs:370; stores/shared.rs:175	The cited controller uses shared::library_shown_untracked through the listed method route. Pass the producer handle and preserve the same operation and evaluation point.
 playback	shared	list_version	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	shared	now_ms	C	reaction	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	shared	picture_for_channel_untracked	stay	read-fact	source-traced	playback/picker.rs:138–141	Transfer the untracked, channel-specific picture read to playback at zero net credit.
+playback	shared	now_ms	C	read-fact	traced	playback/browse_playback.rs:157,178,188,195,246,290,294,329; playback/seek.rs:138; stores/shared.rs:125	The cited controller uses shared::now_ms through the listed trigger route. Pass the producer handle and preserve the same operation and evaluation point.
+playback	shared	picture_for_channel_untracked	stay	read-fact	traced	playback/picker.rs:141; stores/shared.rs:163	Transfer the untracked, channel-specific picture read to playback at zero net credit.
 playback	shared	settings_version	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	shell	Overlay::Chooser.accessibility_hidden	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	shell	Overlay::Description.accessibility_covered	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
@@ -729,9 +729,9 @@ playback	shell	desktop::pointer_forget	C	command	proposal		Pass the required sto
 playback	shell	desktop::show_main	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	shell	desktop::with_window	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	shell	input::bind	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	shell	input::context	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	shell	input::context	C	read-fact	traced	playback/browse_playback.rs:14; playback/player_keys.rs:163; shell/input.rs:321	The controller continues to call shell::input::context through the existing named workflow. Supply it from the originating window at composition and retain its crossing as a callback.
 playback	shell	input::window	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	shell	keymap::media_toggle_override	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	shell	keymap::media_toggle_override	C	read-fact	traced	playback/player_keys.rs:162; shell/keymap.rs:56	The controller continues to call shell::keymap::media_toggle_override through the existing named workflow. Supply it from the originating window at composition and retain its crossing as a callback.
 playback	shell	overlays::overlay_open	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	shell	overlays::top_overlay	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	vod	observe	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
@@ -819,7 +819,7 @@ recordings	playback	Player::recorded	stay	read-fact	source-anchor	root/recording
 recordings	playback	Stream::resume_ms	stay	read-fact	source-anchor	root/recordings.rs:130	Keep the foreign value, with the current tracked or untracked access.
 recordings	playback	on_demand::flush	stay	read-fact	source-anchor	root/recordings.rs:128	Keep the foreign value, with the current tracked or untracked access.
 recordings	playback	player::play_recording	stay	command	source-anchor	root/recordings.rs:130	Keep the named request so its owning feature performs the action.
-recordings	playback	player_keys::stop_playback	stay	command	source-anchor	root/recordings.rs:137	Keep the named request so its owning feature performs the action.
+recordings	playback	player_keys::stop_playback	stay	command	traced	root/recordings.rs:139; playback/player_keys.rs:179	The caller reaches playback::player_keys::stop_playback on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 recordings	player	playback	stay	read-fact	source-anchor	root/recordings.rs:121	Keep the foreign value, with the current tracked or untracked access.
 recordings	player	playing	stay	read-fact	source-anchor	root/recordings.rs:125	Keep the foreign value, with the current tracked or untracked access.
 recordings	player	surface	stay	read-fact	source-anchor	root/recordings.rs:120	Keep the foreign value, with the current tracked or untracked access.
@@ -862,7 +862,7 @@ settings	parental	protected_settings	stay	read-fact	source-anchor	root/settings_
 settings	parental	request_if	stay	command	source-anchor	stores/parental.rs:470; root/settings_screen.rs:21–107	Keep the named request so its owning feature performs the action.
 settings	pip	supported	stay	reaction	source-anchor	root/settings_screen.rs:98	Keep the existing reaction and its tracked/untracked boundary.
 settings	playback	Player::history	stay	read-fact	source-anchor	root/settings_screen.rs:80	Keep the foreign value, with the current tracked or untracked access.
-settings	playback	pacing::so_far	stay	read-fact	source-anchor	root/settings_screen.rs:83	Keep the foreign value, with the current tracked or untracked access.
+settings	playback	pacing::so_far	stay	read-fact	traced	root/settings_screen.rs:87; playback/pacing.rs:261	The caller reaches playback::pacing::so_far on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 settings	playback	player::watch_time::reset	stay	read-fact	source-anchor	root/settings_screen.rs:78	Keep the foreign value, with the current tracked or untracked access.
 settings	playlists	choose_for_management	stay	command	source-anchor	root/playlists.rs:23; root/settings_screen.rs:21–107	Keep the named request so its owning feature performs the action.
 settings	playlists	hint	stay	read-fact	source-anchor	root/settings_screen.rs:75	Keep the foreign value, with the current tracked or untracked access.
@@ -1097,9 +1097,9 @@ shell	play_bar	tapped	stay	command	proposal		Retain this named dependency on the
 shell	play_bar	used	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	Player::recorded	stay	read-fact	proposal		Keep the existing owner projection and its tracking behavior.
 shell	playback	Player::vod	stay	read-fact	proposal		Keep the existing owner projection and its tracking behavior.
-shell	playback	browse_playback::activity	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
-shell	playback	browse_playback::bind	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
-shell	playback	browse_playback::hold	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
+shell	playback	browse_playback::activity	stay	command	traced	shell/back.rs:132; shell/input.rs:938; shell/input.rs:550; playback/browse_playback.rs:175	The caller reaches playback::browse_playback::activity on the originating window through the listed method route. Keep the operation when replacing its Owner argument.
+shell	playback	browse_playback::bind	stay	command	traced	shell/app.rs:598; playback/player_windows.rs:715; playback/browse_playback.rs:303	The caller reaches playback::browse_playback::bind on the originating window through the listed method route. Keep the operation when replacing its Owner argument.
+shell	playback	browse_playback::hold	stay	command	traced	shell/desktop.rs:71; playback/browse_playback.rs:129	The caller reaches playback::browse_playback::hold on the originating window through the listed method route. Keep the operation when replacing its Owner argument.
 shell	playback	external_player::cancel_pending	stay	command	proposal		Keep the named action on the owner that carries it out.
 shell	playback	external_player::is_playing	stay	read-fact	proposal		Keep the independent supplied input and its current tracking.
 shell	playback	interruption::bind	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
@@ -1111,7 +1111,7 @@ shell	playback	multiview::mounted	stay	command	proposal		Retain this named depen
 shell	playback	multiview::resume	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	on_demand::active	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	on_demand::flush	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
-shell	playback	picker::Picker::new	stay	root-workflow	source-traced	shell/app.rs:532–537,822–827; playback/picker.rs:87–100	Both windows bind their own stream, facts, and media to the playback picker.
+shell	playback	picker::Picker::new	stay	root-workflow	traced	shell/app.rs:802; shell/app.rs:534; playback/picker.rs:87	Both windows bind their own stream, facts, and media to the playback picker.
 shell	playback	pip::beside_app	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	pip::bind	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	pip::exit	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
@@ -1122,12 +1122,12 @@ shell	playback	player::play	stay	command	proposal		Retain this named dependency 
 shell	playback	player::play_vod	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	player::watch_time::bind	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	player::watch_time::flush	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
-shell	playback	player_keys::apply	stay	command	proposal		Keep the named action on the owner that carries it out.
-shell	playback	player_keys::play_pause	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
-shell	playback	player_keys::remap	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
-shell	playback	player_keys::seeks	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
-shell	playback	player_keys::stop_playback	stay	command	proposal		Keep the named action on the owner that carries it out.
-shell	playback	player_keys::stopped	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
+shell	playback	player_keys::apply	stay	command	traced	shell/input/player_actions.rs:94; shell/input/player_actions.rs:77; playback/player_keys.rs:77	The caller reaches playback::player_keys::apply on the originating window through the listed method route. Keep the operation when replacing its Owner argument.
+shell	playback	player_keys::play_pause	stay	command	traced	shell/input/player_actions.rs:13; playback/player_keys.rs:160	The caller reaches playback::player_keys::play_pause on the originating window through the listed method route. Keep the operation when replacing its Owner argument.
+shell	playback	player_keys::remap	stay	command	traced	shell/input.rs:844; playback/player_keys.rs:26	The caller reaches playback::player_keys::remap on the originating window through the listed method route. Keep the operation when replacing its Owner argument.
+shell	playback	player_keys::seeks	stay	command	traced	shell/input.rs:684; playback/player_keys.rs:53	The caller reaches playback::player_keys::seeks on the originating window through the listed method route. Keep the operation when replacing its Owner argument.
+shell	playback	player_keys::stop_playback	stay	command	traced	shell/desktop.rs:69; shell/input/player_actions.rs:22,29; playback/player_keys.rs:179	The caller reaches playback::player_keys::stop_playback on the originating window through the listed method route. Keep the operation when replacing its Owner argument.
+shell	playback	player_keys::stopped	stay	command	traced	shell/app.rs:255; playback/player_keys.rs:207	The caller reaches playback::player_keys::stopped on the originating window through the listed method route. Keep the operation when replacing its Owner argument.
 shell	playback	player_windows::any_open	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	player_windows::bind	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	player_windows::can_open_window	stay	read-fact	proposal		Keep the independent supplied input and its current tracking.
@@ -1233,11 +1233,11 @@ vod	live_tune	enforce	stay	root-workflow	source-anchor	shell/app.rs:224	Keep the
 vod	parental	block	stay	read-fact	source-anchor	shell/app.rs:221	Keep the foreign value, with the current tracked or untracked access.
 vod	parental	request_if	stay	command	source-anchor	shell/app.rs:218	Keep the named request so its owning feature performs the action.
 vod	playback	Player::vod	stay	read-fact	source-anchor	shell/app.rs:213	Keep the foreign value, with the current tracked or untracked access.
-vod	playback	VodHooks::where_watched	stay	root-workflow	disputed	shell/app.rs:245–247; root/vod.rs:50–64	The current outcome reads VodStore details, chrome mode, and shell overlays. Playback is the activity being inspected, not the owner of those values. Preserve the root workflow and make the foreign reads visible.
+vod	playback	VodHooks::where_watched	stay	root-workflow	traced	shell/app.rs:245-247; root/vod.rs:67-80	VodStore's hook invokes VOD's watching-location workflow. Shell's top overlay gates the same VodStore's details read; only otherwise does the workflow consult untracked Chrome mode and then Shell overlay coverage. The legacy scanner label denotes the episode-end route. Preserve its identity and record no deletion credit.
 vod	playback	external_player::cancel_pending	stay	reaction	source-anchor	shell/app.rs:203	Keep the existing reaction and its tracked/untracked boundary.
 vod	playback	on_demand::flush	stay	read-fact	source-anchor	shell/app.rs:249	Keep the foreign value, with the current tracked or untracked access.
 vod	playback	player::play_vod	stay	command	source-anchor	shell/app.rs:248	Keep the named request so its owning feature performs the action.
-vod	playback	player_keys::stopped	stay	read-fact	source-anchor	shell/app.rs:253	Keep the foreign value, with the current tracked or untracked access.
+vod	playback	player_keys::stopped	stay	command	traced	shell/app.rs:251-256; playback/player_keys.rs:207	The caller reaches playback::player_keys::stopped on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 vod	playlists	open_on_demand	stay	command	source-anchor	shell/app.rs:263	Keep the named request so its owning feature performs the action.
 vod	recordings	open	stay	command	source-anchor	shell/app.rs:256	Keep the named request so its owning feature performs the action.
 vod	shared	VodHooks::source_vods	B2	own-port-read	disputed	shell/app.rs:266; root/vod.rs:163–180	The workflow reads the runtime playlist catalog, settings and two shared facts. The shared label alone does not cover the runtime and settings feeds. A port move is a reroute.
@@ -1267,7 +1267,7 @@ wiring	multiview	state	stay	command	proposal		Retain this named dependency on th
 wiring	panels	command::PanelCommand::SetTimeouts	stay	command	proposal		Keep the named action on the owner that carries it out.
 wiring	panels	swipe_offered	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 wiring	playback	Stream::token	stay	read-fact	proposal		Keep the existing owner projection and its tracking behavior.
-wiring	playback	browse_playback::autoplay_supported	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
+wiring	playback	browse_playback::autoplay_supported	stay	command	traced	wiring/settings_offer.rs:346; playback/browse_playback.rs:71	The caller reaches playback::browse_playback::autoplay_supported on the originating window through the listed method route. Keep the operation when replacing its Owner argument.
 wiring	playback	external_player::handoff_target	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 wiring	playback	external_player::returned	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 wiring	playback	multiview::audible	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
