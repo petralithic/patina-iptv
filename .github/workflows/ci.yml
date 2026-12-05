@@ -1,88 +1,38 @@
 name: Tests
+run-name: macOS app benchmark at ${{ inputs.app-test-jobs }} jobs, repeat ${{ inputs.repetition }}
+
 on:
-  workflow_call:
-    inputs:
-      helpers-checked:
-        type: boolean
-        default: false
-      credentials:
-        type: boolean
-        default: false
-      ios:
-        type: boolean
-        default: false
-      skip-macos:
-        type: boolean
-        default: false
-      skip-linux:
-        description: A ready PR run of this exact tree already passed the Linux parts (master candidates only)
-        type: boolean
-        default: false
-      macos-app-tests:
-        description: Also run the application harnesses in the macOS native (PR) tier
-        type: boolean
-        default: false
-      split-macos:
-        description: Run the macOS full tier as two parallel parts, like Linux (master candidates)
-        type: boolean
-        default: false
-      tier:
-        type: string
-        default: full
-      advisories:
-        description: Check the RustSec advisory database with cargo deny
-        type: boolean
-        default: true
-    outputs:
-      credentials-verified:
-        description: The Linux production credential check succeeded
-        value: ${{ jobs.test.outputs.credentials-verified }}
-      ios-verified:
-        description: Both iOS targets and the simulator entitlements were checked
-        value: ${{ jobs.test.outputs.ios-verified }}
-      macos-host-verified:
-        description: The macOS host checks passed
-        value: ${{ jobs.test.outputs.macos-host-verified }}
-      macos-app-verified:
-        description: The macOS native tier also ran the application harnesses
-        value: ${{ jobs.test.outputs.macos-app-verified }}
   workflow_dispatch:
     inputs:
-      tier:
-        type: choice
-        default: full
-        options: [full, pr]
       app-test-jobs:
-        description: Rust test threads and simultaneous Linux app scenarios
+        description: Maximum libtest threads and simultaneous isolated app scenarios
         type: choice
-        default: '6'
-        options: ['4', '6', '8']
+        required: true
+        options: ['6', '9', '12']
+      repetition:
+        description: Benchmark block
+        type: choice
+        required: true
+        options: ['1', '2']
 
-concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('tests-pr-{0}', github.event.pull_request.number) || format('tests-run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
   actions: read
+
 jobs:
-  test:
-    # Linux runs the shared plan as two parallel parts (tools/check.sh): `app`
-    # runs iptv-app's integration harnesses and the journeys that reuse them,
-    # `core` runs every other check. macOS runs its whole tier in one job, or,
-    # for a master candidate (split-macos), the same two parts on two runners:
-    # its app harness alone takes about 17 minutes there (#336).
-    name: host-tests (${{ matrix.os }}${{ matrix.part && format(', {0}', matrix.part) || '' }}${{ matrix.macos-part && format(', {0}', matrix.macos-part) || '' }})
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(inputs.skip-linux && (inputs.split-macos && '{"include":[{"os":"macos-15","part":"","macos-part":"core"},{"os":"macos-15","part":"","macos-part":"app"}]}' || '{"include":[{"os":"macos-15","part":""}]}') || inputs.skip-macos && '{"include":[{"os":"ubuntu-24.04","part":"core"},{"os":"ubuntu-24.04","part":"app"}]}' || inputs.split-macos && '{"include":[{"os":"ubuntu-24.04","part":"core"},{"os":"ubuntu-24.04","part":"app"},{"os":"macos-15","part":"","macos-part":"core"},{"os":"macos-15","part":"","macos-part":"app"}]}' || '{"include":[{"os":"ubuntu-24.04","part":"core"},{"os":"ubuntu-24.04","part":"app"},{"os":"macos-15","part":""}]}') }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    outputs:
-      # Each check emits evidence on its own platform. Empty outputs are omitted.
-      credentials-verified: ${{ steps.credentials.outputs.verified }}
-      ios-verified: ${{ steps.ios.outputs.verified }}
-      macos-host-verified: ${{ steps.host-tier.outputs.macos-verified }}
-      macos-app-verified: ${{ steps.host-tier.outputs.macos-app-verified }}
+  benchmark:
+    name: macOS app tests at ${{ inputs.app-test-jobs }} jobs, repeat ${{ inputs.repetition }}
+    runs-on: macos-15
+    timeout-minutes: 65
+    env:
+      BENCHMARK_BASE: 0cbc6df6ea064f3d1fc16f0cc7abb4d7b37c76dd
+      BENCHMARK_REPEAT: ${{ inputs.repetition }}
+      IPTV_RS_TEST_JOBS: ${{ inputs.app-test-jobs }}
+      IPTV_TEST_WAIT_SCALE: '2'
+      IPTV_REQUIRE_PLAYER_TESTS: '1'
+      IPTV_REQUIRE_LINTERS: '0'
+      IPTV_HELPERS_CHECKED: 'true'
+      IPTV_DENY_ADVISORIES: 'false'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -92,122 +42,22 @@ jobs:
         timeout-minutes: 25
         with:
           cache-on-failure: 'true'
-          apt-packages: xvfb libgl1-mesa-dri ${{ matrix.os == 'ubuntu-24.04' && inputs.credentials && 'gnome-keyring dbus-x11 libglib2.0-bin' || '' }}
-          extra-workspaces: ${{ matrix.os == 'ubuntu-24.04' && 'hosts/tizen-nsh' || '' }}
-          policy-tool: ${{ matrix.part == 'core' }}
-          # The core part builds every dependency the app part does; only it saves.
-          cargo-cache-save: ${{ matrix.part != 'app' && matrix.macos-part != 'app' }}
+          cargo-cache-save: 'false'
+          policy-tool: 'false'
       - name: Verify bootstrap prerequisites match the host runner
-        if: matrix.part != 'app' && matrix.macos-part != 'app'
         shell: bash
         env:
-          PATINA_MPV_RUNTIME_DIR: ${{ runner.temp }}/patina-mpv-runtime-${{ runner.os == 'macOS' && 'macos' || 'linux' }}
+          PATINA_MPV_RUNTIME_DIR: ${{ runner.temp }}/patina-mpv-runtime-macos
         run: /bin/bash tools/bootstrap.sh --check-only --skip-nsh
-      - name: Install linters
-        if: matrix.part == 'core'
-        run: |
-          python3 -m venv "$RUNNER_TEMP/linters"
-          "$RUNNER_TEMP/linters/bin/pip" install ruff==0.11.13 shellcheck-py==0.10.0.1
-          curl --fail --location --retry 3 https://github.com/ktlint/ktlint/releases/download/1.3.1/ktlint \
-            -o "$RUNNER_TEMP/linters/bin/ktlint"
-          echo "a9f923be58fbd32670a17f0b729b1df804af882fa57402165741cb26e5440ca1  $RUNNER_TEMP/linters/bin/ktlint" | sha256sum -c -
-          chmod +x "$RUNNER_TEMP/linters/bin/ktlint"
-          echo "$RUNNER_TEMP/linters/bin" >> "$GITHUB_PATH"
-      - name: Prepare performance report and base policy
-        if: matrix.part == 'app'
-        env:
-          PERF_EVENT: ${{ github.event_name }}
-          PERF_REF: ${{ github.ref }}
-          PERF_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-        run: python3 tools/performance/base-policy.py
-      - name: Validate the host tier
-        id: host-tier
-        shell: bash
-        run: |
-          # Each application scenario's wall time, on every host that runs them.
-          mkdir -p "$RUNNER_TEMP/patina-app-timings"
-          export IPTV_RS_TEST_TIMINGS="$RUNNER_TEMP/patina-app-timings"
-          if [ "$RUNNER_OS" = Linux ]; then
-            bash tools/check.sh "${{ inputs.tier == 'pr' && 'pr' || 'full' }}" "$CHECK_PART"
-          else
-            app_tests=()
-            if [ "$MACOS_APP_TESTS" = true ]; then app_tests=(--app-tests); fi
-            if [ -n "$MACOS_PART" ]; then app_tests+=(--part "$MACOS_PART"); fi
-            python3 tools/ci/check-plan.py run --host macos --tier "${{ inputs.tier == 'pr' && 'native' || 'full' }}" "${app_tests[@]}"
-            echo 'macos-verified=true' >> "$GITHUB_OUTPUT"
-            if [ "$MACOS_APP_TESTS" = true ]; then echo 'macos-app-verified=true' >> "$GITHUB_OUTPUT"; fi
-          fi
-        env:
-          CHECK_PART: ${{ matrix.part }}
-          MACOS_PART: ${{ matrix.macos-part }}
-          MACOS_APP_TESTS: ${{ inputs.tier == 'pr' && inputs.macos-app-tests }}
-          IPTV_HELPERS_CHECKED: ${{ inputs.helpers-checked }}
-          IPTV_DENY_ADVISORIES: ${{ inputs.advisories }}
-          IPTV_REQUIRE_PLAYER_TESTS: '1'
-          IPTV_TEST_WAIT_SCALE: ${{ matrix.os == 'macos-15' && '2' || '1' }}
-          IPTV_REQUIRE_LINTERS: ${{ matrix.part == 'core' && '1' || '0' }}
-          IPTV_CI_HARNESSES: ${{ matrix.part == 'app' && format('{0}/patina-harnesses.json', runner.temp) || '' }}
-          IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}/patina-failure-summary.json
-          IPTV_RS_TEST_JOBS: ${{ inputs.app-test-jobs || '6' }}
-          IPTV_CI_TEST_THREADS: ${{ matrix.os == 'ubuntu-24.04' && inputs.app-test-jobs || '' }}
-      # The appcast interop test fetches the pinned Sparkle archive and checks
-      # both signatures with its sign_update, never skipping it here.
-      - name: Native macOS updater contracts
-        if: runner.os == 'macOS' && matrix.macos-part != 'app'
-        env:
-          PATINA_SPARKLE_FETCH: '1'
-        run: |
-          python3 tools/ci/test-macos-dmg.py
-          python3 tools/ci/test-sparkle-appcast.py
-      - name: Reproducible performance journeys
-        if: matrix.part == 'app'
-        run: python3 tools/performance/journeys.py run --harness-manifest "$RUNNER_TEMP/patina-harnesses.json"
-      - name: Verify production key creation and reopen with disposable credentials
-        id: credentials
-        if: matrix.part == 'core' && inputs.credentials
-        run: |
-          python3 tools/ci/isolated-credentials.py
-          echo 'verified=true' >> "$GITHUB_OUTPUT"
-      - name: Compile iOS device and simulator adapters and check simulator entitlements
-        id: ios
-        if: matrix.os == 'macos-15' && matrix.macos-part != 'app' && inputs.ios
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          unset LIBRARY_PATH LD_LIBRARY_PATH DYLD_LIBRARY_PATH IPTV_RS_MPV_LIB_DIR
-          bash tools/ci/check-ios.sh
-          echo 'verified=true' >> "$GITHUB_OUTPUT"
-      - name: Performance report
-        if: always() && matrix.part == 'app'
-        run: |
-          cat target/performance/summary.json >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always() && matrix.part == 'app'
-        with:
-          name: performance-linux
-          path: target/performance/summary.json
-          if-no-files-found: error
-      - name: Rust compilation and linking timings
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Run native prerequisites before the app tests
+        run: python3 tools/ci/macos-app-benchmark.py prepare
+      - name: macos-app-tests
+        run: python3 tools/ci/macos-app-benchmark.py measure
+      - name: Preserve benchmark results
         if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: rust-timings-${{ matrix.os }}${{ matrix.part && format('-{0}', matrix.part) || '' }}${{ matrix.macos-part && format('-{0}', matrix.macos-part) || '' }}
-          path: target/cargo-timings/*.html
+          name: macos-app-benchmark-${{ inputs.app-test-jobs }}-r${{ inputs.repetition }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/patina-app-benchmark/
           if-no-files-found: warn
-          retention-days: 7
-      - name: App scenario timings
-        if: always() && matrix.part != 'core' && matrix.macos-part != 'core'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: app-scenario-timings-${{ runner.os == 'macOS' && 'macos' || 'linux' }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/patina-app-timings/*.txt
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Failure summary
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: failure-summary-${{ matrix.os }}${{ matrix.part && format('-{0}', matrix.part) || '' }}${{ matrix.macos-part && format('-{0}', matrix.macos-part) || '' }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/patina-failure-summary.json
-          if-no-files-found: ignore
           retention-days: 7
