@@ -1,81 +1,82 @@
 # Architecture
 
 This is a map of the code for someone about to change it, and the rules that
-decide where a change goes. [AGENTS.md](../AGENTS.md) has the short form of
-the rules; the storage and transport security model is in
-[security.md](security.md). The declared native application service boundary
-and compatibility policy are in the
-[service contract](architecture/service-contract.md).
-For task-to-owner links and targeted checks, use the
-[contributor map](development.md).
+decide where a change goes. Read [The system in one picture](#the-system-in-one-picture)
+and [Layers](#layers) first. Most changes land in the app shell, so read
+[Inside the shell](#inside-the-shell) next. [Terms](#terms) defines the
+words the rest uses.
 
-The layers below are the rule for every change. The code does not follow all
-of it yet: [Where the code departs from the rules](#where-the-code-departs-from-the-rules)
+[AGENTS.md](../AGENTS.md) has the short form of the rules. The
+[contributor map](development.md) links tasks to owners and targeted checks.
+
+The layers are the rule for every change. The code does not follow all of
+them yet: [Where the code departs from the rules](#where-the-code-departs-from-the-rules)
 lists each difference and where the piece goes.
+
+Subsystems with a document of their own:
+
+| Topic | Document |
+| --- | --- |
+| The application runtime: owners, ports, store lanes, closing | [Application runtime and commands](architecture/runtime.md) |
+| The versioned service boundary: queries, EPG inspection, guide repair | [Internal application service contract v1](architecture/service-contract.md) |
+| Watching and recording over one provider connection | [Shared live inputs](architecture/live-inputs.md) |
+| Recording jobs, parental admission, the on-demand catalog | [Recording, parental access and on-demand](architecture/recording-parental-vod.md) |
+| Google Cast, AirPlay and the shared play bar | [Casting and playback transport](architecture/casting.md) |
+| Encryption, backups and trust boundaries | [Security model](security.md) |
 
 ## Contents
 
-- [Terms](#terms)
+- [The system in one picture](#the-system-in-one-picture)
 - [Layers](#layers)
 - [Dependency rules](#dependency-rules)
 - [Where a piece of code belongs](#where-a-piece-of-code-belongs)
-- [Portability](#portability)
 - [Crates](#crates)
-- [Where the code departs from the rules](#where-the-code-departs-from-the-rules)
-- [How the boundaries are checked](#how-the-boundaries-are-checked)
+- [Portability](#portability)
 - [Sans-IO ports](#sans-io-ports)
 - [State, views and actions](#state-views-and-actions)
-  - [Feature stores, root coordinators, and port inventory](#feature-stores-root-coordinators-and-port-inventory)
-- [Recording, parental access and on-demand](architecture/recording-parental-vod.md)
+- [Inside the shell](#inside-the-shell)
+- [The runtime in brief](#the-runtime-in-brief)
 - [The video layer](#the-video-layer)
-- [Shared live inputs](architecture/live-inputs.md)
 - [Import, staging and publish](#import-staging-and-publish)
-- [Application runtime and commands](architecture/runtime.md)
-- [Internal application service contract v1](architecture/service-contract.md)
-- [Casting and playback transport](architecture/casting.md)
 - [The NSH boundary](#the-nsh-boundary)
+- [How the boundaries are checked](#how-the-boundaries-are-checked)
+- [Where the code departs from the rules](#where-the-code-departs-from-the-rules)
+- [Terms](#terms)
 
-## Terms
+## The system in one picture
 
-| Term | Meaning |
-| --- | --- |
-| Domain | Facts and rules about the content and the viewer's data. They hold for every entry point: a remote, a touch, the bridge, a background refresh, a recording. |
-| Operation | Work that achieves a goal: import a playlist, start a recording, resolve a stream. It is the same whoever asks, and it checks its own request. |
-| Operation identity | The value that ties a reply to its request. The Application issues it, and it stays unique while the runtime lives. |
-| Host capability | A fact a host reports about itself, as a value: its platform, its decoder slots, whether it can record. The Domain's rules read it. |
-| Message id | A message named by its English source text, as data, marked with `key`. Only the presentation translates or formats one. |
-| Feature | One thing a person operates: the guide, the player's panels, the add-playlist wizard, recordings. |
-| Presentation state | What exists only while a person operates a feature, with no toolkit in it. Both front ends share it. |
-| State holder | The one type a feature's module is built around. It keeps the feature's state and changes it in one place. |
-| Move | What a front end makes of an `Action` for the holder on top: a method call or a holder's own enum (`guide::Move`). |
-| Event | What a holder is given: a move, a result the front end took from a runtime event, the time. |
-| Effect | What a holder asks for, as a value: tune this channel, start this import, open this prompt. The front end carries it out. |
-| Display data | What is shown, computed from a holder, the content, the time and the language by a function with no state of its own. |
-| UI element state | State a view keeps for itself and loses on a rebuild: a scroll offset in points, an animation's progress, a hover. |
-| Front end | A crate that draws on one toolkit and carries out effects: `iptv-app` (also called the shell) and the bridge. |
-| Navigation | Which features are open and in what order, and where Back returns between them. Each front end keeps its own (`ViewMode` and the overlay list in `iptv-app`, `Mode` in the bridge). A holder asks for another feature through an effect. |
-| Crossing | One named dependency from a consumer to the owner of an operation, value, or signal. |
-| Disposition | The reviewed plan, source evidence, and verification status for a crossing. |
-| Entry point | A named operation that resolves or guards the caller's window. A forwarder simply exposes a store member. |
-| Controller | Code that coordinates a workflow, including when it reads facts, writes state, or uses a timer. |
-| Hooks | Callbacks supplied at construction for named facts, operations, or reactions. |
-| Fake port | An in-memory implementation of a store's port for focused tests. |
-| Pin | A focused test that records existing behavior such as write order, a tracked read, or what happens after a window closes. |
-| Page state | A named fixture that mounts a page and its store in a particular state. |
-| Window set | The typed `WindowSet` installed on a window's NSH owner. |
+Who talks to whom while the app runs. [Layers](#layers) shows the same
+crates by what they may depend on.
 
-Inside a state holder, these words name the fields. They are a vocabulary,
-not a reason to split the type:
+```text
+  Host      Android (Kotlin, Media3)   desktops and iPad (libmpv)   Samsung TV (browser)
+                 │ packages and starts
+                 ▼
+  Shell     iptv-app:  input ──► stores ──► views       tv.player, one persistent surface
+                           │        ▲                        ▲
+                  commands │        │ events                 │ loopback HTTP
+                           ▼        │                        │
+  Runtime   iptv-runtime: imports, the store, refresh,       │
+            admission, recording ──────────────────► playback relay
+                           │ ports
+                           ▼
+  Adapters  network (iptv-net)   store (iptv-store-sqlite)   receivers (iptv-cast)
+```
 
-- **flow step**: where the person is in a task (`wizard::Step`, `parental::Phase`);
-- **focus**: which item an action applies to, restored by content identity (`recording::Screen::focus` is a `JobId`, a search result a `ResultId`);
-- **viewport**: which part of the content is on screen (`Focus::window`);
-- **editable input**: what has been typed or chosen and not yet submitted, with where its errors show (`wizard::FormValues`, `library::details::Form`);
-- **operation tracking**: a request in flight (`busy`, `read_generation`, the identity of the import it waits for);
-- **interaction policy**: timing rules of the interface (a panel's auto-hide, a held seek key, a digit entry's deadline).
-
-"View model" is avoided: it means the derived value in some architectures
-and the holder in others.
+- **The shell draws and the runtime owns.** The shell (`iptv-app`) turns
+  input into actions, keeps each feature's state in a store and renders
+  views from the stores. The runtime (`iptv-runtime`) owns everything
+  durable or long-running: the catalog, the guide, settings, imports,
+  recordings.
+- **Commands go down and events come back.** The shell sends the runtime
+  named commands through ports. Results return as `RuntimeEvent` values at
+  one file, `wiring/runtime_events.rs`.
+- **The player is a native component under the UI.** It never receives
+  provider credentials. It reads from a loopback relay in `iptv-net`
+  ([The video layer](#the-video-layer)).
+- **Samsung TVs have two packages.** `hosts/tizen-nsh` runs this same shell
+  and runtime in the browser. `hosts/tizen` runs the bridge, a smaller
+  application in `iptv-web`, which is the supported app on Tizen 5.5.
 
 ## Layers
 
@@ -134,7 +135,7 @@ What each layer holds:
   parental admission. It owns threads, connections and results, issues each
   operation's identity, and speaks in named commands and events with its
   own result types
-  ([Application runtime and commands](architecture/runtime.md)).
+  ([The runtime in brief](#the-runtime-in-brief)).
 - **Presentation state.** `iptv-nav` turns a key and its press phase into an
   `Action` for a `Context`. `iptv-presentation` has one module per feature,
   each around its state holder, with the functions that compute its display
@@ -274,28 +275,6 @@ One press through the layers, OK on a program that ended an hour ago:
 | Adapters | How is it fetched and decoded? | `iptv-net`'s loopback relay; `tv.player` |
 | View | What does full screen look like here? | `iptv-app`: the same player laid out full screen, the card over it |
 
-## Portability
-
-Portability is a build constraint, not a layer. Domain and presentation
-state crates must not depend on NSH or platform APIs, must not block, and
-must build for `wasm32-unknown-unknown`.
-
-On Linux, `tools/check.sh` builds every portable crate for
-`wasm32-unknown-unknown` (the `PORTABLE` list in `tools/ci/check-plan.py`).
-That build is what keeps platform code out of them. For the browser build of
-the application stack ([Tizen NSH host](../hosts/tizen-nsh/README.md)) it also
-runs the runtime's unit tests without its `native` feature and lints for
-wasm32 the runtime without it, the shell with its web host, iptv-web's
-adapters and the Tizen runner.
-
-A browser TV runs the same shell and runtime as every other platform: the
-application stack is built for the browser, not rewritten for it. A port is
-added only where two implementations exist. Adapters execute and do not
-decide: refresh timing, list building, admission and retry policy stay in the
-portable crates or the runtime. In either Tizen package, JavaScript draws and
-performs platform I/O; the bridge's page also handles setup, the keyboard and
-the app lifecycle.
-
 ## Crates
 
 The workspace has nineteen crates under `crates/` and the vendored
@@ -366,19 +345,6 @@ What each crate owns:
 - `iptv-app`: the NSH front end and composition root.
 - `iptv-web`: the bridge, the supported app on Tizen 5.5.
 
-The shell's platform code lives in `iptv-app/src/host`: `host/native`
-(desktops, iPad, Android: key stores, private directories, OS recording
-schedulers, the libmpv components, the local time zone) and `host/web` (a
-browser TV, over `iptv-web`'s adapters: the page's fetch, the cooperative
-executor, and the browser store on IndexedDB chunks in `host/web/store.rs`,
-the one shell file that names the store adapter). `hosts/tizen-nsh` builds
-the shell for Samsung TVs on the external NSH platform nsh-platform-tizen
-(its own workspace and lockfile, built by its `build.sh`). Screens ask the host's facade (`crate::host`) for platform facts
-instead of using `cfg`. The platform checks under
-`crates/iptv-app/tests/app/architecture/` list the files that still have one.
-`iptv-tui` runs the same shell in a terminal on nsh-platform-tui. CI builds
-the terminal host for local use.
-
 `iptv-web`'s bridge is the app for TV web runtimes, where NSH's web
 runtime cannot run (Samsung Tizen; see [hosts/tizen](../hosts/tizen/README.md)).
 It runs the portable import, guide and list models in WebAssembly inside a
@@ -399,60 +365,27 @@ The store crate denies unsafe code outside its browser VFS (`browser.rs`). Reade
 staging databases, private files and legacy snapshot conversion use the same
 initialization boundary.
 
-## Where the code departs from the rules
+## Portability
 
-These departures remain.
+Portability is a build constraint, not a layer. Domain and presentation
+state crates must not depend on NSH or platform APIs, must not block, and
+must build for `wasm32-unknown-unknown`.
 
-| What | Where it is today | Rule | Where it goes |
-| --- | --- | --- | --- |
-| A lookup that reads a file | In a browser package the first lookup of a language reads a package file inside `translate`, and a failed read stays an empty catalog | 4 | The host loads a language's catalog and hands it in; `translate` only looks up. |
-| Untyped message IDs | `key` marks a string in `iptv_core::message`. Its type also admits unmarked sentences. | 7 | A typed message ID. |
-| One crate in two layers | `iptv-web`: browser adapters, and behind `bridge` the bridge | 1 | Two crates, with one owner for the wasm entry points both workers call. It waits for the decision on the bridge's future. |
+On Linux, `tools/check.sh` builds every portable crate for
+`wasm32-unknown-unknown` (the `PORTABLE` list in `tools/ci/check-plan.py`).
+That build is what keeps platform code out of them. For the browser build of
+the application stack ([Tizen NSH host](../hosts/tizen-nsh/README.md)) it also
+runs the runtime's unit tests without its `native` feature and lints for
+wasm32 the runtime without it, the shell with its web host, iptv-web's
+adapters and the Tizen runner.
 
-Exceptions that stay, each with its reason:
-
-- **The bridge has its own small application.** It does not use
-  `iptv-runtime`: its import, guide refresh and stored snapshot are a few
-  modules of `iptv-web` (`app`, `store`). It stays while the bridge is the
-  supported app on Tizen 5.5 and retires with it.
-- **`iptv-player-mpv` names NSH.** The player is a native view, so its
-  adapter registers a toolkit component. The crate also declares the
-  `tv.player` contract the shell and the Kotlin host follow
-  ([The video layer](#the-video-layer)).
-- **`iptv-app` holds host code.** It is the composition root, so it names
-  adapters and platform APIs, inside `src/host`. Its browser host names the
-  store adapter in one file, `host/web/store.rs`.
-- **`iptv-tui` seeds a store directly.** It is an optional host for a
-  synthetic playlist, not a second application.
-
-## How the boundaries are checked
-
-| Rule | Check |
-| --- | --- |
-| No cycles; a crate names only what its manifest lists | Cargo |
-| Each workspace crate depends only on its allowed layers, and only the front ends depend on `iptv-presentation` | `tools/ci/test-layers.py` reads Cargo metadata, including dev, target-specific, renamed and optional dependencies |
-| Only the bridge feature of `iptv-web` can name a state holder | `tools/ci/test-layers.py` enforces the feature edge, and the adapters-only wasm check builds without it |
-| The portable crates compile for wasm32 with no platform crate | the wasm32 builds ([Portability](#portability)) |
-| The runtime depends on and names only its listed crates, and no toolkit, shell or player | `iptv-runtime/tests/it/architecture.rs` |
-| The runtime boundary test scans every Rust file under `iptv-app/src/`, including inline tests. Only `wiring/runtime_events.rs` handles `RuntimeEvent::` variants. The browser host is the store-adapter exception, with `host/web/store.rs` its point of use. | [`shell_boundary.rs`](../crates/iptv-runtime/tests/it/shell_boundary.rs) |
-| The host owns platform configuration and clocks. Feature stores keep private signals. The exact data files record store API budgets, window access, `Owner` functions, root calls and store-to-root edges. | [Architecture tests](../crates/iptv-app/tests/app/architecture/) and [checked-in data](../crates/iptv-app/tests/app/architecture-data/) |
-| The scanner records crossings, wiring, root functions, port calls, absence answers, and shipped lines. The inventory must match its checked-in lists. The coupling report prints head and merge-base figures. The pair-budget and pair-change lists are report-only review data. | [Round-two scanner](../crates/iptv-app/tests/app/architecture/round_two/) and [coupling report](../tools/ci/coupling-report.py) |
-
-The lists in those tests are exact: a new name fails until it is added on
-purpose, and an unused entry fails until it is removed.
-
-Two app roots in one process can share a profile while each owns its runtime
-and player bindings. Each root owns its registration in the shared host-stop
-registry, and host stop waits for all live roots' queued writes within one
-deadline. A count of ready roots keeps the shared desktop diagnostic sink
-available to surviving roots. A restore worker holds a suspension while it
-replaces the data directory, and the sink reopens when the last suspension ends
-if a ready root remains. Each mounted player binding contributes its own source
-observation to the process count for its surface. The desktop tests exercise
-overlapping roots. Android activity recreation exercises consecutive roots, and
-Android overlap remains unverified. See the
-[process static inventory](../crates/iptv-app/tests/app/two-roots-statics.md)
-and [two-root tests](../crates/iptv-app/tests/app/two_roots.rs).
+A browser TV runs the same shell and runtime as every other platform: the
+application stack is built for the browser, not rewritten for it. A port is
+added only where two implementations exist. Adapters execute and do not
+decide: refresh timing, list building, admission and retry policy stay in the
+portable crates or the runtime. In either Tizen package, JavaScript draws and
+performs platform I/O; the bridge's page also handles setup, the keyboard and
+the app lifecycle.
 
 ## Sans-IO ports
 
@@ -498,118 +431,315 @@ State has four lifetimes, and each has one owner.
 | Presentation state | the focused program, the open panel and its timer, a wizard's step and its input | the feature's state holder, held by the front end | while the feature is open, across view rebuilds |
 | UI element state | a scroll offset in points, an animation's progress, a measured size | the view | until a rebuild |
 
-The runtime owns durable data and operations. The front ends hold their
-feature state in `iptv-presentation` holders. Views render that state and
-send actions.
+One press travels the same loop in both front ends. In the shell:
 
-1. **Input.** NSH reports a keystroke. `iptv-app/src/shell/input.rs` turns it into an
-   `iptv_nav::RemoteKey` with a phase, a `PressDetector` decides short or long,
-   and `Keymap::resolve` maps it to an `Action` for the current `Context`
-   (guide, full screen, a menu, an editor).
-2. **State.** `input::apply` applies the action to the window's feature stores.
-   Each window installs a typed `WindowSet` (`iptv-app/src/stores/window.rs`)
-   on its NSH `Owner`. The main window installs `MainStores`. A secondary
-   player window installs `SecondaryStores` with its own presentation state
-   and shares the parent's `SharedStore`. Each store owns its private reactive
-   signals and `iptv-presentation` state holders (`Focus`, `ChannelList`,
-   `Panels`, `Menu`, and so on). Cross-feature coordination flows through `iptv-app/src/root/`,
-   and the state transitions themselves are methods of the holders or stores, so
-   they are tested without a full UI.
+1. **Input.** NSH reports a keystroke. `iptv-app/src/shell/input.rs` turns
+   it into an `iptv_nav::RemoteKey` with a phase, a `PressDetector` decides
+   short or long, and `Keymap::resolve` maps it to an `Action` for the
+   current `Context` (guide, full screen, a menu, an editor).
+2. **State.** `input::apply` routes the action to the feature on top. That
+   feature's store changes its state. A store keeps its `iptv-presentation`
+   holders (`Focus`, `ChannelList`, `Panels`, `Menu`) in private signals, so
+   a transition is a method that is tested without a UI.
 3. **Effects.** A holder answers with an outcome or an effect as a value
-   (`browse::Outcome`, `panels::Pick`, `WizardEffect`). The front end carries
-   it out: it tunes, sends the runtime a named command, or opens another
-   feature. The runtime's results come back as events at
-   `runtime_events::apply`, and the front end hands them to the holders as
-   values.
-4. **Views.** Each region (header, rail, groups, grid, player panels) reads the
-   signals it needs and re-renders when they change. Views hold no state of
-   their own that matters after a rebuild.
+   (`browse::Outcome`, `panels::Pick`, `WizardEffect`). The shell carries it
+   out: it tunes, sends the runtime a named command through a port, or
+   opens another feature. The runtime's results come back as events at
+   `runtime_events::apply`, which hands them on as values.
+4. **Views.** Each view reads the facts it needs from its store and
+   re-renders when they change. A view holds no state that matters after a
+   rebuild.
 
 Focus is restored by content identity, never by list index. A list can be
 re-sorted, filtered or refreshed between two frames, so the state remembers
 *which* channel or search result was focused. The last played channel is
 saved the same way, by its content key.
 
-The scenario tests in `crates/iptv-app/tests/app/` run this whole loop
-headless, with the synthetic fixtures, each in its own process.
+[Inside the shell](#inside-the-shell) shows where each step lives in
+`iptv-app`.
 
-Page tests in `crates/iptv-app/tests/app/page_states.rs` mount one real
-view and its store on in-memory ports. They exercise rendered state and
-page actions at explicit viewport sizes and idioms. The full app
-scenarios cover shell navigation, input routing, and runtime integration.
-Page tests and the native preview share the `test-support` entry
-`iptv_app::mount_page_state`. The 2026-12-05 page-state decision kept the VOD,
-Guide Assign, and Settings fixtures. The desktop edit-to-visible times fell
-by roughly 34% to 42%, short of the halving target.
+## Inside the shell
 
-```sh
-cargo run -p iptv-app --features test-support --example page_state -- vod-loaded
+`iptv-app` is the NSH front end and the composition root. Its design in
+three rules:
+
+1. **A feature's state lives in one store.** The store keeps its signals
+   private. Nothing else writes them.
+2. **A view draws what its store hands it.** It reads facts and sends
+   commands. It does not call the runtime.
+3. **Everything outside a feature reaches it through a named function.**
+   Those functions are in `root/`, which also knows which window a call
+   came from.
+
+### Modules
+
+All paths are under `crates/iptv-app/src/`.
+
+| Module | Holds |
+| --- | --- |
+| `stores/` | One file per feature store. Also `ports.rs` (service ports every store may use), `window.rs` (the window set) and `fakes/` (in-memory ports for tests). |
+| `shell/ports/` | The live implementation of each store's port, over the runtime or the host. |
+| `root/` | Coordinators for workflows that span stores, and the named entry points other code calls. |
+| `library_ui/`, `screens/` | Views for playlist setup, library editing, search, recordings, on-demand, settings. |
+| `guide/`, `playback/` | Views and controllers for the guide and the player. |
+| `shell/` | The root component (`app.rs`), input routing, Back, overlays, the menu and chooser views, desktop window chrome, startup views. |
+| `wiring/` | The runtime owner and its events, settings, device facts, tasks, navigation. |
+| `kit/` | Shared building blocks: localization, layout, type scale, toasts, list rows, and the `Kit` facts a view receives. |
+| `host/` | The platform facade: `host/native` and `host/web`. |
+| `test_support/` | Page-state fixtures, behind the `test-support` feature. |
+
+```mermaid
+flowchart TD
+  input["shell/input: keys and touch"] --> root
+  views["Views: screens/, library_ui/, guide/, playback/"] -->|"read facts, send commands"| stores["Feature stores: stores/"]
+  ctl["Controllers: playback/, guide/"] -->|"named entry points"| root["root/: coordinators and the window boundary"]
+  root -->|"finds the window's store"| stores
+  stores -->|"port traits"| ports["Live ports: shell/ports/"]
+  ports -->|"commands"| runtime["iptv-runtime"]
+  runtime -->|"RuntimeEvent"| events["wiring/runtime_events.rs"]
+  events --> root
 ```
 
-### Feature stores, root coordinators, and port inventory
+### A feature, end to end
 
-The shell's 33 feature stores and the limits on their APIs are listed in
-[the architecture data](../crates/iptv-app/tests/app/architecture-data/).
-The modules under [`tests/app/architecture/`](../crates/iptv-app/tests/app/architecture/)
-read those files and scan the code.
+Search is a typical feature. It is five files:
 
-- **Feature stores** in `stores/` own private reactive signals and expose
-  read-only facts and typed commands. Narrow ports supply runtime and host
-  services. Hooks supply named inputs or operations from other owners. Store
-  tests use fake ports where the store has a port trait.
-- **Live ports** in `shell/ports/` implement those traits over a supplied
-  runtime or host service.
-- **Views** in `library_ui/`, `screens/`, and the converted playback, guide,
-  and shell view modules receive their stores, display facts, and action
-  callbacks. The main shell in `shell/app.rs`, the secondary player window
-  in `playback/player_windows.rs`, and the startup splash in
-  `shell/startup_view.rs` combine assembly with drawing. Controllers remain
-  beside the feature views.
-- **Window sets** live in `stores/window.rs`. Each window publishes one
-  typed `WindowSet` with its stores and playback picker on its NSH owner.
-  Main installs `MainStores`. A secondary installs the construction shadow
-  before building its `SecondaryStores`
-  and publishes that set on the same owner. Services it shares come from the
-  parent explicitly.
-- **Root coordinators** in `root/` own cross-store workflows and form the
-  permanent window boundary. A caller such as the play bar, a panel, or a
-  key handler knows only which window it is in. A named entry point selects
-  the originating window and handles absence once for the operation. The
-  [caller ledger](../crates/iptv-app/tests/app/architecture-data/root-caller-ledger.tsv)
-  records the 89 entries retained for callers that can run in either window
-  or across its lifecycle.
-- **Playback and guide controllers** generally take an `Owner` and use the
-  root boundary to find the window's stores. List navigation in
-  `guide/lists.rs` follows this pattern. The 2026-12-05 decision kept the
-  window's liveness and role checks there. Media and pacing receive the
-  selected native `Stream`. Pacing diagnostics receive the native `Player`.
-  The picker receives its window's Chooser, Media, and Shared handles and
-  keeps the originating owner for its liveness check.
-- **Context menus** use the curated item order in `iptv-presentation`.
-  `MenuStore` coordinates availability, focus, closing, and dispatch through
-  `root/menu.rs` hooks. On 2026-12-05, the owner decided to keep the menu as a
-  hub (the two-feature pilot went from 7 to 3 edit places at +185 shipped lines
-  and removed no dependencies).
+| File | What it holds |
+| --- | --- |
+| `stores/search.rs` | `SearchStore`: private signals, commands (`open`, `close`, `apply`), read-only facts (`is_open`, `read_screen`). It also declares `SearchPort` and `SearchHooks`. |
+| `shell/ports/search.rs` | `LiveSearchPort`: `SearchPort` over the runtime and the host. |
+| `stores/fakes/search.rs` | An in-memory `SearchPort` for store tests and page fixtures. |
+| `screens/search_view.rs` | The view: `layer(store, kit, touch, covered)`. |
+| `root/search.rs` | Entry points such as `open(owner)` and `key(owner, action)`, and `hooks(owner)`, which builds `SearchHooks`. |
 
-#### Shared shell service ports (`stores/ports.rs`, `shell/ports.rs`)
+### Stores
+
+A store owns one feature's state and is the only writer of it.
+
+- **Commands and facts.** A store exposes typed commands and read-only
+  facts. Its signals are private to its module.
+- **A port for I/O.** A store that needs the runtime or the host declares
+  one narrow trait beside itself (`SearchPort`) and receives an
+  implementation at construction. It may name the runtime's value types.
+  It never holds the runtime.
+- **Hooks for other features.** What a store needs from another feature
+  arrives as a callback in its hooks struct: a fact (`playing_channel`), an
+  operation (`watch`), or a reaction (`return_to_browse`). The code that
+  assembles the window fills them in. A store does not import another
+  store.
+- **Shared service ports.** Four ports in `stores/ports.rs` serve every
+  store:
 
 | Port | Purpose | Live implementation |
 | --- | --- | --- |
 | `TaskPort` | Spawn local async work bound to the app task owner | `LiveTaskPort` (`wiring::tasks::spawn_in_app`) |
 | `NoticePort` | Deliver typed `StoreNotice` values as localized toasts | `LiveNoticePort` (`kit::toast::notify`) |
-| `KeyboardPort` | Dismiss platform IME / on-screen keyboard | `LiveKeyboardPort` (`kit::input::dismiss_keyboard`) |
+| `KeyboardPort` | Dismiss the on-screen keyboard | `LiveKeyboardPort` (`kit::input::dismiss_keyboard`) |
 | `ClipboardPort` | Copy text to the platform clipboard | `LiveClipboardPort` (`host::clipboard::copy`) |
 
-#### Feature store inventory (`CONVERTED_STORES`, 33 stores)
+The stores and the limits on their public APIs are listed in
+[`converted-stores.tsv`](../crates/iptv-app/tests/app/architecture-data/converted-stores.tsv)
+and its sibling files.
 
-| Area | Stores (`CONVERTED_STORES` names) | Live ports (`shell/ports/*.rs`, 20 files) | Root coordinators (`root/*.rs`) |
-| --- | --- | --- | --- |
-| Chrome & shared facts | `chrome`, `shared` | — (read-only `Kit`, `ThemeFacts`, `SettingsFacts`, `InputFacts`) | `root/chrome.rs`, `root/shared.rs` |
-| Guide | `guide` | — (`GuideFacts` read-only snapshot) | `root/guide.rs` |
-| Live playback & surfaces | `player`, `panels`, `play_bar`, `multiview`, `pip`, `player_windows`, `rate_match`, `external_player` | — (surface/host adapters in `playback/` & `host/`) | `root/live_tune.rs`, `root/player.rs`, `root/panels.rs`, `root/play_bar.rs`, `root/multiview.rs`, `root/pip.rs`, `root/player_windows.rs`, `root/rate_match.rs`, `root/external_player.rs` |
-| Navigation & overlays | `channels_list`, `search`, `menu`, `chooser`, `media`, `vod`, `cast`, `recordings`, `parental` | `search`, `menu`, `chooser`, `vod`, `cast`, `recordings`, `parental` | `root/channels_list.rs`, `root/search.rs`, `root/menu.rs`, `root/chooser.rs`, `root/media.rs`, `root/vod.rs`, `root/cast.rs`, `root/recordings.rs` |
-| Settings & system | `settings` (`stores/settings_screen.rs`), `updates`, `remote_editor`, `backup` | `settings`, `updates`, `remote_editor`, `backup` | `root/settings_screen.rs`, `root/updates.rs`, `root/remote_editor.rs`, `root/backup.rs` |
-| Library & setup | `wizard`, `playlists`, `epg_sources`, `guide_assign`, `guide_inspect`, `guide_repair`, `custom_groups`, `organization`, `favorites_editor` | `wizard`, `playlists`, `epg_sources`, `guide_assign`, `guide_inspect`, `guide_repair`, `custom_groups`, `organization`, `favorites_editor` | `root/wizard.rs`, `root/playlists.rs`, `root/epg_sources.rs`, `root/organization.rs`, `root/favorites_editor.rs` |
+### Views
+
+A view is a function from a store to elements. It takes its store, the
+`Kit` (theme and input facts) and a few callbacks:
+
+```rust
+// screens/search_view.rs
+pub(crate) fn layer(
+    store: SearchStore,
+    kit: Kit,
+    touch: TouchHook,
+    covered: impl Fn() -> bool + Copy + 'static,
+) -> impl IntoElement
+```
+
+A view does not look anything up, write another feature's state, or call
+the runtime. Three views also assemble what they draw and are the
+exception: the main shell in `shell/app.rs`, the secondary player window in
+`playback/player_windows.rs`, and the startup splash in
+`shell/startup_view.rs`.
+
+### Windows and the window set
+
+The app has two kinds of window. The main window has every feature. A
+secondary player window (a detached player on a desktop) has a player of
+its own and little else.
+
+Each window publishes one typed `WindowSet` (`stores/window.rs`) on its NSH
+`Owner`:
+
+- `WindowSet::Main(MainStores)` holds every store.
+- `WindowSet::Secondary(SecondaryStores)` holds the window's own guide,
+  panels, play bar, player, menu, chooser and search stores (the
+  `shared_stores!` list), and no library, settings, recordings or cast
+  store.
+
+`shell/app.rs` builds both. A secondary window first installs a marker
+that hides the parent's set (`WindowSet::begin_secondary`), then builds its
+stores, then publishes them. While it is being built, a lookup answers
+"not ready" and can never return the main window's stores. What a
+secondary shares with the main window, such as `SharedStore`, the parent
+passes in explicitly.
+
+### `root/`: coordinators and the window boundary
+
+`root/` does two jobs.
+
+**Coordinators** own workflows that span stores. A live tune passes
+parental admission, capacity reservation and playback; that sequence is in
+`root/live_tune.rs`, not in any one store.
+
+**Entry points** are how other code reaches a store. A caller such as the
+play bar, a panel or a key handler knows only which window it is in. It
+passes that window's `Owner`, and the entry point finds the store:
+
+```rust
+// root/search.rs
+fn store(owner: Owner) -> Option<SearchStore> {
+    owner.run(WindowSet::lookup).search()
+}
+
+pub(crate) fn open(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.open();
+    }
+}
+
+pub(crate) fn picking(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.picking())
+}
+```
+
+The store can be absent: the window may have closed, may still be under
+construction, or may be a secondary that has no such store. Each entry
+point decides once what absence means for its operation (do nothing,
+`false`, `None`). Callers do not repeat that decision.
+
+This boundary is permanent. The
+[caller ledger](../crates/iptv-app/tests/app/architecture-data/root-caller-ledger.tsv)
+records, for each entry point, the callers that can run in either kind of
+window or after a window closed.
+
+### Controllers
+
+A controller coordinates a workflow over time: when to read a fact, write
+state, or arm a timer. Seeking, browsing while playing, the player's key
+handling, multiview, picture in picture and the stream lifetime are
+controllers in `playback/`. List navigation is one in `guide/lists.rs`.
+
+Controllers take the window's `Owner` and reach stores through `root/`.
+Three hold what they use directly, because their callers can supply it:
+media and pacing receive the selected native `Stream`, and the picker
+receives its window's chooser, media and shared handles.
+
+### The context menu and the chooser
+
+Two features serve the others. The context menu acts on whatever is
+focused (a channel, a program, a recording), and the chooser presents a
+list another feature hands it. Both are hubs by design.
+
+The menu's items and their order are curated in
+`iptv-presentation/src/menu.rs`. `MenuStore` (`stores/menu.rs`) decides
+availability, focus, closing and dispatch through the hooks built in
+`root/menu.rs`. A new item is edited in those three files: its declaration
+and placement, then its label, availability and dispatch, then its hook
+and the wiring for it.
+
+### Runtime events and wiring
+
+`wiring/runtime_events.rs::apply` is the only place that handles
+`RuntimeEvent` variants. It calls entry points in `root/` and the
+controllers. `wiring/` also holds the runtime owner, settings wiring,
+device facts and the task spawner.
+
+### The host facade
+
+The shell's platform code lives in `iptv-app/src/host`: `host/native`
+(desktops, iPad, Android: key stores, private directories, OS recording
+schedulers, the libmpv components, the local time zone) and `host/web` (a
+browser TV, over `iptv-web`'s adapters: the page's fetch, the cooperative
+executor, and the browser store on IndexedDB chunks in `host/web/store.rs`,
+the one shell file that names the store adapter). `hosts/tizen-nsh` builds
+the shell for Samsung TVs on the external NSH platform nsh-platform-tizen
+(its own workspace and lockfile, built by its `build.sh`). Screens ask the host's facade (`crate::host`) for platform facts
+instead of using `cfg`. The platform checks under
+`crates/iptv-app/tests/app/architecture/` list the files that still have one.
+`iptv-tui` runs the same shell in a terminal on nsh-platform-tui. CI builds
+the terminal host for local use.
+
+### More than one app root
+
+Two app roots in one process can share a profile while each owns its runtime
+and player bindings. Each root owns its registration in the shared host-stop
+registry, and host stop waits for all live roots' queued writes within one
+deadline. A count of ready roots keeps the shared desktop diagnostic sink
+available to surviving roots. A restore worker holds a suspension while it
+replaces the data directory, and the sink reopens when the last suspension ends
+if a ready root remains. Each mounted player binding contributes its own source
+observation to the process count for its surface. The desktop tests exercise
+overlapping roots. Android activity recreation exercises consecutive roots, and
+Android overlap remains unverified. See the
+[process static inventory](../crates/iptv-app/tests/app/two-roots-statics.md)
+and [two-root tests](../crates/iptv-app/tests/app/two_roots.rs).
+
+### Where a change in the shell goes
+
+| To | Edit |
+| --- | --- |
+| Change what a screen draws | Its view file. |
+| Change a feature's state or its rules | Its store in `stores/`. If the rule has no toolkit in it and the bridge needs it too, the holder in `iptv-presentation`. |
+| Call the runtime or the host from a feature | Add a method to the store's port trait. Implement it in `shell/ports/` and in `stores/fakes/`. |
+| Let one feature read or trigger another | Add a hook to the consuming store and fill it where the window is assembled. |
+| Add a workflow across several stores | A coordinator in `root/`. |
+| Let a controller or key handler reach a store | An entry point in `root/` that takes the `Owner`. |
+| React to something the runtime reports | `wiring/runtime_events.rs`. |
+| Add a context menu item | `iptv-presentation/src/menu.rs`, `stores/menu.rs` and `root/menu.rs`. |
+| Ask a platform fact | The `host` facade. No platform `cfg` outside it. |
+
+### How the shell is tested
+
+| Tier | What it runs | Where |
+| --- | --- | --- |
+| Store tests | One store on fake ports, with failure cases | `#[cfg(test)]` in `stores/*.rs` and `stores/fakes/` |
+| Workflow tests | One coordinator over several stores | `#[cfg(test)]` in `root/*.rs` |
+| Controller pins | A controller's order of writes, tracked reads and behavior after a window closes | `stores/fakes/playback_controllers_tests/` and the controllers' own test modules |
+| Page tests | One real view and its store, mounted in a named state at a given size and idiom | `tests/app/page_states.rs` |
+| Scenarios | The whole app, headless, on synthetic fixtures, each in its own process | `tests/app/` |
+
+[`test-tiers.tsv`](../crates/iptv-app/tests/app/architecture-data/test-tiers.tsv)
+lists every test by tier. Page tests and the native preview share one entry
+point, `iptv_app::mount_page_state`:
+
+```sh
+cargo run -p iptv-app --features test-support --example page_state -- vod-loaded
+```
+
+## The runtime in brief
+
+`iptv-runtime` is the application layer. It builds and tests without NSH or
+the player. [Application runtime and commands](architecture/runtime.md) has
+the detail; the points a shell change needs:
+
+- **One owner, no globals.** The shell holds one `Rc<Runtime>` and passes
+  it to every call. Every operation is given the `Runtime` it acts for.
+- **`Ports` is the whole I/O boundary.** The shell constructs
+  `Runtime::new(Ports)` with network, execution and entropy
+  implementations. Native builds use `iptv-net` and threads. The browser
+  build uses a cooperative single-thread executor.
+- **Commands take and return values.** A command takes Domain values and
+  returns Domain values or the runtime's own result types. Store records,
+  connections and worker handles stay private.
+- **No SQLite on the UI thread.** A writer lane and a read-only lane each
+  own a connection to the encrypted catalog.
+- **Late replies cannot cross owners.** Work that leaves the UI thread
+  carries its owner's services and epoch. Closing first stops admission and
+  then drains accepted writes.
+- **Part of it is a versioned contract.** Queries, EPG inspection and guide
+  repair are [service contract v1](architecture/service-contract.md).
+  Everything else is internal and may change.
 
 ## The video layer
 
@@ -656,6 +786,10 @@ origin. Android reaches the same relay through JNI (`android_transport.rs`).
 `player.rs` drives playback: it resolves a channel to a stream, feeds it to a
 surface, and runs the health machine, `iptv_presentation::playback_health::Health`
 (retry with backoff, stall detection, the error and waiting overlays).
+
+Sharing one provider connection between watching and recording is in
+[Shared live inputs](architecture/live-inputs.md). Remote playback is in
+[Casting and playback transport](architecture/casting.md).
 
 ## Import, staging and publish
 
@@ -704,3 +838,117 @@ Which layer a model or a state machine belongs to is decided by
 [the placement questions](#where-a-piece-of-code-belongs), never by the fact
 that it is pure. Native application orchestration belongs in the runtime;
 adapters own platform I/O.
+
+## How the boundaries are checked
+
+| Rule | Check |
+| --- | --- |
+| No cycles; a crate names only what its manifest lists | Cargo |
+| Each workspace crate depends only on its allowed layers, and only the front ends depend on `iptv-presentation` | `tools/ci/test-layers.py` reads Cargo metadata, including dev, target-specific, renamed and optional dependencies |
+| Only the bridge feature of `iptv-web` can name a state holder | `tools/ci/test-layers.py` enforces the feature edge, and the adapters-only wasm check builds without it |
+| The portable crates compile for wasm32 with no platform crate | the wasm32 builds ([Portability](#portability)) |
+| The runtime depends on and names only its listed crates, and no toolkit, shell or player | `iptv-runtime/tests/it/architecture.rs` |
+| No file under `iptv-app/src/`, tests included, names the store adapter or handles a `RuntimeEvent` variant. The exceptions are `host/web/store.rs` for the adapter and `wiring/runtime_events.rs` for events. | [`shell_boundary.rs`](../crates/iptv-runtime/tests/it/shell_boundary.rs) |
+| Store signals stay private, platform `cfg` stays in `host`, and the shell's process statics are listed | [Architecture tests](../crates/iptv-app/tests/app/architecture/) against the [checked-in records](../crates/iptv-app/tests/app/architecture-data/) |
+| Every dependency from one feature to another is on a list | The scanner in [`architecture/round_two/`](../crates/iptv-app/tests/app/architecture/round_two/) must reproduce `crossings.tsv` and its sibling lists |
+
+The lists in those tests are exact: a new name fails until it is added on
+purpose, and an unused entry fails until it is removed. The
+[records README](../crates/iptv-app/tests/app/architecture-data/README.md)
+explains each file and how to update one.
+
+The coupling counts are reported, not enforced. CI runs
+[`coupling-report.py`](../tools/ci/coupling-report.py) on a PR's head and
+its merge base and attaches both sets of figures. No merge is blocked on a
+count's direction. A reviewer reads what a change removed, what it added
+and what it only rerouted.
+
+## Where the code departs from the rules
+
+These departures remain.
+
+| What | Where it is today | Rule | Where it goes |
+| --- | --- | --- | --- |
+| A lookup that reads a file | In a browser package the first lookup of a language reads a package file inside `translate`, and a failed read stays an empty catalog | 4 | The host loads a language's catalog and hands it in; `translate` only looks up. |
+| Untyped message IDs | `key` marks a string in `iptv_core::message`. Its type also admits unmarked sentences. | 7 | A typed message ID. |
+| One crate in two layers | `iptv-web`: browser adapters, and behind `bridge` the bridge | 1 | Two crates, with one owner for the wasm entry points both workers call. It waits for the decision on the bridge's future. |
+| Views that assemble | `shell/app.rs`, `playback/player_windows.rs` and `shell/startup_view.rs` build stores and draw in one file | [Views](#views) | Assembly apart from drawing, when one of them is next reworked. |
+| Views that name the runtime or settings | The references listed in `view-runtime-settings-ref-limits.tsv`, in guide, playback and shell views | [Views](#views) | A fact on the view's store. The list only shrinks. |
+| Imports between feature trees | The pairs in `cross-screen-imports.tsv` | [Stores](#stores) | A hook, or a move of the shared piece to its owner. The list only shrinks. |
+
+Exceptions that stay, each with its reason:
+
+- **The bridge has its own small application.** It does not use
+  `iptv-runtime`: its import, guide refresh and stored snapshot are a few
+  modules of `iptv-web` (`app`, `store`). It stays while the bridge is the
+  supported app on Tizen 5.5 and retires with it.
+- **`iptv-player-mpv` names NSH.** The player is a native view, so its
+  adapter registers a toolkit component. The crate also declares the
+  `tv.player` contract the shell and the Kotlin host follow
+  ([The video layer](#the-video-layer)).
+- **`iptv-app` holds host code.** It is the composition root, so it names
+  adapters and platform APIs, inside `src/host`. Its browser host names the
+  store adapter in one file, `host/web/store.rs`.
+- **`iptv-tui` seeds a store directly.** It is an optional host for a
+  synthetic playlist, not a second application.
+- **Controllers take the whole window.** A controller's callers know only
+  their window, and the controller needs that window's liveness and role
+  checks. Giving controllers their stores directly was tried on seek,
+  browse and key handling: it removed no dependency and moved the lookups
+  to the callers.
+- **`root/` stays.** The entry points are the window boundary, not
+  leftovers of a conversion.
+- **The context menu is a hub.** Its item order is curated in one place.
+  Letting each feature register its own items was prototyped and cost more
+  code than it saved.
+
+## Terms
+
+Layers and state:
+
+| Term | Meaning |
+| --- | --- |
+| Domain | Facts and rules about the content and the viewer's data. They hold for every entry point: a remote, a touch, the bridge, a background refresh, a recording. |
+| Operation | Work that achieves a goal: import a playlist, start a recording, resolve a stream. It is the same whoever asks, and it checks its own request. |
+| Operation identity | The value that ties a reply to its request. The Application issues it, and it stays unique while the runtime lives. |
+| Host capability | A fact a host reports about itself, as a value: its platform, its decoder slots, whether it can record. The Domain's rules read it. |
+| Message id | A message named by its English source text, as data, marked with `key`. Only the presentation translates or formats one. |
+| Feature | One thing a person operates: the guide, the player's panels, the add-playlist wizard, recordings. |
+| Presentation state | What exists only while a person operates a feature, with no toolkit in it. Both front ends share it. |
+| State holder | The one type a feature's module in `iptv-presentation` is built around. It keeps the feature's state and changes it in one place. |
+| Move | What a front end makes of an `Action` for the holder on top: a method call or a holder's own enum (`guide::Move`). |
+| Event | What a holder is given: a move, a result the front end took from a runtime event, the time. |
+| Effect | What a holder asks for, as a value: tune this channel, start this import, open this prompt. The front end carries it out. |
+| Display data | What is shown, computed from a holder, the content, the time and the language by a function with no state of its own. |
+| UI element state | State a view keeps for itself and loses on a rebuild: a scroll offset in points, an animation's progress, a hover. |
+| Front end | A crate that draws on one toolkit and carries out effects: `iptv-app` (also called the shell) and the bridge. |
+| Navigation | Which features are open and in what order, and where Back returns between them. Each front end keeps its own (`ViewMode` and the overlay list in `iptv-app`, `Mode` in the bridge). A holder asks for another feature through an effect. |
+
+Inside the shell:
+
+| Term | Meaning |
+| --- | --- |
+| Store | The shell's owner of one feature's state: private signals around the feature's holders, with commands and read-only facts. |
+| Port | A trait a store declares for the runtime or host work it needs. |
+| Fake port | An in-memory implementation of a port, for store tests and page fixtures. |
+| Hooks | Callbacks a store receives at construction for named facts, operations or reactions from other features. |
+| Window set | The typed `WindowSet` a window publishes on its NSH `Owner`: every store for the main window, a smaller set for a secondary. |
+| Coordinator | A module in `root/` that owns a workflow across several stores. |
+| Entry point | A function in `root/` that takes a window's `Owner`, finds the store and answers once for the case where it is absent. |
+| Controller | Code that coordinates a workflow over time: when it reads facts, writes state or uses a timer. |
+| Crossing | One named dependency from a consumer to the owner of an operation, value or signal. The scanner lists every one. |
+| Pin | A focused test that records existing behavior such as write order, a tracked read, or what happens after a window closes. |
+| Page state | A named fixture that mounts one view and its store in a particular state. |
+
+Inside a state holder, these words name the fields. They are a vocabulary,
+not a reason to split the type:
+
+- **flow step**: where the person is in a task (`wizard::Step`, `parental::Phase`);
+- **focus**: which item an action applies to, restored by content identity (`recording::Screen::focus` is a `JobId`, a search result a `ResultId`);
+- **viewport**: which part of the content is on screen (`Focus::window`);
+- **editable input**: what has been typed or chosen and not yet submitted, with where its errors show (`wizard::FormValues`, `library::details::Form`);
+- **operation tracking**: a request in flight (`busy`, `read_generation`, the identity of the import it waits for);
+- **interaction policy**: timing rules of the interface (a panel's auto-hide, a held seek key, a digit entry's deadline).
+
+"View model" is avoided: it means the derived value in some architectures
+and the holder in others.
