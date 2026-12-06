@@ -42,6 +42,7 @@ pub fn saved_settings(
     path: &Path,
     expected: impl Fn(&Settings) -> bool,
 ) -> Settings {
+    let accepted = std::cell::RefCell::new(None);
     step(app.wait_outside(
         "settings did not reach the expected durable state",
         Duration::from_secs(60),
@@ -49,11 +50,19 @@ pub fn saved_settings(
             std::fs::read_to_string(path)
                 .ok()
                 .and_then(|text| Settings::from_json(&text).ok())
-                .is_some_and(|(settings, report)| report.is_clean() && expected(&settings))
+                .is_some_and(|(settings, report)| {
+                    if report.is_clean() && expected(&settings) {
+                        *accepted.borrow_mut() = Some(settings);
+                        true
+                    } else {
+                        false
+                    }
+                })
         },
     ));
-    let text = std::fs::read_to_string(path).unwrap();
-    Settings::from_json(&text).unwrap().0
+    accepted
+        .into_inner()
+        .expect("wait_outside returned before matching settings")
 }
 /// `home`: the scenario's own (`isolated!()`).
 pub fn start(home: Home, settings: Settings, manual: bool) -> Fixture {
