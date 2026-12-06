@@ -575,7 +575,7 @@ addresses).
 - [Documentation map](docs/README.md): the maintained document for each topic,
   including [architecture](docs/architecture.md), the
   [subsystem map](docs/development.md), the
-  [runtime API contract](docs/architecture.md#internal-application-service-contract-v1),
+  [runtime API contract](docs/architecture/service-contract.md),
   [feature availability](docs/platform-support.md),
   [accessibility](docs/testing.md#accessibility-journeys), [security](docs/security.md) and
   [releases](docs/release.md).

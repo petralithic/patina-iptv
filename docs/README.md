@@ -6,7 +6,8 @@ link to it instead of repeating it.
 
 | Need | Source of truth |
 |---|---|
-| Architecture, boundaries, runtime API and shared live inputs | [Architecture](architecture.md) |
+| Layers, dependency rules, crates and the app shell | [Architecture](architecture.md) |
+| The runtime, its service contract, shared live inputs, recording, casting | [runtime](architecture/runtime.md), [service contract](architecture/service-contract.md), [live inputs](architecture/live-inputs.md), [recording, parental and on-demand](architecture/recording-parental-vod.md), [casting](architecture/casting.md) |
 | Subsystem owners, checks and the NSH pin | [Development](development.md), [contribution policy](../CONTRIBUTING.md) |
 | Choosing, watching and returning on every input | [Interaction contract](interaction.md) |
 | Platform capabilities, limits and casting | [Platform support](platform-support.md) |
