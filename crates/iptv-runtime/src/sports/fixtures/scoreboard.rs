@@ -592,6 +592,14 @@ fn provider_team(value: &Value, namespace: Namespace<'_>) -> Option<ProviderTeam
         .filter_map(|field| label(&value[*field]))
         .map(str::to_owned)
         .collect::<Vec<_>>();
+    if let Some((place, mascot)) = label(&value["location"]).zip(label(&value["name"]))
+        && place != mascot
+    {
+        let display = format!("{place} {mascot}");
+        if display.len() <= 160 {
+            names.push(display);
+        }
+    }
     names.sort_unstable();
     names.dedup();
     Some(ProviderTeam {

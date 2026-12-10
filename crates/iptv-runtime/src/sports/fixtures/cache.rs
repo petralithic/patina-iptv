@@ -394,15 +394,24 @@ impl State {
         if batch.coverage == FixtureCoverage::Partial
             && let Some(existing) = existing
         {
-            for (key, record) in &existing.records {
-                if now.saturating_sub(record.observed_at) >= RETENTION {
-                    continue;
-                }
-                records.entry(key.clone()).or_insert_with(|| record.clone());
-                if records.len() > MAX_RECORDS {
-                    return Err(FixtureError::LimitExceeded);
-                }
-            }
+            let mut retained: Vec<_> = existing
+                .records
+                .iter()
+                .filter(|(key, record)| {
+                    now.saturating_sub(record.observed_at) < RETENTION
+                        && !records.contains_key(*key)
+                })
+                .collect();
+            retained.sort_unstable_by_key(|(key, record)| {
+                (std::cmp::Reverse(record.observed_at), *key)
+            });
+            let spare = MAX_RECORDS - records.len();
+            records.extend(
+                retained
+                    .into_iter()
+                    .take(spare)
+                    .map(|(key, record)| (key.clone(), record.clone())),
+            );
         }
         self.insert(
             window.clone(),

@@ -273,7 +273,8 @@ fn gender(folded: &str) -> Option<&'static str> {
 
 fn name_variants(raw: &str, league_key: &str) -> Vec<String> {
     let mut names = Vec::with_capacity(4);
-    for source in std::iter::once(raw).chain(without_qualifier(raw)) {
+    let unqualified = without_qualifier(raw);
+    for source in std::iter::once(raw).chain(unqualified.as_deref()) {
         let name = iptv_search::fold(source);
         if name.is_empty() {
             continue;
@@ -313,17 +314,42 @@ fn name_variants(raw: &str, league_key: &str) -> Vec<String> {
                 names.push(words[first..=last].join(" "));
             }
         }
+        if let Some((base, suffix)) = name.rsplit_once(' ')
+            && matches!(league_key, "ncaab" | "ncaawb" | "ncaaf" | "ncaah")
+            && matches!(
+                suffix,
+                "ma" | "pa"
+                    | "ny"
+                    | "oh"
+                    | "fl"
+                    | "ca"
+                    | "tx"
+                    | "in"
+                    | "il"
+                    | "mn"
+                    | "wi"
+                    | "nc"
+                    | "sc"
+            )
+        {
+            names.push(base.to_owned());
+        }
         names.push(name);
     }
     names
 }
 
-fn without_qualifier(name: &str) -> Option<&str> {
-    let (start, end) = name.split_once(['(', '['])?;
-    let (qualifier, tail) = end.split_once([')', ']'])?;
+fn without_qualifier(name: &str) -> Option<String> {
+    let (index, open) = name.char_indices().find(|&(_, c)| matches!(c, '(' | '['))?;
+    let close = if open == '(' { ')' } else { ']' };
+    let (before, after_open) = name.split_at(index);
+    let (qualifier, tail) = after_open[1..].split_once(close)?;
     // The schedule uses short state and regional abbreviations within names.
-    (qualifier.len() <= 3
+    if qualifier.len() <= 3
+        && !qualifier.is_empty()
         && qualifier.bytes().all(|byte| byte.is_ascii_uppercase())
-        && tail.trim().is_empty())
-    .then_some(start.trim_end())
+    {
+        return Some(format!("{} {}", before.trim_end(), tail.trim_start()));
+    }
+    None
 }
