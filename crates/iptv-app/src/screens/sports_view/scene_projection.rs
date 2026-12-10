@@ -230,7 +230,7 @@ fn project(
         time: event.as_ref().map(|event| event_time(event, scores)),
         watch: event.as_ref().map(|event| watch_summary(store, event)),
         back: view.action(Press::HeaderBack, tr("Back").to_owned(), false),
-        back_icon: crate::kit::ui_kit::back_chevron_uri().to_owned(),
+        back_icon: crate::kit::ui_kit::back_chevron_uri(),
         controls: store
             .controls()
             .iter()

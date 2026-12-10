@@ -23,11 +23,8 @@ use crate::tint;
 
 const BACK_CHEVRON: &str = include_str!("../../sports-ui/back-chevron.svg");
 
-pub(crate) fn back_chevron_uri() -> &'static str {
-    static URI: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        nsh_core::platform::clipboard::data_uri("image/svg+xml", BACK_CHEVRON.as_bytes())
-    });
-    URI.as_str()
+pub(crate) fn back_chevron_uri() -> String {
+    nsh_core::platform::clipboard::data_uri("image/svg+xml", BACK_CHEVRON.as_bytes())
 }
 
 /// A round ‹ for pointer and touch navigation: out of the
