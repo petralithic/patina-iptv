@@ -269,6 +269,10 @@ pub(crate) fn provide_slot(children: Prop<Children>) {
     provide_context(GuideSlot(children));
 }
 
+pub(crate) fn has_slot() -> bool {
+    use_context::<GuideSlot>().is_some()
+}
+
 /// Places the lazy JSX child inside an active Sports route. A Rust-only
 /// root has no slot and continues through the normal Rust guide rendering.
 ///

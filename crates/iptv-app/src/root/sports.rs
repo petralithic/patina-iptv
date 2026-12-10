@@ -57,7 +57,8 @@ fn restore_preview_mode(ui: Owner) {
 
 fn enabled() -> bool {
     let host = crate::wiring::device::host();
-    (cfg!(feature = "sports-hub") || std::env::var_os("PATINA_SPORTS_HUB").is_some_and(|value| value == "1"))
+    (cfg!(feature = "sports-hub") || crate::sports_ui::has_slot()
+        || std::env::var_os("PATINA_SPORTS_HUB").is_some_and(|value| value == "1"))
         && !crate::host::is_tui_mode()
         && (crate::host::DESKTOP || crate::host::ANDROID && host.form_factor == FormFactor::Tv)
 }
