@@ -118,6 +118,9 @@ pub(crate) fn ports(directory: PathBuf, _pairing_label: String) -> iptv_runtime:
     if let Some(port) = TEST_NATIVE_CAST.get() {
         ports.native_cast = Some(port.clone());
     }
+    if crate::host::DESKTOP || crate::host::ANDROID {
+        ports.sports_reminder_delivery = iptv_core::sports::reminders::Delivery::Foreground;
+    }
     ports.background_recordings = crate::host::BUILT.background_recordings();
     ports.recording_schedule = recording_host::schedule;
     #[cfg(target_os = "android")]

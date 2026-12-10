@@ -1,5 +1,9 @@
 //! Coordinates the main-window Sports destination with runtime and player services.
 
+mod reminders;
+
+pub(crate) use reminders::{bind as bind_reminders, deliver as deliver_reminder};
+
 use std::{cell::RefCell, rc::Rc};
 
 use iptv_core::capabilities::FormFactor;
@@ -32,7 +36,7 @@ fn offered_store(ui: Owner) -> Option<SportsStore> {
     let store = store(ui)?;
     let viewport = ui.run(crate::kit::viewport::size);
     (crate::root::player::surface(ui) == Some(0)
-        && crate::root::shared::library_catalog_shown(ui)
+        && shared.library_catalog_shown()
         && viewport.width.0 >= viewport.height.0)
         .then_some(store)
 }
@@ -140,7 +144,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         return None;
     };
     let (guide, search, shared) = (stores.guide, stores.search, stores.shared);
-    let watch_enabled = std::env::var_os("PATINA_SPORTS_WATCH").is_none_or(|value| value != "0");
+    let watch_enabled = watch_enabled();
     let index = signal(None::<Rc<SportsSnapshot>>);
     provide_context(SearchIndex(index));
     let owner = stored(None::<SportsStore>);
@@ -151,6 +155,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     let guide_runtime = Rc::clone(&runtime);
     let switch_runtime = Rc::clone(&runtime);
     let dismiss_runtime = Rc::clone(&runtime);
+    let reminder_runtime = Rc::clone(&runtime);
     let hooks = Hooks {
         spawn: Rc::new(|task| crate::wiring::tasks::spawn_in_app(task)),
         play: Rc::new(move |option, action| {
@@ -230,6 +235,9 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                 }
             })
         }),
+        remind: Rc::new(move |event, edit| {
+            Box::pin(reminders::edit(Rc::clone(&reminder_runtime), event, edit))
+        }),
         refresh_guide: Rc::new(move || {
             if !iptv_runtime::data::update_guide_now(&guide_runtime, Box::new(|| {})) {
                 crate::wiring::navigation::guide_sources(ui, shared.library_shown_untracked());
@@ -260,9 +268,18 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         shared.data_version();
         crate::kit::clock::schedule_now_unix()
     });
+    let reminder_active = computed(move || {
+        reminders::foreground() && store.has_reminders() && shared.library_catalog_shown()
+    });
+    let reminder_owner = Rc::clone(&runtime);
+    effect(move || {
+        if !reminder_active.get() {
+            reminder_owner.quiesce_sports_reminders();
+        }
+    });
     let active = computed(move || {
         let browsing = visible(ui) || search.is_open() && !search.picking();
-        browsing && offered(ui)
+        reminders::foreground() && (browsing && offered(ui) || reminder_active.get())
     });
     let query_bucket = bind_clock(store, active, clock);
     let fixtures_visible =
@@ -280,6 +297,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         let _ = (
             query_bucket.get(),
             shared.data_version(),
+            wake_count(),
             store.refresh_id(),
             fixtures_changed.get(),
         );
@@ -308,37 +326,22 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
             }
             ui.run(|| {
                 match result {
-                    Ok(mut snapshot) => {
-                        let options = snapshot
-                            .options
-                            .iter()
-                            .map(|choice| Choice {
-                                option: choice.option.clone(),
-                                source: choice.source_name().to_owned(),
-                                in_schedule: watch_enabled
-                                    && runtime.sports_option_in_current_schedule(choice),
-                                start_over: watch_enabled
-                                    && runtime.sports_can_start_over(choice, now),
-                            })
-                            .collect();
-                        if follow_revision != store.follow_revision() {
-                            snapshot.follows = store.snapshot().follows.clone();
+                    Ok(snapshot) => {
+                        if reminder_active.get_untracked() {
+                            runtime.schedule_sports_reminders(&snapshot, now);
                         }
-                        store.publish(Some(Snapshot {
-                            events: snapshot.events.clone(),
-                            options,
-                            guide: snapshot.coverage,
-                            fixture_coverage: match snapshot.fixture_coverage {
-                                FixtureCoverage::Complete => {
-                                    iptv_presentation::sports::Coverage::FreshComplete(window)
-                                }
-                                _ => iptv_presentation::sports::Coverage::Unverified,
-                            },
-                            follows: snapshot.follows.clone(),
-                        }));
-                        index.set(Some(Rc::new(snapshot)));
+                        publish_snapshot(
+                            &runtime,
+                            store,
+                            index,
+                            snapshot,
+                            follow_revision,
+                            now,
+                            watch_enabled,
+                        );
                     }
                     Err(_) => {
+                        runtime.quiesce_sports_reminders();
                         index.set(None);
                         store.publish(None);
                     }
@@ -383,6 +386,47 @@ fn bind_fixtures(
         });
     });
     changed
+}
+
+fn watch_enabled() -> bool {
+    std::env::var_os("PATINA_SPORTS_WATCH").is_none_or(|value| value != "0")
+}
+
+fn publish_snapshot(
+    runtime: &iptv_runtime::Runtime,
+    store: SportsStore,
+    index: Signal<Option<Rc<SportsSnapshot>>>,
+    mut snapshot: SportsSnapshot,
+    follow_revision: u64,
+    now: i64,
+    watch_enabled: bool,
+) {
+    let options = snapshot
+        .options
+        .iter()
+        .map(|choice| Choice {
+            option: choice.option.clone(),
+            source: choice.source_name().to_owned(),
+            in_schedule: watch_enabled && runtime.sports_option_in_current_schedule(choice),
+            start_over: watch_enabled && runtime.sports_can_start_over(choice, now),
+        })
+        .collect();
+    if follow_revision != store.follow_revision() {
+        snapshot.follows = store.snapshot().follows.clone();
+    }
+    store.publish(Some(Snapshot {
+        events: snapshot.events.clone(),
+        options,
+        guide: snapshot.coverage,
+        fixture_coverage: match snapshot.fixture_coverage {
+            FixtureCoverage::Complete => {
+                iptv_presentation::sports::Coverage::FreshComplete(store.window())
+            }
+            _ => iptv_presentation::sports::Coverage::Unverified,
+        },
+        follows: snapshot.follows.clone(),
+    }));
+    index.set(Some(Rc::new(snapshot)));
 }
 
 fn bind_clock(store: SportsStore, active: Memo<bool>, clock: Memo<i64>) -> Memo<i64> {

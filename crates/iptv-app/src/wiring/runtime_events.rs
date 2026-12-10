@@ -146,6 +146,7 @@ pub(crate) fn apply(ui: nsh_core::prelude::Owner, event: RuntimeEvent) -> bool {
             crate::shell::startup_view::store_failed(ui, path, error)
         }
         RuntimeEvent::Notify(message) => crate::kit::toast::notify(crate::kit::i18n::tr(message)),
+        RuntimeEvent::SportsReminderDue(alarm) => crate::root::sports::deliver_reminder(ui, alarm),
         RuntimeEvent::GuideChanged => {
             crate::root::shared::apply(ui, crate::root::shared::SharedCommand::BumpGuidePages)
         }

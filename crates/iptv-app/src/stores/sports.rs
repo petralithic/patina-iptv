@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use iptv_core::sports::reminders::{Reminder, ReminderKey};
 use iptv_core::sports::{
     Event, EventKey, EventStatus, Interval, LeagueKey, WatchOption, WatchStatus,
 };
@@ -73,12 +74,19 @@ pub(crate) enum Pane {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ReminderEdit {
+    Set,
+    Cancel(ReminderKey),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum DetailsAction {
     Watch(WatchOption),
     AddToMultiview(WatchOption),
     Switch(WatchOption),
     Follow(SportsFollow, FollowState),
     Dismiss(WatchOption),
+    Reminder(EventKey, ReminderEdit),
     Guide,
 }
 
@@ -94,10 +102,13 @@ impl DetailsAction {
                     && left.airing == right.airing
             }
             (Self::Follow(left, _), Self::Follow(right, _)) => left == right,
+            (Self::Reminder(left, _), Self::Reminder(right, _)) => left == right,
             _ => self == other,
         }
     }
 }
+
+type ReminderEditor = Rc<dyn Fn(EventKey, ReminderEdit) -> BoxFuture<Option<Vec<Reminder>>>>;
 
 pub(crate) struct Hooks {
     pub spawn: Rc<dyn Fn(BoxFuture<()>)>,
@@ -111,6 +122,7 @@ pub(crate) struct Hooks {
     pub return_search: Rc<dyn Fn()>,
     pub dismiss: Rc<dyn Fn(WatchOption) -> BoxFuture<bool>>,
     pub refresh_guide: Rc<dyn Fn()>,
+    pub remind: ReminderEditor,
     pub follow: Rc<dyn Fn(SportsFollow, FollowState) -> BoxFuture<Option<SportsFollows>>>,
 }
 
@@ -128,6 +140,7 @@ impl Default for Hooks {
             return_search: Rc::new(|| {}),
             dismiss: Rc::new(|_| Box::pin(async { false })),
             refresh_guide: Rc::new(|| {}),
+            remind: Rc::new(|_, _| Box::pin(async { None })),
             follow: Rc::new(|_, _| Box::pin(async { None })),
         }
     }
@@ -150,6 +163,8 @@ pub(crate) struct SportsStore {
     follow_pending: Signal<bool>,
     follow_revision: Signal<u64>,
     reset_pan: Signal<u64>,
+    reminders: Signal<Option<Vec<Reminder>>>,
+    reminder_pending: Signal<bool>,
 }
 
 impl SportsStore {
@@ -170,6 +185,8 @@ impl SportsStore {
             follow_pending: signal(false),
             follow_revision: signal(0),
             reset_pan: signal(0),
+            reminders: signal(None),
+            reminder_pending: signal(false),
         }
     }
 
@@ -180,8 +197,12 @@ impl SportsStore {
         }
     }
 
-    pub(crate) fn close(self) {
+    pub(crate) fn cancel_pending_play(self) {
         self.hooks.with(|hooks| (hooks.cancel_play)());
+    }
+
+    pub(crate) fn close(self) {
+        self.cancel_pending_play();
         self.open.set(false);
         self.panel.set(Pane::Grid);
         self.hooks.with(|hooks| (hooks.return_search)());
@@ -223,6 +244,32 @@ impl SportsStore {
         self.now.set(now);
         self.today.set(today);
         self.window.set(window);
+    }
+
+    pub(crate) fn set_reminders(self, preferences: Vec<Reminder>) {
+        self.reminders.set(Some(preferences));
+    }
+
+    pub(crate) fn has_reminders(self) -> bool {
+        self.reminders
+            .with(|saved| saved.as_ref().is_some_and(|saved| !saved.is_empty()))
+    }
+
+    fn reminder_action(self, key: &EventKey, event: Option<&Event>) -> Option<DetailsAction> {
+        self.reminders.with(|saved| {
+            let saved = saved.as_ref()?;
+            let edit = if let Some(existing) = saved.iter().find(|reminder| &reminder.event == key)
+            {
+                ReminderEdit::Cancel(existing.key.clone())
+            } else if event.is_some_and(|event| {
+                event.status != EventStatus::Live && is_upcoming(event, self.now())
+            }) {
+                ReminderEdit::Set
+            } else {
+                return None;
+            };
+            Some(DetailsAction::Reminder(key.clone(), edit))
+        })
     }
 
     pub(crate) fn refresh_id(self) -> u64 {
@@ -483,7 +530,9 @@ impl SportsStore {
                 actions.push(DetailsAction::Switch(choice.option.clone()));
             }
         }
-        if let Some(event) = self.event(key) {
+        let event = self.event(key);
+        actions.extend(self.reminder_action(key, event.as_ref()));
+        if let Some(event) = event {
             for team in event.participants {
                 let state = toggle_follow(snapshot.follows.teams.contains(&team.key));
                 actions.push(DetailsAction::Follow(SportsFollow::Team(team.key), state));
@@ -603,6 +652,27 @@ impl SportsStore {
                             && shown == key
                         {
                             self.panel.set(Pane::Details(key, selected, !dismissed));
+                        }
+                        self.reload();
+                    }
+                }));
+            }
+            DetailsAction::Reminder(event, edit) => {
+                if self.reminder_pending.get_untracked()
+                    || self.reminder_action(&event, self.event(&event).as_ref())
+                        != Some(DetailsAction::Reminder(event.clone(), edit.clone()))
+                {
+                    return;
+                }
+                self.reminder_pending.set(true);
+                let (run, remind) = self
+                    .hooks
+                    .with(|hooks| (Rc::clone(&hooks.spawn), Rc::clone(&hooks.remind)));
+                run(Box::pin(async move {
+                    let preferences = remind(event, edit).await;
+                    if self.reminder_pending.try_set(false) {
+                        if let Some(preferences) = preferences {
+                            self.set_reminders(preferences);
                         }
                         self.reload();
                     }
@@ -969,6 +1039,78 @@ mod tests {
             store.details_action(DetailsAction::AddToMultiview(second.option));
             assert_eq!(additions.borrow().len(), 1);
             assert!(matches!(store.pane(), Pane::Details(shown, _, true) if shown == event));
+        });
+        owner.dispose();
+    }
+
+    #[test]
+    fn upcoming_game_sets_and_cancels_a_reminder_without_playing() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, ()) = nsh_core::element::create_root(|| {
+            let tasks = Rc::new(RefCell::new(Vec::<BoxFuture<()>>::new()));
+            let enqueue = Rc::clone(&tasks);
+            let event = EventKey("generated-kickoff".into());
+            let key = ReminderKey("generated-reminder".into());
+            let expected = event.clone();
+            let saved_key = key.clone();
+            let schedule = Interval::new(0, 300).unwrap();
+            let store = SportsStore::new(
+                Hooks {
+                    spawn: Rc::new(move |future| enqueue.borrow_mut().push(future)),
+                    play: Rc::new(|_, _| panic!("reminders cannot start playback")),
+                    remind: Rc::new(move |event, edit| {
+                        assert_eq!(event, expected);
+                        let preferences = match edit {
+                            ReminderEdit::Set => vec![Reminder {
+                                key: saved_key.clone(),
+                                event,
+                                lead_seconds: 300,
+                                revision: 1,
+                            }],
+                            ReminderEdit::Cancel(key) => {
+                                assert_eq!(key, saved_key);
+                                Vec::new()
+                            }
+                        };
+                        Box::pin(async move { Some(preferences) })
+                    }),
+                    ..Hooks::default()
+                },
+                120,
+                schedule,
+                schedule,
+            );
+            store.publish(Some(Snapshot {
+                events: vec![Event {
+                    key: event.clone(),
+                    league: LeagueKey("generated-league".into()),
+                    participants: vec![],
+                    interval: Interval::new(180, 240),
+                    status: EventStatus::Scheduled,
+                    scores: None,
+                }],
+                ..Snapshot::default()
+            }));
+            let set = DetailsAction::Reminder(event.clone(), ReminderEdit::Set);
+            assert!(!store.details_actions(&event).contains(&set));
+            store.set_reminders(vec![]);
+            assert!(store.details_actions(&event).contains(&set));
+            store.details_action(set.clone());
+            let mut task = tasks.borrow_mut().pop().unwrap();
+            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(task.as_mut().poll(&mut context).is_ready());
+            let cancel = DetailsAction::Reminder(event.clone(), ReminderEdit::Cancel(key));
+            assert!(store.details_actions(&event).contains(&cancel));
+            store.details_action(set.clone());
+            assert!(
+                tasks.borrow().is_empty(),
+                "a stale Set action must be ignored"
+            );
+            store.details_action(cancel);
+            let mut task = tasks.borrow_mut().pop().unwrap();
+            assert!(task.as_mut().poll(&mut context).is_ready());
+            assert!(store.details_actions(&event).contains(&set));
         });
         owner.dispose();
     }

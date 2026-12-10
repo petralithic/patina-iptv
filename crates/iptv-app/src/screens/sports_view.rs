@@ -16,7 +16,7 @@ use crate::kit::layout::{COLUMN_GAP, GuideHeader, PREVIEW_MARGIN};
 use crate::kit::list_rows::{self, Mark};
 use crate::kit::scale::Scale;
 use crate::stores::sports::{
-    self, Choice, Control, DetailsAction, Pane, PlaybackIntent, SportsStore,
+    self, Choice, Control, DetailsAction, Pane, PlaybackIntent, ReminderEdit, SportsStore,
 };
 use crate::theme::{BRIGHT_TEXT, RADIUS, TEXT_SECONDARY_ALPHA};
 use crate::tint;
@@ -697,6 +697,12 @@ pub(crate) fn details_label(
             "Wrong game on {channel}",
             &[("channel", channel_name(store, option).as_str().into())],
         ),
+        DetailsAction::Reminder(_, ReminderEdit::Set) => {
+            tr("Remind me 5 minutes before kickoff").to_owned()
+        }
+        DetailsAction::Reminder(_, ReminderEdit::Cancel(_)) => {
+            tr("Cancel kickoff reminder").to_owned()
+        }
         DetailsAction::Guide => tr("Open Live TV guide").to_owned(),
     }
 }

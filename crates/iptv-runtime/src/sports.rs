@@ -5,6 +5,7 @@ mod directory;
 mod fence;
 pub mod fixtures;
 mod local;
+mod reminders;
 
 use crate::inspection::{
     ChannelRef, InspectionControl, InspectionError, InspectionResult, Query, SourceScope,
@@ -24,6 +25,7 @@ use std::sync::Arc;
 pub(super) struct OwnerState {
     fixtures: fixtures::Cache,
     dismissals: fence::State,
+    reminders: reminders::State,
 }
 
 /// Whether eligible local-channel listings establish coverage in the viewed interval.
@@ -96,6 +98,8 @@ pub struct SportsSnapshot {
     /// Profile follows at the time of this snapshot.
     pub follows: SportsFollows,
     search: HashMap<iptv_core::sports::EventKey, Vec<String>>,
+    window: Option<Interval>,
+    fixture_events: BTreeSet<iptv_core::sports::EventKey>,
 }
 
 impl SportsSnapshot {
@@ -260,6 +264,7 @@ impl Runtime {
                 }
                 Err(error) => return Err(error),
             };
+            snapshot.window = Some(window);
             snapshot.fixture_coverage = fixture_data.coverage;
             let present: BTreeSet<_> = snapshot
                 .events
@@ -269,6 +274,7 @@ impl Runtime {
             for fixture in fixture_data.records {
                 if !present.contains(&fixture.event.key) {
                     let event = fixture.event;
+                    snapshot.fixture_events.insert(event.key.clone());
                     snapshot.search.insert(
                         event.key.clone(),
                         directory::alias_words(&event.league, &event.participants),

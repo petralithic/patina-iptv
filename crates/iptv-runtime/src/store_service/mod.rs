@@ -28,6 +28,7 @@ mod favorites_repo;
 mod parental_repo;
 #[cfg(feature = "native")]
 mod recording_repo;
+mod sports_repo;
 mod system_repo;
 mod vod_repo;
 

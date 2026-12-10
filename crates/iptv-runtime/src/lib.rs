@@ -287,6 +287,7 @@ impl Runtime {
         // lane's teardown barrier.
         self.vod.cancel_discovery();
         self.set_sports_fixtures_visible(false);
+        self.quiesce_sports_reminders();
         self.lifecycle.shutdown_requested().set(true);
         self.close_cast();
         let drained = self
