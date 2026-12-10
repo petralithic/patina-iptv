@@ -501,10 +501,10 @@ shows (#770). From left to right it holds **TV guide**, the live channels
 watched before, and **Clear**. The channels are the runtime's watch history
 (`guide::favorites::recent_channels`, the list Right held opens), newest
 first, at most 15. The channel playing and blocked channels are left out. Each
-channel shows its logo over its name. Without a logo it shows its number
-while **Channel numbers** is on (`guide.show_channel_numbers`), and a plain
-block when it is off; its name for screen readers carries the number only
-while numbers show. Clear is an icon whose
+channel shows its logo over its name. Without a logo it shows its number in
+the logo's place, also while **Channel numbers** is off
+(`guide.show_channel_numbers`); its name for screen readers carries the
+number only while numbers show. Clear is an icon whose
 accessible name is "Clear recently watched". There is no History item, because
 Right held is that list.
 

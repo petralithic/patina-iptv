@@ -1095,7 +1095,8 @@ fn long_ok_opens_the_recently_watched_strip_over_live_video() {
     assert!(shows(app, &format!("id:{GUIDE}")) && shows(app, &format!("id:{CLEAR}")));
     assert_eq!(app.screen().count(CHANNEL).unwrap(), 2);
     // Channel numbers show (the default): before each name for screen
-    // readers, and in a logo's place.
+    // readers; a channel without a logo shows its number in the logo's
+    // place either way.
     assert!(shows(app, "id:recent-strip >> label:/^\\d+  Local B$/"));
     assert_eq!(
         app.screen()
@@ -1198,16 +1199,15 @@ fn long_ok_opens_the_recently_watched_strip_over_live_video() {
     persistent(app, &lifetime, player);
 }
 
-/// The strip's channels follow **Channel numbers**
+/// The strip's names follow **Channel numbers**
 /// (`guide.show_channel_numbers`): with numbers on, a tile's name for
-/// screen readers starts with its number and a channel without a logo shows
-/// it; off, no number at all, and a plain block keeps the logo's place
-/// (#770, #777).
+/// screen readers starts with its number; off, the name alone. A channel
+/// without a logo shows its number in the logo's place either way, never a
+/// blank block (#770, #777).
 #[test]
 fn the_recently_watched_strip_follows_channel_numbers() {
     const NUMBERED: &str = "id:recent-strip >> label:/^\\d+  /";
     const DIGITS: &str = "id:recent-strip >> text:/^\\d+$/";
-    const PLAIN: &str = "id:recent-strip-no-logo";
     let Some(home) = tv_isolated!() else { return };
     let (mut fixture, lifetime, _) = tv_with(
         home,
@@ -1225,13 +1225,8 @@ fn the_recently_watched_strip_follows_channel_numbers() {
     assert_eq!(app.screen().count(NUMBERED).unwrap(), 0, "no numbered name");
     assert_eq!(
         app.screen().count(DIGITS).unwrap(),
-        0,
-        "no number for a logo"
-    );
-    assert_eq!(
-        app.screen().count(PLAIN).unwrap(),
         2,
-        "a plain block instead"
+        "a number in place of each missing logo"
     );
 }
 

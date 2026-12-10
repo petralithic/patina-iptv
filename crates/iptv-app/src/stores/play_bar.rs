@@ -125,6 +125,9 @@ pub(crate) struct PlayBarHooks {
     pub(crate) catalog: Rc<dyn Fn() -> Rc<dyn Schedule>>,
     /// The number before a channel's name; none while numbers are hidden.
     pub(crate) channel_number: Rc<dyn Fn(usize) -> Option<u32>>,
+    /// A channel's number whether or not numbers show: what a strip tile
+    /// without a logo shows in its place.
+    pub(crate) tile_number: Rc<dyn Fn(usize) -> u32>,
     pub(crate) channel_name: Rc<dyn Fn(usize) -> String>,
     /// The recently watched live channels, newest first (the runtime's).
     pub(crate) recent_channels: Rc<dyn Fn() -> Vec<usize>>,
@@ -522,6 +525,7 @@ mod tests {
                 ))
             }),
             channel_number: Rc::new(|_| None),
+            tile_number: Rc::new(|_| 0),
             channel_name: Rc::new(|_| String::new()),
             recent_channels: Rc::new(Vec::new),
             strip_picked: Rc::new(|_| {}),

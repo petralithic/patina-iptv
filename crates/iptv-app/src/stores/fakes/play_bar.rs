@@ -96,6 +96,7 @@ pub(crate) fn hooks() -> PlayBarHooks {
         focus_now: Rc::new(|| 0),
         catalog: Rc::new(|| Rc::new(SyntheticSchedule)),
         channel_number: Rc::new(|i| Some((i + 1) as u32)),
+        tile_number: Rc::new(|i| (i + 1) as u32),
         channel_name: Rc::new(|i| format!("Channel {i}")),
         recent_channels: Rc::new(Vec::new),
         strip_picked: Rc::new(|_| {}),
