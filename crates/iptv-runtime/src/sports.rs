@@ -6,6 +6,8 @@ pub(crate) mod fence;
 mod fixture_links;
 pub mod fixtures;
 mod local;
+#[cfg(test)]
+mod matching_corpus;
 pub(crate) mod reminders;
 
 use crate::inspection::{
