@@ -4,36 +4,6 @@ use super::*;
 /// shrink-only exact-match exception in `CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS`.
 const STORE_PUBLIC_FN_BUDGET: usize = 35;
 
-/// Resolve both `crate::...` and relative `super::...` paths to crate-rooted
-/// module paths (including intra-tree `super::sibling` references).
-pub(super) fn resolved_paths(source: &str, file: &str) -> BTreeSet<Vec<String>> {
-    let mut resolved = BTreeSet::new();
-    for path in paths_from(source, "crate") {
-        resolved.insert(path.into_iter().map(str::to_owned).collect());
-    }
-    let module_parts: Vec<&str> = file
-        .strip_suffix("/mod.rs")
-        .or_else(|| file.strip_suffix(".rs"))
-        .unwrap_or(file)
-        .split('/')
-        .collect();
-    for path in paths_from(source, "super") {
-        let parents = path.iter().take_while(|part| **part == "super").count() + 1;
-        let tail = &path[parents - 1..];
-        if tail.is_empty() {
-            continue;
-        }
-        let keep = module_parts.len().saturating_sub(parents);
-        let mut full: Vec<String> = module_parts[..keep]
-            .iter()
-            .map(|part| (*part).to_owned())
-            .collect();
-        full.extend(tail.iter().map(|part| (*part).to_owned()));
-        resolved.insert(full);
-    }
-    resolved
-}
-
 fn visible_signal_fields(source: &str) -> Vec<String> {
     const REACTIVE: &[&str] = &["Signal", "ReadSignal", "Memo", "Stored", "RequestUi"];
     let tokens = rust_tokens(source);
@@ -181,60 +151,6 @@ fn generic_mutators(source: &str, check_page_updates: bool) -> Vec<String> {
     violations
 }
 
-fn ambient_service_calls(source: &str, file: &str) -> Vec<String> {
-    let mut violations = Vec::new();
-    for path in resolved_paths(source, file) {
-        let first = path.first().map(String::as_str);
-        let second = path.get(1).map(String::as_str);
-        if first == Some("wiring")
-            && matches!(
-                second,
-                Some("runtime_owner" | "settings" | "settings_wiring" | "data" | "*") | None
-            )
-        {
-            violations.push(format!("crate::{}", path.join("::")));
-        } else if first == Some("schedule") {
-            violations.push("crate::schedule".to_owned());
-        }
-    }
-    let tokens = rust_tokens(source);
-    for (i, &tok) in tokens.iter().enumerate() {
-        if matches!(tok, "runtime" | "schedule")
-            && tokens.get(i + 1) == Some(&"(")
-            && tokens.get(i + 2) == Some(&")")
-            && tokens.get(i.saturating_sub(1)) != Some(&".")
-            && tokens.get(i.saturating_sub(1)) != Some(&"fn")
-        {
-            violations.push(format!("{tok}()"));
-        }
-        if matches!(tok, "settings" | "settings_wiring")
-            && tokens.get(i + 1) == Some(&"::")
-            && let Some(&member) = tokens.get(i + 2)
-        {
-            violations.push(format!("{tok}::{member}"));
-        }
-    }
-    violations
-}
-
-fn page_runtime_or_settings_refs(source: &str, file: &str) -> Vec<String> {
-    let mut violations = ambient_service_calls(source, file);
-    let tokens = rust_tokens(source);
-    for (i, &tok) in tokens.iter().enumerate() {
-        let is_enum_variant = i >= 2
-            && tokens[i - 1] == "::"
-            && tokens[i - 2].chars().next().is_some_and(char::is_uppercase);
-        if matches!(tok, "iptv_runtime" | "iptv_settings")
-            || (matches!(tok, "Runtime" | "Settings")
-                && tokens.get(i.saturating_sub(1)) != Some(&"fn")
-                && !is_enum_variant)
-        {
-            violations.push(tok.to_owned());
-        }
-    }
-    violations
-}
-
 fn sibling_feature_imports(
     root: &Path,
     store_name: &str,
@@ -279,25 +195,6 @@ fn sibling_feature_imports(
     violations
 }
 
-pub(super) fn skip_balanced(tokens: &[&str], mut i: usize, open: &str, close: &str) -> usize {
-    if tokens.get(i) != Some(&open) {
-        return i;
-    }
-    let mut depth = 1usize;
-    i += 1;
-    while i < tokens.len() && depth > 0 {
-        if tokens[i] == open {
-            depth += 1;
-        } else if tokens[i] == close
-            && !(close == ">" && tokens.get(i.saturating_sub(1)) == Some(&"-"))
-        {
-            depth -= 1;
-        }
-        i += 1;
-    }
-    i
-}
-
 fn names_window_set(source: &str) -> bool {
     rust_tokens(source).iter().any(|token| {
         matches!(
@@ -305,152 +202,6 @@ fn names_window_set(source: &str) -> bool {
             "WindowSet" | "WindowLookup" | "MainStores" | "SecondaryStores"
         )
     })
-}
-
-fn local_enum_variants<'a>(tokens: &[&'a str]) -> BTreeMap<&'a str, Vec<&'a str>> {
-    let mut local_enums: BTreeMap<&'a str, Vec<&'a str>> = BTreeMap::new();
-    let mut idx = 0usize;
-    while idx + 2 < tokens.len() {
-        if tokens[idx] == "enum" && tokens[idx + 1].chars().next().is_some_and(is_word) {
-            let enum_name = tokens[idx + 1];
-            let mut j = skip_balanced(tokens, idx + 2, "<", ">");
-            while j < tokens.len() && !matches!(tokens[j], "{" | ";") {
-                j += 1;
-            }
-            if tokens.get(j) == Some(&"{") {
-                let end = skip_balanced(tokens, j, "{", "}");
-                let mut variants = Vec::new();
-                let mut k = j + 1;
-                while k < end.saturating_sub(1) {
-                    if tokens[k] == "#" && tokens.get(k + 1) == Some(&"[") {
-                        k = skip_balanced(tokens, k + 1, "[", "]");
-                        continue;
-                    }
-                    if tokens[k].chars().next().is_some_and(is_word) {
-                        variants.push(tokens[k]);
-                        k += 1;
-                        let mut d = 0usize;
-                        while k < end.saturating_sub(1) {
-                            match tokens[k] {
-                                "(" | "{" | "[" => d += 1,
-                                ")" | "}" | "]" => d = d.saturating_sub(1),
-                                "," if d == 0 => {
-                                    k += 1;
-                                    break;
-                                }
-                                _ => {}
-                            }
-                            k += 1;
-                        }
-                        continue;
-                    }
-                    k += 1;
-                }
-                if !variants.is_empty() {
-                    local_enums.insert(enum_name, variants);
-                }
-                idx = end;
-                continue;
-            }
-        }
-        idx += 1;
-    }
-    local_enums
-}
-
-fn store_public_functions(source: &str) -> usize {
-    let tokens = rust_tokens(source);
-    let local_enums = local_enum_variants(&tokens);
-    let mut count = 0usize;
-    let mut i = 0usize;
-    while i < tokens.len() {
-        if tokens[i] != "pub" {
-            i += 1;
-            continue;
-        }
-        let mut j = i + 1;
-        if tokens.get(j) == Some(&"(") {
-            let mut depth = 1usize;
-            j += 1;
-            while j < tokens.len() && depth > 0 {
-                match tokens[j] {
-                    "(" => depth += 1,
-                    ")" => depth -= 1,
-                    _ => {}
-                }
-                j += 1;
-            }
-        }
-        while let Some(&qual) = tokens.get(j) {
-            if matches!(qual, "const" | "async" | "unsafe") {
-                j += 1;
-            } else if qual == "extern" {
-                j += 1;
-                if tokens.get(j) == Some(&"\"\"") {
-                    j += 1;
-                }
-            } else {
-                break;
-            }
-        }
-        if tokens.get(j) == Some(&"fn")
-            && tokens
-                .get(j + 1)
-                .is_some_and(|name| name.chars().next().is_some_and(is_word))
-        {
-            let mut k = skip_balanced(&tokens, j + 2, "<", ">");
-            let mut enum_variant_sum = 0usize;
-            if tokens.get(k) == Some(&"(") {
-                let end = skip_balanced(&tokens, k, "(", ")");
-                let mut p = k + 1;
-                let mut depth = 0usize;
-                let mut seen_enums = BTreeSet::new();
-                while p < end.saturating_sub(1) {
-                    match tokens[p] {
-                        "(" | "<" | "[" | "{" => depth += 1,
-                        ")" | "]" | "}" => depth = depth.saturating_sub(1),
-                        ">" if tokens.get(p.saturating_sub(1)) != Some(&"-") => {
-                            depth = depth.saturating_sub(1);
-                        }
-                        ":" if depth == 0 => {
-                            let mut t = p + 1;
-                            if tokens.get(t) == Some(&"&") {
-                                t += 1;
-                                if tokens.get(t) == Some(&"'") {
-                                    t += 2;
-                                }
-                                if tokens.get(t) == Some(&"mut") {
-                                    t += 1;
-                                }
-                            }
-                            while tokens
-                                .get(t)
-                                .is_some_and(|w| w.chars().next().is_some_and(is_word))
-                                && tokens.get(t + 1) == Some(&"::")
-                            {
-                                t += 2;
-                            }
-                            if let Some(&ty_name) = tokens.get(t)
-                                && matches!(tokens.get(t + 1), Some(&"," | &")"))
-                                && let Some(variants) = local_enums.get(ty_name)
-                                && seen_enums.insert(ty_name)
-                            {
-                                enum_variant_sum += variants.len();
-                            }
-                        }
-                        _ => {}
-                    }
-                    p += 1;
-                }
-                k = end;
-            }
-            count += enum_variant_sum.max(1);
-            i = k;
-            continue;
-        }
-        i += 1;
-    }
-    count
 }
 
 fn store_and_root_edges(source: &str, raw_source: &str, file: &str) -> BTreeSet<(String, String)> {
@@ -557,28 +308,6 @@ fn external_signal_writes(source: &str) -> usize {
         }
     }
     count
-}
-
-fn is_drawing_file(source: &str) -> bool {
-    let tokens = rust_tokens(source);
-    for (i, &tok) in tokens.iter().enumerate() {
-        if matches!(tok, "IntoElement" | "AnyElement") {
-            return true;
-        }
-        if tok == "View"
-            && tokens.get(i.saturating_sub(1)) == Some(&">")
-            && tokens.get(i.saturating_sub(2)) == Some(&"-")
-        {
-            return true;
-        }
-        if matches!(tok, "view" | "text" | "when")
-            && tokens.get(i + 1) == Some(&"(")
-            && !matches!(tokens.get(i.saturating_sub(1)), Some(&"::" | &"."))
-        {
-            return true;
-        }
-    }
-    false
 }
 
 #[test]
@@ -776,64 +505,6 @@ fn converted_stores_stay_at_zero() {
             "unknown store `{name}` in CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS"
         );
     }
-}
-
-/// Counts shipped `pub` / `pub(crate)` functions in a `src/root/*.rs` file
-/// that only look up the window's store and forward to it (no cross-store
-/// coordination, no `crate::` calls, no `effect`, no `match`/`for`).
-fn root_forwarder_functions(raw_source: &str) -> usize {
-    let tokens = rust_tokens(raw_source);
-    let mut count = 0usize;
-    let mut i = 0usize;
-    let mut brace_depth = 0usize;
-    while i < tokens.len() {
-        match tokens[i] {
-            "{" => {
-                brace_depth += 1;
-                i += 1;
-                continue;
-            }
-            "}" => {
-                brace_depth = brace_depth.saturating_sub(1);
-                i += 1;
-                continue;
-            }
-            _ => {}
-        }
-        if brace_depth == 0 && tokens[i] == "pub" {
-            let mut j = i + 1;
-            if tokens.get(j) == Some(&"(") {
-                j = skip_balanced(&tokens, j, "(", ")");
-            }
-            while matches!(tokens.get(j).copied(), Some("async" | "const" | "unsafe")) {
-                j += 1;
-            }
-            if tokens.get(j) == Some(&"fn") {
-                while j < tokens.len() && !matches!(tokens[j], "{" | ";") {
-                    j += 1;
-                }
-                if tokens.get(j) == Some(&"{") {
-                    let end = skip_balanced(&tokens, j, "{", "}");
-                    let body = &tokens[j + 1..end.saturating_sub(1)];
-                    let looks_up_store = body.windows(2).any(|w| {
-                        (w[0] == "store" && w[1] == "(") || (w[0] == "WindowSet" && w[1] == "::")
-                    });
-                    let has_coordination = body.iter().any(|&t| {
-                        matches!(t, "crate" | "effect" | "match" | "for" | "while" | "loop")
-                            || t.ends_with("Hooks")
-                            || t.starts_with("Live")
-                    });
-                    if looks_up_store && !has_coordination {
-                        count += 1;
-                    }
-                    i = end;
-                    continue;
-                }
-            }
-        }
-        i += 1;
-    }
-    count
 }
 
 #[test]
