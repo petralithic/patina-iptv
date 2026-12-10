@@ -107,6 +107,9 @@ for abi in "${target_abis[@]}"; do
   [ -s "$host_stage/lib/$abi/libnsh.so" ] || { echo "$apk is missing libnsh.so for $abi" >&2; exit 1; }
 done
 mv "$host_stage/lib" "$host_stage/jniLibs"
+# APK entries use a fixed timestamp. Gradle can reuse a cached hash when
+# the new entry has that timestamp and the same size as its predecessor.
+find "$host_stage" -type f -exec touch {} +
 rm -rf "$out"
 mv -T "$host_stage" "$out"
 host_stage=
