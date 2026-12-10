@@ -239,7 +239,7 @@ fn normalize(
         league: scope.league().0.clone(),
         event: format!("{id}:{competition_id}"),
     };
-    let key = EventKey(iptv_store_sqlite::inspection_digest([
+    let key = EventKey(crate::inspection::sports_observation_key([
         reference.provider.as_str(),
         reference.sport.as_str(),
         reference.league.as_str(),
