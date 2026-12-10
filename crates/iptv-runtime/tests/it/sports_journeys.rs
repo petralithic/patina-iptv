@@ -10,7 +10,9 @@ use iptv_providers::{
     model::{CatchUp, CatchUpKind},
 };
 use iptv_runtime::inspection::{ChannelRef, InspectionControl, InspectionError};
-use iptv_runtime::sports::{FollowState, GuideCoverage, SportsFollow, SportsOption, SportsSnapshot};
+use iptv_runtime::sports::{
+    FollowState, GuideCoverage, SportsFollow, SportsOption, SportsSnapshot,
+};
 use iptv_runtime::{Ports, Runtime, model::DatabaseKey};
 use iptv_store_sqlite::{
     EpgFeedMeta, EpgOverride, EpgStage, EpgWindow, GuideSource, SourceId, Store,
@@ -701,9 +703,15 @@ fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
     assert_eq!(split.events.len(), 2);
     assert_eq!(split.links.canonical(&remote_key), Some(&remote_key));
     assert!(split.artwork_team_links().is_empty());
-    assert_eq!(split.options.len(), 1);
-    assert_eq!(split.options[0].option.event, local_key);
-    assert_eq!(split.options[0].option.status, WatchStatus::Restricted);
+    assert_eq!(split.options.len(), 2);
+    assert!(
+        split
+            .options
+            .iter()
+            .all(|option| option.option.event == local_key)
+    );
+    assert_eq!(status(&split, &choice), Some(WatchStatus::Restricted));
+    assert_eq!(status(&split, &alternate), Some(WatchStatus::Confirmed));
     assert_eq!(split.search("overseas")[0].key, remote_key);
 }
 
