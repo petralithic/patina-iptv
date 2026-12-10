@@ -43,7 +43,6 @@ impl ChooserPort for LiveChooserPort {
             .map(|&ch| {
                 let p = schedule.program_at(ch, now_minute);
                 HistoryItem {
-                    channel: ch,
                     name: schedule.channel_name(ch),
                     listing: schedule.listing(ch, p),
                     key: schedule.channel_key(ch).unwrap_or_default(),

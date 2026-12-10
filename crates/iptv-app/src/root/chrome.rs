@@ -172,11 +172,15 @@ pub(crate) fn surface(owner: Owner, rgb_hex: u32) -> Rgba {
 /// and then updates input mode from `last_press`.
 pub(crate) fn touched(owner: Owner) {
     apply(owner, ChromeCommand::SetExitDeadline(None));
-    if crate::wiring::navigation::top_overlay(owner) != Some(Overlay::Parental) {
+    let parental = crate::wiring::navigation::top_overlay(owner) == Some(Overlay::Parental);
+    if !parental {
         crate::playback::external_player::cancel_pending(owner);
     }
     crate::root::player::command(owner, crate::root::player::PlayerCommand::CancelPendingZap);
     crate::playback::browse_playback::activity(owner);
-    crate::root::guide::command(owner, crate::root::guide::GuideCommand::ClaimRow);
+    // A PIN entered over the guide picks no row of it.
+    if !parental {
+        crate::root::guide::command(owner, crate::root::guide::GuideCommand::ClaimRow);
+    }
     apply(owner, ChromeCommand::ApplyLastPress);
 }
