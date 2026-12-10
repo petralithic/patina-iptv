@@ -24,6 +24,11 @@ const MAX_IN_FLIGHT: usize = 2;
 const MAX_WAITERS: usize = 16;
 const SCHEDULE_TTL: i64 = 15 * 60;
 const LIVE_TTL: i64 = 60;
+// The visible Sports cycle reads the guide, refreshes fixtures, then reads again.
+// Keep the last observation usable for that handoff without delaying the next poll
+// or displaying an old live score.
+pub(super) const LIVE_PROOF_GRACE: i64 =
+    (DEADLINE.as_secs() + 2 * crate::model::QUERY_DEADLINE.as_secs()) as i64;
 const RETENTION: i64 = 14 * 86_400;
 pub(super) const DEADLINE: Duration = Duration::from_secs(8);
 pub(super) const MAX_RETRY_AFTER: Duration = Duration::from_secs(15 * 60);
@@ -54,6 +59,7 @@ struct Entry {
     coverage: FixtureCoverage,
     fetched_at: i64,
     degraded: bool,
+    live_grace: bool,
 }
 
 #[derive(Clone)]
@@ -170,6 +176,9 @@ impl Cache {
             if visible {
                 return;
             }
+            for entry in state.cache.values_mut() {
+                entry.live_grace = false;
+            }
             std::mem::take(&mut state.current)
         };
         cancel_all(flights);
@@ -195,18 +204,20 @@ impl Cache {
         {
             return;
         }
-        let Some(entry) = state.cache.get(window).filter(|entry| {
-            !entry.degraded && (0..entry.ttl()).contains(&now.saturating_sub(entry.fetched_at))
-        }) else {
+        let Some(entry) = state.cache.get(window).filter(|entry| entry.matchable(now)) else {
             return;
         };
         for cached in entry.records.values() {
-            let ttl = if cached.record.event.status == EventStatus::Live {
-                LIVE_TTL
-            } else {
-                SCHEDULE_TTL
+            let expires = match cached.record.event.status {
+                // A newer partial response may retain an omitted live fixture for
+                // display. Its old observation must not gain additional authority.
+                EventStatus::Live if entry.live_grace && cached.observed_at == entry.fetched_at => {
+                    live_proof_until(cached.observed_at)
+                }
+                EventStatus::Live => cached.observed_at.saturating_add(LIVE_TTL),
+                _ => cached.observed_at.saturating_add(SCHEDULE_TTL),
             };
-            if (0..ttl).contains(&now.saturating_sub(cached.observed_at)) {
+            if (cached.observed_at..expires).contains(&now) {
                 visit(&cached.record);
             }
         }
@@ -234,7 +245,7 @@ impl Cache {
         }
         if let Some(entry) = state.cache.get(&window)
             && !entry.degraded
-            && (0..entry.ttl()).contains(&now.saturating_sub(entry.fetched_at))
+            && (0..entry.refresh_after()).contains(&now.saturating_sub(entry.fetched_at))
         {
             return Load::Done(Ok(state.snapshot(&window, now)));
         }
@@ -331,7 +342,7 @@ impl State {
             };
         };
         let age = now.saturating_sub(entry.fetched_at);
-        let delayed = age >= entry.ttl() || entry.degraded || age < 0;
+        let delayed = !entry.matchable(now);
         FixtureSnapshot {
             records: if age >= RETENTION {
                 Vec::new()
@@ -420,6 +431,7 @@ impl State {
                 coverage: batch.coverage,
                 fetched_at: now,
                 degraded: false,
+                live_grace: self.visible,
             },
         );
         self.failures = 0;
@@ -442,7 +454,7 @@ impl State {
 }
 
 impl Entry {
-    fn ttl(&self) -> i64 {
+    fn refresh_after(&self) -> i64 {
         if self
             .records
             .values()
@@ -453,6 +465,26 @@ impl Entry {
             SCHEDULE_TTL
         }
     }
+
+    fn matchable(&self, now: i64) -> bool {
+        let refresh_after = self.refresh_after();
+        let expires = if self.live_grace && refresh_after == LIVE_TTL {
+            live_proof_until(self.fetched_at)
+        } else {
+            self.fetched_at.saturating_add(refresh_after)
+        };
+        !self.degraded && (self.fetched_at..expires).contains(&now)
+    }
+}
+
+fn live_proof_until(observed_at: i64) -> i64 {
+    // A mid-minute observation may still be within the polling TTL at the next
+    // minute tick. Allow the first tick at or after expiry to finish its refresh.
+    let refresh_due = observed_at.saturating_add(LIVE_TTL);
+    let to_next_tick = (LIVE_TTL - refresh_due.rem_euclid(LIVE_TTL)) % LIVE_TTL;
+    refresh_due
+        .saturating_add(to_next_tick)
+        .saturating_add(LIVE_PROOF_GRACE)
 }
 
 impl Lease {
