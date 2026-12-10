@@ -125,7 +125,8 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
     let clipped = claim(899, &["title"]);
     let plain_late = claim(7_000, &["title"]);
     let unresolved = LeagueKey("demo-uncovered".into());
-    let listing = |claim, teams| BacktestClaim {
+    let listing = |listed_start, claim, teams| BacktestClaim {
+        listed_start,
         channel: &id,
         claim,
         league: Some(&league),
@@ -137,35 +138,36 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
         &profile,
         schedule,
         [
-            listing(&explained, [&lake, &north]),
+            listing(5_900, &explained, [&lake, &north]),
             BacktestClaim {
                 channel: &another_channel,
-                ..listing(&simulcast, [&north, &lake])
+                ..listing(5_000, &simulcast, [&north, &lake])
             },
-            listing(&ambiguity, [&bay, &red]),
-            listing(&fourth_claim, [&north, &red]),
-            listing(&no_fixture, [&north, &bay]),
-            listing(&live_far, [&north, &lake]),
+            listing(10_900, &ambiguity, [&bay, &red]),
+            listing(14_000, &fourth_claim, [&north, &red]),
+            listing(6_000, &no_fixture, [&north, &bay]),
+            listing(7_000, &live_far, [&north, &lake]),
             BacktestClaim {
                 channel_team: Some(&bay),
-                ..listing(&wrong_team, [&north, &lake])
+                ..listing(5_000, &wrong_team, [&north, &lake])
             },
-            listing(&replay, [&north, &lake]),
-            listing(&filler, [&bay, &red]),
-            listing(&clipped, [&north, &red]),
-            listing(&plain_late, [&north, &lake]),
+            listing(5_000, &replay, [&north, &lake]),
+            listing(9_500, &filler, [&bay, &red]),
+            listing(899, &clipped, [&north, &red]),
+            listing(7_000, &plain_late, [&north, &lake]),
             BacktestClaim {
                 league: Some(&unresolved),
-                ..listing(&no_fixture, [&north, &bay])
+                ..listing(6_000, &no_fixture, [&north, &bay])
             },
             BacktestClaim {
                 channel: &other_playlist,
-                ..listing(&no_fixture, [&north, &bay])
+                ..listing(6_000, &no_fixture, [&north, &bay])
             },
             BacktestClaim {
                 channel: &other_incarnation,
-                ..listing(&no_fixture, [&north, &bay])
+                ..listing(6_000, &no_fixture, [&north, &bay])
             },
+            listing(20_000, &no_fixture, [&north, &bay]),
         ],
     );
     let coverage = FixtureCoverage {
@@ -209,12 +211,27 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
                 ]
             },
             coverage,
-            unresolved: vec![EventKey("demo-2".into()), EventKey("demo-3".into())],
+            unresolved_airings: 7,
+            unexplained_fixtures: vec![EventKey("demo-2".into()), EventKey("demo-3".into())],
         }
     );
 
-    // A changed title format can leave every rule without a comparable claim.
-    let format_break = evaluate(&profile, schedule, []);
+    // The new guide format still looks like sports to the runtime, but the profile
+    // extracts no matchup or kickoff. The source has two airings to investigate.
+    let broken_claim = AiringClaim::default();
+    let format_break = evaluate(
+        &profile,
+        schedule,
+        [5_000, 14_000].map(|listed_start| BacktestClaim {
+            channel: &id,
+            listed_start,
+            claim: &broken_claim,
+            league: Some(&league),
+            participants: None,
+            channel_team: None,
+        }),
+    );
+    assert_eq!(format_break.unresolved_airings, 2);
     assert_eq!(
         format_break.coverage,
         FixtureCoverage {
@@ -223,7 +240,7 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
         }
     );
     assert_eq!(
-        format_break.unresolved,
+        format_break.unexplained_fixtures,
         ["demo-1", "demo-2", "demo-3", "demo-4"].map(|key| EventKey(key.into())),
     );
     assert!(format_break.report.rules.iter().all(|row| {
@@ -233,16 +250,29 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
             && row.coverage == format_break.coverage
     }));
 
+    // Independent fixture evidence can explain a listing without giving credit
+    // to any profile rule when the generic engine supplied the participants.
+    let generic_claim = claim(5_000, &[]);
+    let generic = evaluate(
+        &profile,
+        schedule,
+        [listing(5_000, &generic_claim, [&north, &lake])],
+    );
+    assert_eq!(generic.coverage.explained, 1);
+    assert_eq!(generic.unresolved_airings, 0);
+    assert!(generic.report.rules.iter().all(|row| row.explained == 0));
+
     let stale = evaluate(
         &profile,
         BacktestSchedule {
             covered: &BTreeMap::new(),
             ..schedule
         },
-        [listing(&explained, [&lake, &north])],
+        [listing(5_900, &explained, [&lake, &north])],
     );
     assert_eq!(stale.coverage, FixtureCoverage::default());
-    assert!(stale.unresolved.is_empty());
+    assert_eq!(stale.unresolved_airings, 1);
+    assert!(stale.unexplained_fixtures.is_empty());
     assert!(
         stale
             .report

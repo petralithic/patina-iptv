@@ -26,11 +26,14 @@ pub struct BacktestSchedule<'a> {
     pub fixtures: &'a [Event],
 }
 
-/// One fresh, eligible listing interpreted by a profile and resolved by the runtime.
+/// One fresh, eligible listing that plausibly carries live sports before interpreting the profile.
+/// The runtime supplies a listing even when interpretation yields no participants or rule IDs.
 #[derive(Clone, Copy, Debug)]
 pub struct BacktestClaim<'a> {
     /// Exact local channel identity in the evaluated guide snapshot.
     pub channel: &'a Identity,
+    /// Published guide start in UTC, before profile time corrections.
+    pub listed_start: i64,
     /// The interpretation and its contributing rule IDs, including any aliases used.
     pub claim: &'a AiringClaim,
     /// Independently resolved league, when unique.
@@ -50,10 +53,12 @@ pub struct SourceBacktest {
     pub source_incarnation: String,
     /// One row for each profile rule in document order.
     pub report: BacktestReport,
-    /// Distinct eligible fixtures explained by any rule.
+    /// Schedule-wide coverage used for the source's local trend.
     pub coverage: FixtureCoverage,
-    /// Eligible fixture keys without an explained claim, sorted by identity.
-    pub unresolved: Vec<EventKey>,
+    /// Plausible sports listings without a unique explanation, excluding filler and replay.
+    pub unresolved_airings: u32,
+    /// Evaluable schedule fixtures without an explained listing. A source may omit these games.
+    pub unexplained_fixtures: Vec<EventKey>,
 }
 
 enum Outcome<'a> {
@@ -132,11 +137,26 @@ pub fn evaluate<'a>(
         .map(|(i, id)| (id, i))
         .collect();
     let mut counts: Vec<_> = profile.rule_ids().map(|_| RuleCounts::default()).collect();
+    let mut found = BTreeSet::new();
+    let mut unresolved_airings = 0u32;
     for listing in claims {
-        if !profile.contains_channel(listing.channel) || listing.claim.rule_ids.is_empty() {
+        if !profile.contains_channel(listing.channel)
+            || !schedule.window.contains(listing.listed_start)
+            || listing.claim.flags.filler
+            || listing.claim.flags.replay
+        {
             continue;
         }
-        let Some(outcome) = outcome(listing, &schedule, &index) else {
+        let outcome = outcome(listing, &schedule, &index);
+        match &outcome {
+            Some(Outcome::Explained(event)) => {
+                if eligible.contains(event) {
+                    found.insert(*event);
+                }
+            }
+            _ => unresolved_airings = unresolved_airings.saturating_add(1),
+        }
+        let Some(outcome) = outcome else {
             continue;
         };
         let contributing: BTreeSet<_> = listing
@@ -152,13 +172,11 @@ pub fn evaluate<'a>(
     }
 
     let eligible_count = metric_count(eligible.len());
-    let mut found = BTreeSet::new();
     let rules = profile
         .rule_ids()
         .zip(counts)
         .map(|(id, counts)| {
             let explained = metric_count(counts.fixtures.len());
-            found.extend(counts.fixtures);
             RuleBacktest {
                 rule_id: id.to_owned(),
                 explained: counts.explained,
@@ -179,7 +197,8 @@ pub fn evaluate<'a>(
             explained: metric_count(found.len()),
             eligible: eligible_count,
         },
-        unresolved: eligible
+        unresolved_airings,
+        unexplained_fixtures: eligible
             .difference(&found)
             .map(|&event| event.clone())
             .collect(),
@@ -191,17 +210,11 @@ fn outcome<'a>(
     schedule: &BacktestSchedule<'_>,
     index: &BTreeMap<(&LeagueKey, Pair<'_>), Kickoffs<'a>>,
 ) -> Option<Outcome<'a>> {
-    let claim = listing.claim;
-    if claim.flags.filler || claim.flags.replay {
-        return None;
-    }
-    let kickoff = claim
-        .kickoff
-        .filter(|&time| schedule.window.contains(time))?;
+    let kickoff = listing.claim.kickoff?;
     let league = listing.league?;
     let pair = distinct_pair(listing.participants?)?;
     let (earliest, latest) = covered_tolerance(*schedule.covered.get(league)?, kickoff)?;
-    if claim.channel_class == ChannelClass::Team
+    if listing.claim.channel_class == ChannelClass::Team
         && listing
             .channel_team
             .is_some_and(|team| !team.0.is_empty() && !pair.contains(&team))
