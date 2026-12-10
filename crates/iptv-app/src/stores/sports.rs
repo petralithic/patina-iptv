@@ -75,6 +75,7 @@ pub(crate) enum Pane {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum DetailsAction {
     Watch(WatchOption),
+    AddToMultiview(WatchOption),
     Switch(WatchOption),
     Follow(SportsFollow, FollowState),
     Dismiss(WatchOption),
@@ -85,6 +86,7 @@ impl DetailsAction {
     fn same_target(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Watch(left), Self::Watch(right))
+            | (Self::AddToMultiview(left), Self::AddToMultiview(right))
             | (Self::Switch(left), Self::Switch(right))
             | (Self::Dismiss(left), Self::Dismiss(right)) => {
                 left.event == right.event
@@ -100,6 +102,8 @@ impl DetailsAction {
 pub(crate) struct Hooks {
     pub spawn: Rc<dyn Fn(BoxFuture<()>)>,
     pub play: Rc<dyn Fn(WatchOption, PlaybackIntent)>,
+    pub can_add_to_multiview: Rc<dyn Fn(&WatchOption) -> bool>,
+    pub add_to_multiview: Rc<dyn Fn(WatchOption)>,
     pub switch: Rc<dyn Fn(WatchOption)>,
     pub playing: Rc<dyn Fn(&WatchOption) -> Option<PlaybackIntent>>,
     pub cancel_play: Rc<dyn Fn()>,
@@ -115,6 +119,8 @@ impl Default for Hooks {
         Self {
             spawn: Rc::new(|task| drop(spawn(task))),
             play: Rc::new(|_, _| {}),
+            can_add_to_multiview: Rc::new(|_| false),
+            add_to_multiview: Rc::new(|_| {}),
             switch: Rc::new(|_| {}),
             playing: Rc::new(|_| None),
             cancel_play: Rc::new(|| {}),
@@ -464,21 +470,19 @@ impl SportsStore {
     pub(crate) fn details_actions(self, key: &EventKey) -> Vec<DetailsAction> {
         let now = self.now();
         let snapshot = self.snapshot();
-        let mut actions: Vec<_> = self
-            .choices(key)
-            .into_iter()
-            .filter_map(|choice| {
-                if choice.in_schedule
-                    && (choice.option.confirms_live(key, now) || choice.start_over)
-                {
-                    Some(DetailsAction::Watch(choice.option))
-                } else if !choice.in_schedule && choice.option.confirms_live(key, now) {
-                    Some(DetailsAction::Switch(choice.option))
-                } else {
-                    None
+        let choices = self.choices(key);
+        let mut actions = Vec::new();
+        for choice in &choices {
+            let live = choice.option.confirms_live(key, now);
+            if choice.in_schedule && (live || choice.start_over) {
+                actions.push(DetailsAction::Watch(choice.option.clone()));
+                if self.can_add_to_multiview(choice, key, now) {
+                    actions.push(DetailsAction::AddToMultiview(choice.option.clone()));
                 }
-            })
-            .collect();
+            } else if !choice.in_schedule && live {
+                actions.push(DetailsAction::Switch(choice.option.clone()));
+            }
+        }
         if let Some(event) = self.event(key) {
             for team in event.participants {
                 let state = toggle_follow(snapshot.follows.teams.contains(&team.key));
@@ -494,7 +498,7 @@ impl SportsStore {
             }
         }
         actions.extend(
-            self.choices(key)
+            choices
                 .into_iter()
                 .filter(|choice| {
                     matches!(
@@ -506,6 +510,24 @@ impl SportsStore {
         );
         actions.push(DetailsAction::Guide);
         actions
+    }
+
+    fn can_add_to_multiview(self, choice: &Choice, key: &EventKey, now: i64) -> bool {
+        choice.in_schedule
+            && choice.option.confirms_live(key, now)
+            && self
+                .hooks
+                .with(|hooks| (hooks.can_add_to_multiview)(&choice.option))
+    }
+
+    pub(crate) fn multiview_failed(self, event: &EventKey) {
+        if self.open.get_untracked()
+            && let Pane::Details(shown, selected, _) = self.panel.get_untracked()
+            && &shown == event
+        {
+            self.panel.set(Pane::Details(shown, selected, true));
+            self.reload();
+        }
     }
 
     pub(crate) fn details_action(self, action: DetailsAction) {
@@ -525,6 +547,25 @@ impl SportsStore {
                     self.choose_live(&choice, true);
                 } else if choice.start_over {
                     self.play(option, PlaybackIntent::StartOver);
+                }
+            }
+            DetailsAction::AddToMultiview(option) => {
+                if !matches!(self.panel.get_untracked(), Pane::Details(shown, ..) if shown == option.event)
+                {
+                    return;
+                }
+                let eligible = self.choices(&option.event).iter().any(|choice| {
+                    choice.option == option
+                        && self.can_add_to_multiview(
+                            choice,
+                            &option.event,
+                            self.now.get_untracked(),
+                        )
+                });
+                if eligible {
+                    self.hooks.with(|hooks| (hooks.add_to_multiview)(option));
+                } else {
+                    self.multiview_failed(&option.event);
                 }
             }
             DetailsAction::Switch(option) => {
@@ -746,7 +787,7 @@ pub(crate) fn league_name(league: &LeagueKey) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use super::*;
 
@@ -843,6 +884,91 @@ mod tests {
                 1,
                 "a vanished feed must not tune another feed"
             );
+        });
+        owner.dispose();
+    }
+
+    #[test]
+    fn multiview_details_rechecks_the_selected_live_feed_on_activation() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, ()) = nsh_core::element::create_root(|| {
+            let can_add = Rc::new(Cell::new(true));
+            let additions = Rc::new(RefCell::new(Vec::new()));
+            let allowed = Rc::clone(&can_add);
+            let observed = Rc::clone(&additions);
+            let window = Interval::new(0, 300).unwrap();
+            let store = SportsStore::new(
+                Hooks {
+                    can_add_to_multiview: Rc::new(move |option| {
+                        allowed.get() && option.channel.channel != "first"
+                    }),
+                    add_to_multiview: Rc::new(move |option| observed.borrow_mut().push(option)),
+                    ..Hooks::default()
+                },
+                120,
+                window,
+                window,
+            );
+            let event = EventKey("generated-fixture".into());
+            let first = feed(&event, "first", window);
+            let mut second = feed(&event, "second", window);
+            second.start_over = true;
+            let mut other_playlist = feed(&event, "other-playlist", window);
+            other_playlist.in_schedule = false;
+            let mut possible = feed(&event, "possible", window);
+            possible.option.status = WatchStatus::Possible;
+            let mut ended = feed(&event, "ended", Interval::new(0, 100).unwrap());
+            ended.start_over = true;
+            let publish = |options| {
+                store.publish(Some(Snapshot {
+                    options,
+                    ..Snapshot::default()
+                }));
+            };
+            let multiview_choices = || {
+                store
+                    .details_actions(&event)
+                    .into_iter()
+                    .filter_map(|action| match action {
+                        DetailsAction::AddToMultiview(option) => Some(option),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+
+            store.show();
+            publish(vec![
+                first.clone(),
+                second.clone(),
+                other_playlist,
+                possible,
+                ended,
+            ]);
+            assert_eq!(multiview_choices(), [second.option.clone()]);
+            store.show_details(event.clone(), false);
+            store.key(Action::MoveDown);
+            store.key(Action::MoveDown);
+            let previous = DetailsAction::AddToMultiview(second.option.clone());
+            assert_eq!(
+                store.pane(),
+                Pane::Details(event.clone(), Some(previous.clone()), false)
+            );
+
+            second.option.revision = "refreshed".into();
+            publish(vec![second.clone(), first]);
+            store.details_action(previous);
+            assert!(additions.borrow().is_empty());
+
+            store.key(Action::Select);
+            assert_eq!(*additions.borrow(), [second.option.clone()]);
+            assert!(matches!(store.pane(), Pane::Details(shown, ..) if shown == event));
+
+            can_add.set(false);
+            assert!(multiview_choices().is_empty());
+            store.details_action(DetailsAction::AddToMultiview(second.option));
+            assert_eq!(additions.borrow().len(), 1);
+            assert!(matches!(store.pane(), Pane::Details(shown, _, true) if shown == event));
         });
         owner.dispose();
     }

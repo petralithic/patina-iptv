@@ -623,7 +623,7 @@ fn channel_name(store: SportsStore, option: &WatchOption) -> String {
     }
 }
 
-fn details_label(
+pub(crate) fn details_label(
     store: SportsStore,
     key: &iptv_core::sports::EventKey,
     action: &DetailsAction,
@@ -634,6 +634,10 @@ fn details_label(
             &[("channel", channel_name(store, option).as_str().into())],
         ),
         DetailsAction::Watch(_) => tr("Start from beginning").to_owned(),
+        DetailsAction::AddToMultiview(option) => trf(
+            "Add {channel} to multiview",
+            &[("channel", channel_name(store, option).as_str().into())],
+        ),
         DetailsAction::Switch(option) => trf(
             "Switch playlist for {channel}",
             &[("channel", channel_name(store, option).as_str().into())],

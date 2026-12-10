@@ -172,6 +172,24 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                 rejected();
             }
         }),
+        can_add_to_multiview: Rc::new(move |option| {
+            watch_enabled
+                && find_choice(index, option)
+                    .is_some_and(|choice| sports_tune::can_add_to_multiview(ui, &choice))
+        }),
+        add_to_multiview: Rc::new(move |option| {
+            let event = option.event.clone();
+            let rejected = move || {
+                if let Some(Some(store)) = owner.try_with(|value| *value) {
+                    store.multiview_failed(&event);
+                }
+            };
+            if watch_enabled && let Some(choice) = find_choice(index, &option) {
+                sports_tune::select_multiview(ui, choice, rejected);
+            } else {
+                rejected();
+            }
+        }),
         switch: Rc::new(move |option| {
             let known = find_choice(index, &option).is_some();
             if known && option.confirms_live(&option.event, crate::kit::clock::schedule_now_unix())
