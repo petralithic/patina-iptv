@@ -75,6 +75,9 @@ pub struct GuideRow {
     pub mark_color: Option<String>,
     #[prop(skip_none)]
     pub playing: Option<bool>,
+    /// Number of stacked tracks. Omitted for a single track.
+    #[prop(skip_none)]
+    pub lanes: Option<u32>,
     pub cells: Vec<GuideProgram>,
 }
 
@@ -85,6 +88,9 @@ pub struct GuideProgram {
     pub accessible_label: String,
     pub left: f32,
     pub width: f32,
+    /// Zero-based track within the row. Omitted for the first track.
+    #[prop(skip_none)]
+    pub lane: Option<u32>,
     #[prop(skip_none)]
     pub playing: Option<bool>,
 }
