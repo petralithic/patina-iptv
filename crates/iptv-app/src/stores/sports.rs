@@ -68,7 +68,7 @@ pub(crate) enum Pane {
     Grid,
     Groups,
     Controls(usize),
-    Details(EventKey, usize, bool),
+    Details(EventKey, Option<DetailsAction>, bool),
     StartOver(WatchOption, usize, bool),
 }
 
@@ -127,6 +127,7 @@ pub(crate) struct SportsStore {
     refresh: Signal<u64>,
     follow_pending: Signal<bool>,
     follow_revision: Signal<u64>,
+    reset_pan: Signal<u64>,
 }
 
 impl SportsStore {
@@ -146,6 +147,7 @@ impl SportsStore {
             refresh: signal(0),
             follow_pending: signal(false),
             follow_revision: signal(0),
+            reset_pan: signal(0),
         }
     }
 
@@ -185,6 +187,10 @@ impl SportsStore {
 
     pub(crate) fn follow_revision(self) -> u64 {
         self.follow_revision.get_untracked()
+    }
+
+    pub(crate) fn pan_reset(self) -> u64 {
+        self.reset_pan.get()
     }
 
     pub(crate) fn window(self) -> Interval {
@@ -319,7 +325,7 @@ impl SportsStore {
         self.panel.set(Pane::Grid);
     }
 
-    pub(crate) fn focus_event(self, row: &RowKey, key: &EventKey) {
+    pub(crate) fn focus_event(self, row: &RowKey, key: &EventKey) -> bool {
         let events = self.group_events(&self.focus.get_untracked().group);
         if let Some(row) = sports::rows(&events).into_iter().find(|r| &r.key == row)
             && let Some(event) = row.events.iter().find(|event| &event.key == key)
@@ -330,7 +336,9 @@ impl SportsStore {
             if !already_focused {
                 self.focus.update(|focus| focus.select(&row, event));
             }
+            return true;
         }
+        false
     }
 
     fn reconcile(self) {
@@ -363,6 +371,8 @@ impl SportsStore {
             }
             Control::Now => {
                 self.select_group(self.focus.get_untracked().group);
+                self.reset_pan
+                    .update(|reset| *reset = reset.wrapping_add(1));
             }
             Control::Search => self.hooks.with(|hooks| (hooks.open_search)()),
             Control::Scores => self.scores.update(|scores| {
@@ -419,7 +429,7 @@ impl SportsStore {
 
     pub(crate) fn show_details(self, event: EventKey, failed: bool) {
         if self.open.get_untracked() {
-            self.panel.set(Pane::Details(event, 0, failed));
+            self.panel.set(Pane::Details(event, None, failed));
         }
     }
 
@@ -612,14 +622,15 @@ impl SportsStore {
                     _ => {}
                 }
             }
-            Pane::Details(event, at, failed) => {
+            Pane::Details(event, selected, failed) => {
                 let actions = self.details_actions(&event);
+                let at = details_index(&actions, selected.as_ref());
                 match action {
-                    Action::MoveUp | Action::MoveDown => self.panel.set(Pane::Details(
-                        event,
-                        neighbor(at, actions.len(), action == Action::MoveDown),
-                        failed,
-                    )),
+                    Action::MoveUp | Action::MoveDown => {
+                        let at = neighbor(at, actions.len(), action == Action::MoveDown);
+                        self.panel
+                            .set(Pane::Details(event, actions.get(at).cloned(), failed));
+                    }
                     Action::Select => {
                         if let Some(action) = actions.get(at) {
                             self.details_action(action.clone());
@@ -662,6 +673,17 @@ fn toggle_follow(followed: bool) -> FollowState {
         FollowState::Unfollowed
     } else {
         FollowState::Following
+    }
+}
+
+/// Keep an exact menu choice by identity. A removed choice returns to the guide action.
+pub(crate) fn details_index(actions: &[DetailsAction], selected: Option<&DetailsAction>) -> usize {
+    match selected {
+        Some(selected) => actions
+            .iter()
+            .position(|action| action == selected)
+            .unwrap_or(actions.len().saturating_sub(1)),
+        None => 0,
     }
 }
 

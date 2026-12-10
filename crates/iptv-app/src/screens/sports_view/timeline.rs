@@ -16,7 +16,7 @@ use crate::theme::BRIGHT_TEXT;
 
 const TEAM_WIDTH: f32 = 198.0;
 const MINUTE: i64 = 60;
-const VIEW_SECONDS: f32 = 3.0 * 60.0 * 60.0;
+const VIEW_SECONDS: f32 = 4.0 * 60.0 * 60.0;
 const TICK_STEP: i64 = 30 * MINUTE;
 const DRAG_SLOP: f32 = 8.0;
 const WHEEL_PAD: f32 = 20_000.0;
@@ -161,8 +161,8 @@ pub(super) fn grid(
         if w <= 0.0 {
             return;
         }
-        let group_changed =
-            previous.with(|last| last.replace(focus.group.clone()).as_ref() != Some(&focus.group));
+        let at = (focus.group.clone(), store.pan_reset());
+        let group_changed = previous.with(|last| last.replace(at.clone()).as_ref() != Some(&at));
         untracked(|| {
             let anchor = position.or_else(|| projection.with(|p| p.offset(store.now())));
             if let Some(anchor) = anchor {
@@ -248,11 +248,12 @@ fn ruler(
                 .child(
                     text(move || {
                         let shown = viewport.left_instant();
-                        format!(
-                            "{}  {}",
-                            crate::kit::clock::date_only(shown),
-                            crate::kit::clock::time_only(store.now()),
-                        )
+                        let date = crate::kit::clock::date_only(shown);
+                        if crate::wiring::settings::font_factor() > 1.0 {
+                            date
+                        } else {
+                            format!("{}  {}", date, crate::kit::clock::time_only(store.now()))
+                        }
                     })
                     .font_family(SANS)
                     .text_size(move || size.text_px(RULER))
@@ -272,7 +273,6 @@ fn ruler(
                     } else {
                         TICK_STEP
                     };
-                    let now = store.now();
                     let scale = viewport.scale();
                     let inset = size.of(look::TICK_INSET);
                     let width = viewport.width.get();
@@ -320,6 +320,7 @@ struct Tick {
     instant: i64,
     x: f32,
     width: f32,
+    date: bool,
 }
 
 fn ruler_parts(
@@ -352,7 +353,8 @@ fn ruler_parts(
                 ticks.push(Tick {
                     instant: at,
                     x: left,
-                    width: (2 * step) as f32 * scale,
+                    width: (2 * step).min(end - at) as f32 * scale,
+                    date: true,
                 });
                 at = at.saturating_add(step);
             }
@@ -364,11 +366,21 @@ fn ruler_parts(
                     break;
                 }
                 if left >= -step as f32 * scale {
+                    let local_day = |instant: i64| {
+                        let shift = i64::from(crate::kit::clock::offset_minutes(instant)) * MINUTE;
+                        (instant + shift).div_euclid(24 * 60 * MINUTE)
+                    };
+                    let date = local_day(at - step) != local_day(at);
+                    let extent = if date { 2 * step } else { step };
                     ticks.push(Tick {
                         instant: at,
                         x: left,
-                        width: step.min(end - at) as f32 * scale,
+                        width: extent.min(end - at) as f32 * scale,
+                        date,
                     });
+                    if date {
+                        at += step;
+                    }
                 }
                 at += step;
             }
@@ -517,8 +529,9 @@ fn game(
         .on_press(press)
         .on_context_menu(move |_: &nsh_core::ContextMenuEvent| {
             touch.notify();
-            store.focus_event(&context_row, &event_for_menu);
-            store.show_details(event_for_menu.clone(), false);
+            if store.focus_event(&context_row, &event_for_menu) {
+                store.show_details(event_for_menu.clone(), false);
+            }
         })
         .child(
             look::program_title(size, move || title.clone())
@@ -528,8 +541,9 @@ fn game(
 
 fn click(store: SportsStore, touch: TouchHook, row: &RowKey, key: &EventKey) {
     touch.notify();
-    store.focus_event(row, key);
-    store.activate_focused();
+    if store.focus_event(row, key) {
+        store.activate_focused();
+    }
 }
 
 fn memo_geometry(viewport: Viewport, interval: Option<Interval>, index: usize) -> Memo<(f32, f32)> {
