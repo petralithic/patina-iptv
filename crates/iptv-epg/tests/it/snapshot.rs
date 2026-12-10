@@ -27,7 +27,7 @@ fn guide() -> GuideStore {
     high.push_program(XmltvProgram {
         channel: "one.ex".into(),
         start: T0 + H,
-        stop: None,
+        stop: Some(T0 + 2 * H),
         title: "Weather".into(),
         broadcast: Broadcast::New,
         ..XmltvProgram::default()
