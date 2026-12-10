@@ -733,6 +733,41 @@ fn playlist_visibility_is_applied_across_consecutive_save_sequences() {
 }
 
 #[test]
+fn disabling_a_reenabled_playlist_while_it_opens_leaves_the_guide_empty() {
+    run_with_boundary_holds(
+        "disabling_a_reenabled_playlist_while_it_opens_leaves_the_guide_empty",
+        || {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            let server = Server::new(now);
+            let host = Host::new();
+            let owner = &host.owner;
+            let (_, channel) = import_fixture(&host, &server, now);
+            let source = channel.source;
+            host.drive(data::hide_playlist(owner, source)).unwrap();
+            assert_eq!(owner.schedule().channel_count(), 0);
+
+            let opening = iptv_runtime::boundary_delay::hold_next(
+                "stored_opening_source",
+                &source.0.to_string(),
+            );
+            host.drive(data::toggle_playlist_visibility(owner, source))
+                .unwrap();
+            host.until(|| opening.is_entered());
+            let finished = owner.pending_import_completion(source).unwrap();
+            host.drive(data::hide_playlist(owner, source)).unwrap();
+            opening.release();
+            host.drive(finished);
+
+            assert_eq!(owner.shown_source(), None);
+            assert_eq!(owner.schedule().channel_count(), 0);
+        },
+    );
+}
+
+#[test]
 fn a_failed_visibility_save_keeps_the_last_saved_choice_in_the_guide() {
     run_with_boundary_holds(
         "a_failed_visibility_save_keeps_the_last_saved_choice_in_the_guide",
