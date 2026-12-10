@@ -14,9 +14,16 @@ use crate::{Headless, personalization::step};
 pub(super) const FOCUSED_GAME: &str = "sports-focused-event";
 
 pub(super) fn shows_text(screen: &nsh_testing::Screen, id: &str, expected: &str) -> bool {
-    screen.layout_nodes().iter().any(|node| {
+    let nodes = screen.layout_nodes();
+    let Some(target) = nodes
+        .iter()
+        .find(|node| !node.hidden && node.test_id.as_deref() == Some(id))
+    else {
+        return false;
+    };
+    nodes.iter().any(|node| {
         !node.hidden
-            && node.test_id.as_deref() == Some(id)
+            && (node.id == target.id || node.parent == target.id)
             && node
                 .text
                 .as_ref()

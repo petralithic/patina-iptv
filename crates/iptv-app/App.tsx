@@ -1,16 +1,16 @@
 import { mount } from "nsh";
 import { Window } from "nsh/desktop";
 import { App, SportsUi } from "iptv-rs/native";
-import { Guide } from "./sports-ui/Guide";
+import { SportsScene } from "./sports-ui/SportsScene";
 
-const guide = await SportsUi.guide();
+const scene = await SportsUi.scene();
 
 mount(() => (
     <>
         {/* Patina's Rust root creates and owns the desktop windows. */}
         <Window id="patina-scene-host" open={false} />
-        <App sportsGuideTsx>
-            <Guide snapshot={guide()} onAction={SportsUi.action} />
+        <App sportsSceneTsx>
+            <SportsScene snapshot={scene()} onAction={SportsUi.sceneAction} />
         </App>
     </>
 ));

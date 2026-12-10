@@ -73,7 +73,23 @@ fn launch(home: Home, server: &Server, archive: bool) -> Fixture {
                 )
                 .unwrap();
         },
-        |config| config.environment.idiom = Idiom::Tv,
+        |config| {
+            config.environment.idiom = Idiom::Tv;
+            #[cfg(all(
+                feature = "sports-hub-tsx",
+                any(target_os = "linux", target_os = "macos", windows)
+            ))]
+            {
+                config.app = nsh_engine::Bundle::source(
+                    include_str!(concat!(env!("OUT_DIR"), "/patina.js")).to_owned(),
+                )
+                .into();
+                config.ui_sets.extend([
+                    nsh_base::registry_of([nsh_base::parts::core as nsh_base::parts::Part]),
+                    iptv_app::registry(),
+                ]);
+            }
+        },
         |_| {},
     );
     step(fixture.app.wait_for_within("text:Generated live", WAIT));
@@ -135,6 +151,10 @@ fn watching_a_verified_airing_previews_then_promotes_and_back_restores_the_game(
     step(app.press_key("enter"));
     step(app.wait_for_gone("id:sports-screen", WAIT));
     assert_eq!(iptv_app::player_opens(0), sports);
+    // Fullscreen opens the standard playing panel. Back dismisses it before
+    // returning to the guide, just as it does in Live TV.
+    step(app.back());
+    assert!(!app.screen().matches("id:sports-screen").unwrap());
     step(app.back());
     wait_for_text(app, FOCUSED_GAME, CURRENT_GAME, WAIT);
     assert_eq!(iptv_app::player_opens(0), sports);
