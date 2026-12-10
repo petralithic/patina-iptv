@@ -108,13 +108,17 @@ under Settings.
   Patina starts: All channels (the default) or Favorites. Favorites needs a
   favorite in the playlist shown; without one the guide opens on All
   channels. All playlists load one at a time, so until a row is picked
-  each one that loads may bring the first favorites. A channel resumed at
-  start still chooses its own list, as above: one Favorites lacks takes the
-  guide back to All channels (#773).
+  each one that loads may bring the first favorites; a startup PIN picks no
+  row, and once a row is picked the guide stays put through later playlist
+  changes. A channel resumed at start still chooses its own list, as above:
+  one Favorites lacks takes the guide back to All channels, or to the
+  channel's own group when All channels is hidden (#773).
 - **Now:** with **Channel numbers** off (`guide.show_channel_numbers`) no
   channel's name carries its number: the guide's rows, the channel list,
   the banner and info card, the play bar, multiview's tiles and picker, the
-  History chooser, the swipe-to-zap preview and search results. Typed
+  History chooser (numbered from the current catalog, so a refresh while
+  it is open shows each channel's number now, or none if it is gone), the
+  swipe-to-zap preview and search results. Typed
   numbers still tune (#773).
 - **Planned:** the same destinations in every layout class. A compact window
   may present them differently (for example a collapsed rail), but never drops

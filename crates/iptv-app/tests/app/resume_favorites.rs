@@ -259,6 +259,41 @@ fn a_resumed_channel_that_is_not_a_favorite_returns_to_all_channels_over_favorit
     lands_in(&mut app, "All channels", "Local C");
 }
 
+/// Entering the PIN of a locked resumed channel picks no row: the guide
+/// still returns it to All channels over Favorites first.
+#[test]
+fn a_locked_channel_that_is_not_a_favorite_returns_to_all_channels_over_favorites_first() {
+    let Some(home) = isolated!() else { return };
+    let before = iptv_app::player_opens(0);
+    let mut app = launch(
+        &home,
+        Setup {
+            locked: true,
+            opens_on_favorites: true,
+            ..Setup::new(Favorite::Not)
+        },
+    );
+    unlock(&mut app);
+    playing(&mut app, before);
+    to_guide(&mut app);
+    lands_in(&mut app, "All channels", "Local C");
+}
+
+/// Without an All channels category, the resumed channel's own group.
+#[test]
+fn without_all_channels_a_resumed_channel_returns_to_its_group_over_favorites_first() {
+    let Some(home) = isolated!() else { return };
+    let mut app = resume(
+        &home,
+        Setup {
+            offer_all: false,
+            opens_on_favorites: true,
+            ..Setup::new(Favorite::Not)
+        },
+    );
+    lands_in(&mut app, "Sport", "Local C");
+}
+
 #[test]
 fn another_playlists_favorite_returns_to_all_playlists_over_favorites_first() {
     let Some(home) = isolated!() else { return };

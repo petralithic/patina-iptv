@@ -604,7 +604,10 @@ fn key_event(
             );
         }
         crate::playback::browse_playback::activity(ui);
-        crate::guide::lists::claim_row(ui);
+        // A PIN typed over the guide picks no row of it.
+        if crate::wiring::navigation::top_overlay(ui) != Some(Overlay::Parental) {
+            crate::guide::lists::claim_row(ui);
+        }
     }
     // Menu has no hold by default: held, its repeats would close and reopen
     // what its press opened (a menu, the play bar). A Menu press waiting to

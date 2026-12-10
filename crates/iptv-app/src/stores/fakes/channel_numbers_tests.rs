@@ -35,14 +35,7 @@ fn an_open_history_drops_its_numbers_when_they_are_turned_off() {
         let shown = signal(true);
         let mut hooks = chooser::hooks();
         hooks.channel_number = Rc::new(move |channel| shown.get().then_some(channel as u32 + 1));
-        let port = chooser::FakeChooserPort {
-            history: vec![HistoryItem {
-                channel: 4,
-                name: "Local E".into(),
-                listing: None,
-                key: "e".into(),
-            }],
-        };
+        let port = history_of_local_e();
         let store = ChooserStore::new(port, NoTasks, hooks);
         store.open(Kind::History);
         (store, shown)
@@ -50,6 +43,44 @@ fn an_open_history_drops_its_numbers_when_they_are_turned_off() {
     let label = || store.row(0).unwrap().label;
     assert!(label().starts_with("5  Local E · "), "{}", label());
     shown.set(false);
+    assert!(label().starts_with("Local E · "), "{}", label());
+    owner.dispose();
+}
+
+/// A History of Local E, channel 4 of the catalog by its key.
+fn history_of_local_e() -> chooser::FakeChooserPort {
+    let port = chooser::FakeChooserPort {
+        history: vec![HistoryItem {
+            name: "Local E".into(),
+            listing: None,
+            key: "e".into(),
+        }],
+        ..Default::default()
+    };
+    port.channels.borrow_mut().insert("e".into(), 4);
+    port
+}
+
+/// A refresh that moves or removes the channel while the History is open:
+/// the number is the channel's in the catalog now, or none.
+#[test]
+fn an_open_history_numbers_its_channels_in_the_current_catalog() {
+    let runtime = Runtime::default();
+    let _entered = runtime.enter();
+    let port = history_of_local_e();
+    let channels = Rc::clone(&port.channels);
+    let (owner, store) = create_root(|| {
+        let mut hooks = chooser::hooks();
+        hooks.channel_number = Rc::new(|channel| Some(channel as u32 + 1));
+        let store = ChooserStore::new(port, NoTasks, hooks);
+        store.open(Kind::History);
+        store
+    });
+    let label = || store.row(0).unwrap().label;
+    assert!(label().starts_with("5  Local E · "), "{}", label());
+    channels.borrow_mut().insert("e".into(), 7);
+    assert!(label().starts_with("8  Local E · "), "{}", label());
+    channels.borrow_mut().clear();
     assert!(label().starts_with("Local E · "), "{}", label());
     owner.dispose();
 }
