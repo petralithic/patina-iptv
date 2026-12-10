@@ -176,10 +176,14 @@ fn encode(bytes: &[u8]) -> Option<String> {
     }
     // All native SVG paths use nsh_core::svg: its resolver resolves neither
     // external URLs/files nor embedded image hrefs. Data URIs preserve SVG.
-    Some(format!(
+    Some(data_uri(bytes))
+}
+
+pub(crate) fn data_uri(bytes: &[u8]) -> String {
+    format!(
         "data:image/octet-stream;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(bytes)
-    ))
+    )
 }
 /// A recycled view changes its URL reactively; a late response must never
 /// overwrite the new channel's artwork. Queueing and network work are bounded.

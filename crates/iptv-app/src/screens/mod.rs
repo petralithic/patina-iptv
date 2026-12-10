@@ -7,5 +7,6 @@ pub(crate) mod parental_view;
 pub(crate) mod recordings_view;
 pub(crate) mod search_view;
 pub(crate) mod settings_view;
+pub(crate) mod sports_view;
 pub(crate) mod updates_view;
 pub(crate) mod vod_view;

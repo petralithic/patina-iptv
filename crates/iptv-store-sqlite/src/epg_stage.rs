@@ -67,6 +67,7 @@ pub(crate) const SCHEMA: &str = "
         season INTEGER,
         episode INTEGER,
         description TEXT,
+        flags INTEGER NOT NULL,
         PRIMARY KEY (ch, start)
     ) WITHOUT ROWID;";
 

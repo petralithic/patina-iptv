@@ -60,6 +60,7 @@ pub mod recordings;
 #[cfg(not(feature = "native"))]
 #[path = "recordings_unavailable.rs"]
 pub mod recordings;
+pub mod sports;
 pub mod sync;
 pub mod vod;
 pub use error::Error;
@@ -216,6 +217,10 @@ impl Runtime {
 }
 
 impl Runtime {
+    fn sports_state(&self) -> &sports::State {
+        self.catalog.sports()
+    }
+
     /// Private storage captured when this owner was constructed.
     pub fn data_dir(&self) -> &std::path::Path {
         self.store.directory()
@@ -285,6 +290,7 @@ impl Runtime {
         // A Recently added sort still running must not hold the analysis
         // lane's teardown barrier.
         self.vod.cancel_discovery();
+        self.sports_state().quiesce();
         self.lifecycle.shutdown_requested().set(true);
         self.close_cast();
         let drained = self
@@ -396,6 +402,7 @@ impl Runtime {
 
 impl Drop for Runtime {
     fn drop(&mut self) {
+        self.sports_state().quiesce();
         // An abandoned reply can leave its discovery query on the analysis lane.
         // Cancel it before fallback draining waits for that lane's barrier.
         self.vod.cancel_discovery();

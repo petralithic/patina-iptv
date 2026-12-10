@@ -51,7 +51,7 @@ use iptv_presentation::multiview::{Key, Limits, Outcome};
 use iptv_runtime::model::LiveViewingCapacity;
 use nsh_core::prelude::*;
 
-use crate::root::multiview::{MultiviewCommand, MultiviewStep};
+use crate::root::multiview::{MultiviewCommand, MultiviewStep, State};
 use crate::{Playback, ViewMode};
 
 pub use lifecycle::{bind, follow};
@@ -229,6 +229,100 @@ pub fn tile_rect(owner: Owner, index: usize) -> Option<(f32, f32, f32, f32)> {
 pub fn surface_rect(owner: Owner, surface: usize) -> Option<(f32, f32, f32, f32)> {
     let tile = crate::root::multiview::tile_on(owner, surface)?;
     tile_rect(owner, tile)
+}
+
+/// Preflights a secondary surface for the selected Sports airing. The runtime
+/// still has to admit viewing and prepare the exact airing on this surface.
+pub(crate) fn sports_surface(ui: Owner, channel: usize) -> Option<usize> {
+    sports_state(ui)?
+        .verified_surface(&channel)
+        .filter(|&surface| surface > 0)
+}
+
+/// Installs an admitted Sports tile without starting any player. Verify that the
+/// preflight surface is still free after the runtime's asynchronous preparation.
+pub(crate) fn commit_sports_tile(ui: Owner, channel: usize, surface: usize) -> bool {
+    let Some(mut state) = sports_state(ui) else {
+        return false;
+    };
+    if surface == 0 || state.add_verified(channel) != Some(surface) {
+        return false;
+    }
+    batch(|| {
+        if !crate::root::multiview::commit_sports_state(ui, state) {
+            return false;
+        }
+        crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPaused(false));
+        crate::root::panels::command(ui, crate::root::panels::PanelCommand::Hide);
+        crate::root::play_bar::hide(ui);
+        crate::root::chrome::apply(
+            ui,
+            crate::root::chrome::ChromeCommand::ApplyMode(
+                crate::kit::mode::Action::EnterFullscreen,
+            ),
+        );
+        true
+    })
+}
+
+fn sports_state(ui: Owner) -> Option<State> {
+    if !ui.is_live()
+        || crate::root::player::surface(ui) != Some(0)
+        || crate::root::player::playback(ui) != Playback::Live
+        || crate::root::cast::is_remote(ui)
+        || crate::root::cast::is_busy(ui)
+        || crate::root::cast::local_blocked(ui)
+    {
+        return None;
+    }
+    let player = crate::root::player::try_player(ui)?;
+    let main = player.main();
+    if player.vod.with(Option::is_some)
+        || player.recorded.with(Option::is_some)
+        || !main.native_published()
+        || !main.health.with(|health| {
+            matches!(
+                health.phase(),
+                iptv_presentation::playback_health::Phase::Playing
+            )
+        })
+    {
+        return None;
+    }
+    let current = crate::root::player::playing(ui)?;
+    let area = ui.run(crate::kit::viewport::size);
+    // The prospective tile can belong to a different account in Combined.
+    // Apply device constraints here and leave source limits to final admission.
+    let MultiviewOffer::Tiles(decoders) = iptv_presentation::capabilities::multiview_offer(
+        ui.run(crate::wiring::device::current),
+        area.width.0 > area.height.0,
+        None,
+        crate::wiring::capture_limits::now().metered,
+    ) else {
+        return None;
+    };
+    let windows = window_surfaces(ui);
+    if let Some(state) = crate::root::multiview::state(ui) {
+        if state.limits().decoders > decoders
+            || state
+                .tile_on(0)
+                .is_none_or(|at| state.tiles()[at].channel != current)
+        {
+            return None;
+        }
+        return Some(state.beside(windows));
+    }
+
+    let mut state = State::open(
+        current,
+        Limits {
+            decoders,
+            connections: account_streams(ui),
+        },
+    )
+    .beside(windows);
+    state.set_paused(0, crate::root::player::paused(ui));
+    Some(state)
 }
 
 /// The play bar's or the control row's Multiview: the playing channel
