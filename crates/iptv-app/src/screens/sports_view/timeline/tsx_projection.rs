@@ -18,6 +18,8 @@ use crate::sports_ui::{
     GuideSegment, GuideSnapshot, GuideTick, GuideUnscheduled, GuideUnscheduledProgram,
 };
 
+use crate::stores::sports::artwork::TeamArtwork;
+
 #[derive(Clone, Copy, Default, PartialEq)]
 struct ScrollRevision(u64);
 
@@ -273,7 +275,7 @@ fn build_rows(
     rows: &[TeamRow],
     store: SportsStore,
 ) {
-    let artwork = super::super::team_artwork::TeamArtwork::current();
+    let artwork = TeamArtwork::current();
     let scores = store.scores();
     let window = band.window();
     for row in rows {

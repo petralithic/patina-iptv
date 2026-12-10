@@ -1,4 +1,4 @@
-//! Window-local artwork projection. Views receive vetted raster data only.
+//! Coordinates optional owner-approved artwork for the foreground Sports window.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -14,34 +14,14 @@ use iptv_runtime::{
 };
 use nsh_core::prelude::*;
 
-use crate::stores::sports::SportsStore;
+use crate::stores::sports::{
+    SportsStore,
+    artwork::{Mark, TeamArtwork},
+};
 
 const MAX_TEAM_LOGOS: usize = 12;
 const MAX_INLINE_BYTES: usize = 8 * 1024 * 1024;
 const MARK_REVISION: &str = "team-mark";
-
-#[derive(Clone, Copy)]
-pub(super) struct TeamArtwork(Signal<BTreeMap<TeamKey, Mark>>);
-
-#[derive(Clone, PartialEq, Eq)]
-struct Mark {
-    team: TeamKey,
-    data: Rc<str>,
-}
-
-impl TeamArtwork {
-    pub(super) fn current() -> Option<Self> {
-        use_context()
-    }
-
-    pub(super) fn logo(self, row: &RowKey) -> Option<Rc<str>> {
-        let RowKey::Team(team) = row else {
-            return None;
-        };
-        self.0
-            .with(|logos| logos.get(team).map(|mark| Rc::clone(&mark.data)))
-    }
-}
 
 /// Binds one Sports window to its owner's separately approved artwork cache.
 /// A missing policy or consent leaves rows on their initials.
@@ -58,7 +38,7 @@ pub(crate) fn provide_team_artwork(
     let logos = signal(BTreeMap::new());
     let generation = signal(0_u64);
     let current_policy = stored(None::<ArtworkPolicy>);
-    provide_context(TeamArtwork(logos));
+    TeamArtwork::provide(logos);
     cleanup({
         let cache = cache.clone();
         move || {

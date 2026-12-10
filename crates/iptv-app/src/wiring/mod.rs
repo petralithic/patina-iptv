@@ -18,4 +18,5 @@ pub(crate) mod runtime_wiring;
 pub(crate) mod settings;
 pub(crate) mod settings_offer;
 pub(crate) mod settings_wiring;
+pub(crate) mod sports_artwork;
 pub(crate) mod tasks;

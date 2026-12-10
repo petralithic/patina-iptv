@@ -1,5 +1,7 @@
 //! Window-local Sports navigation, reading owner-published fixture and lineup snapshots.
 
+pub(crate) mod artwork;
+
 use std::collections::BTreeSet;
 use std::rc::Rc;
 

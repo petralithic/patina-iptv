@@ -8,7 +8,6 @@ use iptv_core::sports::{Event, EventKey, Interval};
 use iptv_presentation::sports::{GroupKey, RowKey, Timeline, rows};
 use nsh_core::prelude::*;
 
-use super::team_artwork::TeamArtwork;
 use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::{CHANNEL, MEDIUM, RULER, SANS};
 use crate::kit::guide_appearance::{self as look, Look};
@@ -16,7 +15,7 @@ use crate::kit::i18n::tr;
 use crate::kit::list_rows::ROW;
 use crate::kit::scale::Scale;
 use crate::kit::sports_words::{event_time, sport_title};
-use crate::stores::sports::{Pane, SportsStore};
+use crate::stores::sports::{Pane, SportsStore, artwork::TeamArtwork};
 use crate::theme::BRIGHT_TEXT;
 
 const TEAM_WIDTH: f32 = 198.0;
