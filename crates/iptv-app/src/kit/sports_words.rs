@@ -77,7 +77,7 @@ pub(crate) fn league_name(league: &LeagueKey) -> &str {
         "ncaaf" => "NCAAF",
         "nhl" => "NHL",
         "soccer" => tr("Soccer"),
-        "other" => tr("Other sports"),
+        "other" | "other-sports" => tr("Other sports"),
         name => name,
     }
 }

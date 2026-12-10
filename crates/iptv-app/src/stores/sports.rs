@@ -674,7 +674,7 @@ impl SportsStore {
                 actions.push(DetailsAction::Follow(SportsFollow::Team(team.key), state));
             }
             // Unidentified feed listings can be browsed but have no durable league target.
-            if event.league.0 != "other" {
+            if !matches!(event.league.0.as_str(), "other" | "other-sports") {
                 let state = toggle_follow(snapshot.follows.leagues.contains(&event.league));
                 actions.push(DetailsAction::Follow(
                     SportsFollow::League(event.league),
