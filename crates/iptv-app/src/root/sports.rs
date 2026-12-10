@@ -12,7 +12,8 @@ use iptv_import::CancelToken;
 use iptv_presentation::search::SportsHit;
 use iptv_runtime::inspection::InspectionControl;
 use iptv_runtime::sports::fixtures::{
-    ArtworkPolicy, EspnNbaEndpoints, FixtureConsent, FixtureCoverage, FixtureWindow,
+    ArtworkPolicy, EspnNbaEndpoints, FixtureConsent, FixtureCoverage, FixtureSnapshot,
+    FixtureWindow,
 };
 use iptv_runtime::sports::{SportsOption, SportsSnapshot};
 use nsh_core::prelude::*;
@@ -453,6 +454,7 @@ fn bind_fixtures(
 ) -> Signal<u64> {
     let changed = signal(0_u64);
     let minute = computed(move || clock.get().div_euclid(60));
+    let last = stored(FixtureSnapshot::default());
     effect(move || {
         let is_visible = visible.get();
         runtime.set_sports_fixtures_visible(is_visible);
@@ -468,10 +470,16 @@ fn bind_fixtures(
         };
         let runtime = Rc::clone(&runtime);
         crate::wiring::tasks::spawn_in_app(async move {
-            let before = runtime.cached_sports_fixtures(&window, now);
             let _ = runtime.refresh_sports_fixtures(window.clone(), now).await;
+            let current = runtime.cached_sports_fixtures(&window, now);
             if untracked(|| visible.try_get()) == Some(true)
-                && runtime.cached_sports_fixtures(&window, now) != before
+                && last.try_with(|previous| {
+                    if *previous == current {
+                        return false;
+                    }
+                    *previous = current;
+                    true
+                }) == Some(true)
                 && let Some(revision) = untracked(|| changed.try_get())
             {
                 changed.try_set(revision.wrapping_add(1));

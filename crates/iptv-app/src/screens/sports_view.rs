@@ -439,7 +439,7 @@ fn preview_label(store: SportsStore, fixture_art: bool, label: impl Fn() -> Stri
 }
 
 fn watch_summary(store: SportsStore, event: &Event) -> String {
-    store.choices(&event.key).first().map_or_else(
+    let watch = store.choices(&event.key).first().map_or_else(
         || tr("No verified local channel").to_owned(),
         |choice| {
             format!(
@@ -448,7 +448,18 @@ fn watch_summary(store: SportsStore, event: &Event) -> String {
                 watch_label(choice.option.status),
             )
         },
-    )
+    );
+    let snapshot = store.snapshot();
+    if snapshot.fixture_only.contains(&event.key)
+        && snapshot.fixture_freshness == FixtureCoverage::Stale
+    {
+        format!(
+            "{watch} · {}",
+            tr("Fixture coverage is incomplete or out of date")
+        )
+    } else {
+        watch
+    }
 }
 
 fn choice_label(store: SportsStore, choice: &Choice) -> String {
