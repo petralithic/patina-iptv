@@ -85,10 +85,14 @@ impl<'a> Case<'a> {
     }
 
     fn evidence(&self, now: i64) -> SportsEvidence {
+        self.evidence_with_category(now, None)
+    }
+
+    fn evidence_with_category(&self, now: i64, category: Option<&str>) -> SportsEvidence {
         let channel = self.channel_ref();
         let mut airings = Vec::new();
         if self.scenario != "no-guide" {
-            let xml = self.xmltv();
+            let xml = self.xmltv(category);
             let mut parsed = parse_xmltv(xml.as_bytes(), ParseOptions::default()).unwrap();
             assert_eq!(parsed.programs.len(), 1, "one listing in {}", self.id);
             let program = parsed.programs.pop().unwrap();
@@ -139,7 +143,7 @@ impl<'a> Case<'a> {
         }
     }
 
-    fn xmltv(&self) -> String {
+    fn xmltv(&self, category: Option<&str>) -> String {
         let start = format_xmltv_time(self.start());
         let stop = if self.scenario == "missing-stop" {
             String::new()
@@ -155,9 +159,12 @@ impl<'a> Case<'a> {
             "none" => "",
             _ => panic!("unknown XMLTV mark for {}", self.id),
         };
+        let category = category
+            .map(|category| format!("<category>{}</category>", xml_text(category)))
+            .unwrap_or_default();
         format!(
             "<tv><programme channel=\"generated-station\" start=\"{start}\"{stop}>\
-             <title>{}</title><desc>{}</desc>{marker}</programme></tv>",
+             <title>{}</title><desc>{}</desc>{category}{marker}</programme></tv>",
             xml_text(self.title),
             xml_text(self.description),
         )
@@ -420,4 +427,47 @@ fn frozen_corpus_reports_matching_quality() {
             score.missed,
         );
     }
+}
+
+#[test]
+fn xmltv_category_refines_fixture_scope_without_overriding_a_conflict() {
+    let now = KICKOFF + MINUTE;
+    let window = Interval::new(now - DAY, now + DAY).unwrap();
+    let case = Case {
+        id: "xmltv-category-scope",
+        eligible: true,
+        scenario: "ordinary",
+        league: "champions-league",
+        away: "North London",
+        home: "Royal Capital",
+        channel: "Generated sport coverage",
+        title: "North London vs Royal Capital",
+        description: "",
+        offset: 0,
+        xmltv_mark: "live",
+    };
+    let (target, observed) = case.fixtures(window);
+    let retrieval = super::retrieval::Retrieval::new(observed.fresh_records());
+
+    let watch = |case: &Case<'_>, category| {
+        let evidence = case.evidence_with_category(now, Some(category));
+        assert_eq!(evidence.airings[0].category, category);
+        local::project_with_fixtures(evidence, window, now, &retrieval, |_| {
+            Ok::<_, Infallible>(false)
+        })
+        .unwrap()
+        .0
+        .options
+        .into_iter()
+        .filter(|choice| choice.option.status == WatchStatus::Confirmed)
+        .map(|choice| choice.option.event)
+        .collect::<Vec<_>>()
+    };
+
+    assert_eq!(watch(&case, "Soccer"), vec![target]);
+    let explicit = Case {
+        title: "UEFA Champions League - North London vs Royal Capital",
+        ..case
+    };
+    assert!(watch(&explicit, "NBA").is_empty());
 }
