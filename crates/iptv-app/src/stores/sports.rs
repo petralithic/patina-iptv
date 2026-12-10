@@ -982,19 +982,6 @@ pub(crate) fn is_upcoming(event: &Event, now: i64) -> bool {
         .is_some_and(|interval| interval.start() >= now)
 }
 
-pub(crate) fn league_name(league: &LeagueKey) -> &str {
-    match league.0.as_str() {
-        "nba" => "NBA",
-        "nfl" => "NFL",
-        "mlb" => "MLB",
-        "ncaaf" => "NCAAF",
-        "nhl" => "NHL",
-        "soccer" => crate::kit::i18n::tr("Soccer"),
-        "other" => crate::kit::i18n::tr("Other sports"),
-        name => name,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};

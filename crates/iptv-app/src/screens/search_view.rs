@@ -16,6 +16,7 @@ use crate::kit::fonts::{CAPTION, CONDENSED, SANS};
 use crate::kit::i18n::{tr, trf};
 use crate::kit::list_rows::{self, Mark, ROW, ROW_TWO};
 use crate::kit::scale::Scale;
+use crate::kit::sports_words::{event_time, league_name, sport_title, watch_label};
 use crate::kit::ui_kit;
 use crate::stores::search::{LIMIT, ProgramSearch, SearchStore};
 
@@ -463,7 +464,7 @@ fn result_row(
     let mark = move || mark(kit, focused());
     let line1 = move || match item() {
         Some((ResultId::Sports(_), _)) => sports()
-            .map(|hit| super::sports_view::sport_title(&hit.event))
+            .map(|hit| sport_title(&hit.event))
             .unwrap_or_default(),
         Some((ResultId::Channel(id), _)) => store
             .channel_row_info(&id)
@@ -477,11 +478,8 @@ fn result_row(
             .map(|hit| {
                 format!(
                     "{} · {}",
-                    crate::stores::sports::league_name(&hit.event.league),
-                    super::sports_view::event_time(
-                        &hit.event,
-                        iptv_presentation::sports::Scores::Hidden
-                    )
+                    league_name(&hit.event.league),
+                    event_time(&hit.event, iptv_presentation::sports::Scores::Hidden)
                 )
             })
             .unwrap_or_default(),
@@ -498,10 +496,7 @@ fn result_row(
     let marker = move || match item() {
         Some((ResultId::Sports(_), _)) => sports().map_or_else(String::new, |hit| {
             hit.watch
-                .map_or_else(
-                    || tr("No verified local channel"),
-                    super::sports_view::watch_label,
-                )
+                .map_or_else(|| tr("No verified local channel"), watch_label)
                 .to_owned()
         }),
         Some((_, Some(h))) => badge(&h),

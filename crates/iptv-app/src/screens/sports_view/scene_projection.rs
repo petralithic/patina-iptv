@@ -5,20 +5,23 @@ use iptv_presentation::sports::GroupKey;
 use nsh_core::prelude::*;
 
 use super::{
-    GROUP_WIDTH, Preview, choice_label, control_label, details_label, empty_label, event_time,
-    group_label, next_followed, next_label, preview_label, sport_title, timeline, watch_summary,
+    GROUP_WIDTH, Preview, choice_label, control_label, details_label, empty_label, group_label,
+    next_followed, next_label, preview_label, timeline, watch_summary,
 };
 use crate::kit::{
     facts::{Kit, TouchHook},
     i18n::tr,
     layout::GuideHeader,
     scale::Scale,
+    sports_words::{event_time, league_name, sport_title},
 };
 use crate::sports_ui::{
     self, GuidePalette, GuideSnapshot, SceneAction, SceneDialog, SceneDialogKind, SceneEmpty,
     SceneGroup, SceneHeader, ScenePreview, SportsSceneAction, SportsSceneSnapshot,
 };
-use crate::stores::sports::{self, Control, DetailsAction, Pane, PlaybackIntent, SportsStore};
+use crate::stores::sports::{
+    Control, DetailsAction, Pane, PlaybackIntent, SportsStore, details_index,
+};
 use crate::theme::RESTING_ALPHA;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -219,7 +222,7 @@ fn project(
         preview,
         league: event.as_ref().map_or_else(
             || tr("Sports").to_owned(),
-            |event| sports::league_name(&event.league).to_owned(),
+            |event| league_name(&event.league).to_owned(),
         ),
         title: event
             .as_ref()
@@ -309,7 +312,7 @@ fn dialog(store: SportsStore, pane: &Pane, view: &mut Controls<'_>) -> Option<Sc
                 .map(|choice| choice_label(store, choice))
                 .collect();
             let actions = store.details_actions(key);
-            let focus = sports::details_index(&actions, selected.as_ref());
+            let focus = details_index(&actions, selected.as_ref());
             (
                 SceneDialogKind::Details,
                 key,

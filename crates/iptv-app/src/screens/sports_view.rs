@@ -3,8 +3,8 @@
 mod scene_projection;
 mod timeline;
 
-use iptv_core::sports::{Event, EventStatus, WatchOption, WatchStatus};
-use iptv_presentation::sports::{GroupKey, Scores, event_title};
+use iptv_core::sports::{Event, WatchOption};
+use iptv_presentation::sports::{GroupKey, Scores};
 use iptv_runtime::sports::fixtures::FixtureCoverage;
 use iptv_runtime::sports::{FollowState, GuideCoverage, SportsFollow};
 use nsh_core::element::ImageSrc;
@@ -16,8 +16,10 @@ use crate::kit::i18n::{tr, trf};
 use crate::kit::layout::{COLUMN_GAP, GuideHeader, PREVIEW_MARGIN};
 use crate::kit::list_rows::{self, Mark};
 use crate::kit::scale::Scale;
+use crate::kit::sports_words::{event_time, league_name, sport_title, watch_label};
 use crate::stores::sports::{
-    self, Choice, Control, DetailsAction, Pane, PlaybackIntent, ReminderEdit, SportsStore,
+    Choice, Control, DetailsAction, Pane, PlaybackIntent, ReminderEdit, SportsStore, details_index,
+    is_upcoming,
 };
 use crate::theme::{BRIGHT_TEXT, RADIUS, TEXT_SECONDARY_ALPHA};
 use crate::tint;
@@ -193,7 +195,7 @@ fn header(
                         focused.with(|event| {
                             event.as_ref().map_or_else(
                                 || tr("Sports").to_owned(),
-                                |event| sports::league_name(&event.league).to_owned(),
+                                |event| league_name(&event.league).to_owned(),
                             )
                         })
                     })
@@ -369,7 +371,7 @@ fn dialog(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl I
                 Pane::Details(key, selected, _) => {
                     let choices = store.choices(&key);
                     let actions = store.details_actions(&key);
-                    let at = sports::details_index(&actions, selected.as_ref());
+                    let at = details_index(&actions, selected.as_ref());
                     content = content.child(
                         scroll().child(
                             view()
@@ -467,7 +469,7 @@ fn next_followed(store: SportsStore) -> Option<Event> {
     store
         .group_events(&GroupKey::Following)
         .into_iter()
-        .filter(|event| sports::is_upcoming(event, now))
+        .filter(|event| is_upcoming(event, now))
         .min_by_key(|event| event.interval.map(|time| time.start()))
 }
 
@@ -557,66 +559,11 @@ fn secondary(size: Scale, label: impl Fn() -> String + 'static) -> Text {
         .number_of_lines(2)
 }
 
-pub(super) fn sport_title(event: &Event) -> String {
-    let title = event_title(event);
-    if title.is_empty() {
-        tr("Sports airing").to_owned()
-    } else {
-        title
-    }
-}
-
-pub(super) fn event_time(event: &Event, scores: Scores) -> String {
-    let status = match event.status {
-        EventStatus::Scheduled => tr("Upcoming"),
-        EventStatus::Live => tr("Live"),
-        EventStatus::Final => tr("Final"),
-        EventStatus::Postponed => tr("Postponed"),
-        EventStatus::Canceled => tr("Canceled"),
-        EventStatus::Unknown => tr("Time to be announced"),
-    };
-    let when = event.interval.map_or_else(
-        || tr("Time to be announced").to_owned(),
-        |range| {
-            let kickoff = range.start();
-            let offset = crate::kit::clock::offset_minutes(kickoff);
-            let magnitude = offset.unsigned_abs();
-            let sign = if offset < 0 { '−' } else { '+' };
-            let zone = "UTC";
-            let zone = format!("{zone}{sign}{:02}:{:02}", magnitude / 60, magnitude % 60);
-            trf(
-                "{date} · {time} ({zone})",
-                &[
-                    (
-                        "date",
-                        crate::kit::clock::date_only(kickoff).as_str().into(),
-                    ),
-                    (
-                        "time",
-                        crate::kit::clock::time_only(kickoff).as_str().into(),
-                    ),
-                    ("zone", zone.as_str().into()),
-                ],
-            )
-        },
-    );
-    let score = scores
-        .for_event(event)
-        .map_or_else(String::new, |[first, second]| {
-            format!(" · {first}–{second}")
-        });
-    if event.interval.is_none() && event.status == EventStatus::Unknown {
-        when
-    } else {
-        format!("{status} · {when}{score}")
-    }
-}
-
 pub(super) fn group_label(group: &GroupKey) -> String {
     match group {
         GroupKey::Today => tr("Today").to_owned(),
         GroupKey::Following => tr("Following").to_owned(),
-        GroupKey::League(league) => sports::league_name(league).to_owned(),
+        GroupKey::League(league) => league_name(league).to_owned(),
         GroupKey::Edition(edition) => edition.clone(),
     }
 }
@@ -633,15 +580,6 @@ fn control_label(control: Control, store: SportsStore) -> &'static str {
         }
         Control::FixtureData => tr("Turn on NBA fixture data"),
         Control::AddPlaylist => tr("Add a playlist"),
-    }
-}
-
-pub(super) fn watch_label(status: WatchStatus) -> &'static str {
-    match status {
-        WatchStatus::Confirmed => tr("On your channels"),
-        WatchStatus::Possible => tr("Possible feed"),
-        WatchStatus::Stale => tr("Airing needs verification"),
-        WatchStatus::Restricted => tr("Restricted"),
     }
 }
 
@@ -685,7 +623,7 @@ pub(crate) fn details_label(
         ),
         DetailsAction::Follow(target, state) => {
             let name = match target {
-                SportsFollow::League(league) => sports::league_name(league).to_owned(),
+                SportsFollow::League(league) => league_name(league).to_owned(),
                 SportsFollow::Team(team) => store
                     .event(key)
                     .and_then(|event| {
