@@ -415,7 +415,13 @@ press already shows the info card, so the details are its second press rather
 than a new meaning for it; Guide (`KEYCODE_GUIDE`) opens the guide, and the
 colour keys belong to viewers' own bindings. Settings → Remote control offers
 **Program details** as an action for any key over the video (player and play
-bar contexts), for example Green, as a tap or a hold.
+bar contexts), for example Green, as a tap or a hold. Pressed again over the
+details, that key closes them, whatever it does elsewhere in them. A key held
+down when it opens the details does nothing more until it is released.
+
+Info shows its details only over a card that Info itself showed, or over the
+play bar. The card a replay or a seek shows on its own takes one Info press
+first.
 
 ### Info card and its action cards
 
@@ -465,11 +471,16 @@ one applies (for example "Picture in picture · Play a channel first").
 While a live channel plays, on a screen at least 480 points tall, the bar ends
 with a row of recently watched live channels: the runtime's watch history
 (`guide::favorites::recent_channels`, the list Right held opens), newest first,
-up to 15, without the channel on screen. Each tile shows the logo (or the
+up to 15, without the channel playing or blocked channels. It follows the
+history as any window plays a channel or the history is cleared. A zap that
+is still waiting to tune does not change the row. Each tile shows the logo (or the
 number) and the name; a tap or click plays the channel. The row's focus follows
 the channel, not the position: after a channel plays, the row reorders and
-focus stays on the same channel while it is still there. Replays, recordings,
-movies and episodes have no row.
+focus stays on the same channel while it is still there. When the focused
+channel leaves the row, focus moves to the first channel, and OK plays only
+the highlighted channel. Playing a channel from the row closes a chooser or
+program details that the bar opened. Replays, recordings, movies and episodes
+have no row. Each tile's name line grows with the text size.
 
 ### Choosers, menus and dialogs
 

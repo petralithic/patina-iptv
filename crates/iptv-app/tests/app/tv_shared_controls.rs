@@ -853,6 +853,7 @@ fn tv_play_bar_switches_to_a_recently_watched_channel_and_info_opens_details() {
     settings
         .set("general.resume_last_channel", Value::Bool(false))
         .unwrap();
+    settings.set("guide.switch_delay", Value::ms(250)).unwrap();
     let mut fixture = personalization::launch_prepared(
         home,
         settings,
@@ -890,7 +891,16 @@ fn tv_play_bar_switches_to_a_recently_watched_channel_and_info_opens_details() {
         .id;
     step(app.open_guide_groups());
     step(app.press_key("right"));
-    choose_fullscreen(app);
+    // OK tunes the preview once the switch delay passes; OK again, full
+    // screen. The stream opens off the app clock, which stays still.
+    step(app.press_key("enter"));
+    step(app.run_for(Duration::from_millis(250)));
+    step(
+        app.wait_outside("A opens in the preview", Duration::from_secs(5), || {
+            iptv_app::player_has_source(0)
+        }),
+    );
+    step(app.press_key("enter"));
     // OK opens the bar on Play/pause; A plays, so the row has B, then C.
     step(app.press_key("enter"));
     step(app.wait_for(B));
@@ -924,6 +934,11 @@ fn tv_play_bar_switches_to_a_recently_watched_channel_and_info_opens_details() {
     }));
     assert!(focused(app, A), "focus moves to the channel just left");
     assert!(app.screen().matches(RECENT).unwrap(), "the bar stays up");
+    // Focus is on A itself, not only shown there: Right goes on to B.
+    step(app.press_key("right"));
+    assert!(focused(app, B));
+    step(app.press_key("left"));
+    assert!(focused(app, A));
     persistent(app, &lifetime, player);
     // Up returns to the controls, as from the timeline.
     step(app.press_key("up"));
@@ -933,6 +948,17 @@ fn tv_play_bar_switches_to_a_recently_watched_channel_and_info_opens_details() {
     step(app.wait_for(DETAILS));
     step(app.press_remote(nsh_tv::RemoteKey::Info));
     step(app.wait_for_gone(DETAILS, Duration::from_secs(2)));
+    // A tap on a channel of the row closes the details opened for the
+    // channel it leaves, as a swipe to another channel does.
+    step(app.press_remote(nsh_tv::RemoteKey::Info));
+    step(app.wait_for(DETAILS));
+    let opens = iptv_app::player_opens(0);
+    step(app.press(B));
+    step(app.wait_for_gone(DETAILS, Duration::from_secs(2)));
+    step(app.wait_outside("B opens", Duration::from_secs(5), || {
+        iptv_app::player_opens(0) > opens
+    }));
+    persistent(app, &lifetime, player);
     step(app.back());
     step(app.wait_for_gone("id:play-bar-layer", Duration::from_secs(2)));
     // Info first shows the info card alone, as before; again, the details.

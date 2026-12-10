@@ -107,7 +107,9 @@ mod tests {
     use super::*;
     use crate::stores::play_bar::{PlayBarCommand, PlayBarStore};
     use iptv_presentation::play_bar::Control;
+    use nsh_core::element::batch;
     use nsh_core::element::{Runtime, create_root};
+    use nsh_core::prelude::signal;
 
     #[test]
     fn play_bar_pointer_moved_focus_and_idle_timeout_hide() {
@@ -194,26 +196,31 @@ mod tests {
         let rt = Runtime::default();
         let _entered = rt.enter();
         let state = Rc::new(FakePlayBarState::default());
-        let row = Rc::new(RefCell::new(vec![0_usize, 5, 9, 2]));
-        let shown_row = Rc::clone(&row);
-        let played = Rc::new(std::cell::Cell::new(None));
+        let played = Rc::new(RefCell::new(Vec::new()));
         let plays = Rc::clone(&played);
-        let (owner, store) = create_root(|| {
+        let (owner, (store, row, playing, pending)) = create_root(|| {
             crate::kit::viewport::provide(nsh_core::Size::new(
                 nsh_core::prelude::px(960.0),
                 nsh_core::prelude::px(540.0),
             ));
-            PlayBarStore::new(
+            // The runtime's list, newest first; channel 0 plays.
+            let row = signal(vec![0_usize, 5, 9, 2]);
+            let playing = signal(0_usize);
+            let pending = signal(None::<usize>);
+            let store = PlayBarStore::new(
                 FakePlayBarPort {
                     state: Rc::clone(&state),
                 },
                 PlayBarHooks {
-                    // Channel 0 plays (`hooks`), so the row leaves it out.
-                    recent_channels: Rc::new(move || shown_row.borrow().clone()),
-                    play_recent: Rc::new(move |channel| plays.set(Some(channel))),
+                    recent_channels: Rc::new(move || row.get()),
+                    playing_channel: Rc::new(move || Some(playing.get())),
+                    pending_channel: Rc::new(move || pending.get()),
+                    play_recent: Rc::new(move |channel| plays.borrow_mut().push(channel)),
                     ..hooks()
                 },
-            )
+            );
+            store.bind_recent();
+            (store, row, playing, pending)
         });
         // The row reads the window's size, which the root provides.
         owner.run(|| {
@@ -224,9 +231,35 @@ mod tests {
             assert_eq!(store.recent_focused_untracked(), Some(5));
             store.command(PlayBarCommand::MoveRecent(1));
             assert_eq!(store.recent_focused_untracked(), Some(9));
-            // 9 started playing and left the row: focus goes to its first
-            // channel, the one just left.
-            *row.borrow_mut() = vec![0, 7, 5, 2];
+            // A zap waiting to tune to 9 changes nothing in the row: the
+            // key that cancels it must find 9 where the focus shows it.
+        });
+        // Effects run once the change is done, outside the owner's run.
+        pending.set(Some(9));
+        owner.run(|| assert_eq!(store.recent_focused_untracked(), Some(9)));
+        pending.set(None);
+        // 9 started playing (another window played 7 meanwhile): it left
+        // the row, and focus takes its first channel, where it shows, the
+        // one just left.
+        batch(|| {
+            playing.set(9);
+            row.set(vec![9, 7, 0, 5, 2]);
+        });
+        owner.run(|| {
+            assert_eq!(store.recent_focused_untracked(), Some(7));
+            assert_eq!(
+                store.recent_index(&store.recent_keys()),
+                Some(0),
+                "highlighted where OK acts"
+            );
+            store.command(PlayBarCommand::PlayRecent);
+            assert_eq!(*played.borrow(), [7]);
+        });
+        batch(|| {
+            playing.set(0);
+            row.set(vec![0, 7, 5, 2]);
+        });
+        owner.run(|| {
             assert_eq!(store.recent_focused_untracked(), Some(7));
             store.command(PlayBarCommand::MoveRecent(5));
             assert_eq!(
@@ -235,7 +268,7 @@ mod tests {
                 "stops at the end"
             );
             store.command(PlayBarCommand::PlayRecent);
-            assert_eq!(played.get(), Some(2));
+            assert_eq!(*played.borrow(), [7, 2]);
             // Up to the controls and back: the same channel.
             store.command(PlayBarCommand::FocusControl(Control::PlayPause));
             assert_eq!(store.recent_focused_untracked(), None);
@@ -246,8 +279,10 @@ mod tests {
             store.command(PlayBarCommand::Remote);
             store.command(PlayBarCommand::EnterRecent);
             assert_eq!(store.recent_focused_untracked(), Some(7));
-            // No row, no way in: focus stays where it was.
-            *row.borrow_mut() = vec![0];
+        });
+        // No row, no way in: focus stays where it was.
+        row.set(vec![0]);
+        owner.run(|| {
             store.command(PlayBarCommand::FocusControl(Control::PlayPause));
             store.command(PlayBarCommand::EnterRecent);
             assert_eq!(store.focus(), Some(Control::PlayPause));
@@ -297,8 +332,19 @@ mod tests {
                 },
                 540.0
             ),
-            [0, 6],
-            "a zap about to tune: the channel it leaves comes first"
+            [4, 6],
+            "a zap waiting to tune changes nothing"
+        );
+        assert_eq!(
+            row(
+                PlayBarHooks {
+                    catalog: Rc::new(|| Rc::new(BlocksFour) as Rc<dyn iptv_core::guide::Schedule>),
+                    ..hooks()
+                },
+                540.0
+            ),
+            [6],
+            "blocked channels are left out, as zapping skips them"
         );
         assert!(row(hooks(), 360.0).is_empty(), "a phone on its side");
         for not_live in [
@@ -319,6 +365,58 @@ mod tests {
             },
         ] {
             assert!(row(not_live, 540.0).is_empty());
+        }
+    }
+
+    /// The synthetic guide with channel 4 blocked.
+    struct BlocksFour;
+
+    impl iptv_core::guide::Schedule for BlocksFour {
+        fn channel_count(&self) -> usize {
+            SyntheticSchedule.channel_count()
+        }
+        fn group_count(&self) -> usize {
+            SyntheticSchedule.group_count()
+        }
+        fn group_start(&self, group: usize) -> usize {
+            SyntheticSchedule.group_start(group)
+        }
+        fn program_at(&self, channel: usize, minute: i32) -> iptv_core::guide::Program {
+            SyntheticSchedule.program_at(channel, minute)
+        }
+        fn programs_between(
+            &self,
+            channel: usize,
+            from: i32,
+            minutes: i32,
+        ) -> Vec<iptv_core::guide::Program> {
+            SyntheticSchedule.programs_between(channel, from, minutes)
+        }
+        fn catchup_days(&self, channel: usize) -> u8 {
+            SyntheticSchedule.catchup_days(channel)
+        }
+        fn channel_name(&self, channel: usize) -> String {
+            SyntheticSchedule.channel_name(channel)
+        }
+        fn group_label(&self, group: usize) -> iptv_core::guide::GroupName {
+            SyntheticSchedule.group_label(group)
+        }
+        fn listing(
+            &self,
+            channel: usize,
+            program: iptv_core::guide::Program,
+        ) -> Option<iptv_core::guide::Listing> {
+            SyntheticSchedule.listing(channel, program)
+        }
+        fn channel_key(&self, channel: usize) -> Option<String> {
+            SyntheticSchedule.channel_key(channel)
+        }
+        fn channel_block(&self, channel: usize) -> iptv_core::organization::Block {
+            if channel == 4 {
+                iptv_core::organization::Block::Channel
+            } else {
+                iptv_core::organization::Block::None
+            }
         }
     }
 }

@@ -944,6 +944,45 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
 /// A player window takes channel numbers and Search for its own player,
 /// says so in its own notice line, and multiview opens beside it on the
 /// surfaces it leaves free (#459).
+/// A player window's recently watched row follows channels played in
+/// another window, while it shows (#770).
+#[test]
+fn a_player_windows_recent_row_follows_channels_played_in_the_main_window() {
+    let Some(home) = isolated!() else { return };
+    let (mut app, props, _server) = launch(&home);
+    let row =
+        |name: &str| format!("id:auxiliary-player-1 >> id:play-bar-recent >> label:/{name}$/");
+    step(app.wait_for("id:guide-row >> text:Local A"));
+    step(app.press("id:guide-row >> text:Local A"));
+    step(
+        app.wait_outside("main preview plays", Duration::from_secs(5), || {
+            iptv_app::player_has_source(0)
+        }),
+    );
+    step(app.right_click("id:guide-row >> text:Local B"));
+    step(app.wait_for("text:Open in new window"));
+    step(app.press("text:Open in new window"));
+    step(app.wait_outside(
+        "the auxiliary source is published",
+        Duration::from_secs(5),
+        || iptv_app::player_has_source(1) && has_published_source(&props, 1),
+    ));
+    // B plays there, so its row has A.
+    step(app.hover("id:auxiliary-player-1 >> label:Video"));
+    step(app.wait_for(&row("Local A")));
+    assert_eq!(app.screen().count(&row("Local C")).unwrap(), 0);
+    // The main window plays C: the player window's row has it first.
+    let opens = iptv_app::player_opens(0);
+    step(app.press("id:guide-row >> text:Local C"));
+    step(
+        app.wait_outside("main plays C", Duration::from_secs(5), || {
+            iptv_app::player_opens(0) > opens
+        }),
+    );
+    step(app.hover("id:auxiliary-player-1 >> label:Video"));
+    step(app.wait_for(&row("Local C")));
+}
+
 #[test]
 fn a_player_window_takes_numbers_and_search_and_multiview_opens_beside_it() {
     let Some(home) = isolated!() else { return };

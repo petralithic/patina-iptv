@@ -133,7 +133,7 @@ pub(crate) fn apply(
         }
         // Info again over the card or the play bar: `root::play_bar::key`.
         Action::ShowInfo if fullscreen => {
-            crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowInfo)
+            crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowInfoByKey)
         }
         Action::ShowHistory => crate::wiring::navigation::open_chooser(
             ui,

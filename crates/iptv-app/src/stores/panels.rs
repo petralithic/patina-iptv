@@ -45,6 +45,9 @@ pub(crate) enum PanelCommand {
     HideAndShowBanner,
     ShowCard,
     ShowInfo,
+    /// The Info key: the card alone, marked as the key's
+    /// ([`iptv_presentation::panels::Panels::info_by_key`]).
+    ShowInfoByKey,
     ShowControls,
     ToggleControls,
     MoveFocus(isize),
@@ -226,6 +229,7 @@ impl PanelsStore {
             }),
             PanelCommand::ShowCard => self.panels.update(|p| p.show_card(now)),
             PanelCommand::ShowInfo => self.panels.update(|p| p.show_info(now)),
+            PanelCommand::ShowInfoByKey => self.panels.update(|p| p.show_info_by_key(now)),
             PanelCommand::ShowControls => self.panels.update(|p| p.show_controls(now)),
             PanelCommand::ToggleControls => self.panels.update(|p| p.toggle_controls(now)),
             PanelCommand::MoveFocus(delta) => self.panels.update(|p| p.move_focus(delta, now)),

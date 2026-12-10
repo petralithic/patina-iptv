@@ -160,6 +160,16 @@ fn a_replays_card_has_its_seek_bar_and_ok_seeks_then_opens_the_play_bar() {
     assert!(!app.screen().matches("id:player-actions").unwrap());
     step(app.wait_for(&format!("{LINE} >> text:45:00")));
     step(app.wait_for("text:/◀ ▶ seek/"));
+    // The replay showed the card, not the Info key: Info is the card
+    // again, not the program's details yet (#770).
+    step(app.press_key("i"));
+    assert!(app.screen().matches(CARD).unwrap());
+    assert!(
+        !app.screen()
+            .matches("id:description-scroll >> text:/\\S/")
+            .unwrap(),
+        "Info's first press opened the details"
+    );
 
     // Right chooses a seek a time-bar step on (5 min), shown on the bar;
     // OK opens the archive there at once.

@@ -583,6 +583,47 @@ fn a_remapped_select_only_activates_once_per_remote_press() {
     persistent(app, &lifetime, player);
 }
 
+/// A key bound to Program details over the video (#770) opens them and,
+/// pressed again over them, closes them. Held, it opens them once: its
+/// repeats are not read again in the details, where the same key means
+/// something else (Record starts a recording there).
+#[test]
+fn a_key_bound_to_program_details_toggles_them_and_its_hold_does_nothing_else() {
+    const DETAILS: &str = "id:description-scroll >> text:/\\S/";
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, player) = tv(home, |settings| {
+        settings
+            .set(
+                keys::KEY_OVERRIDES.as_str(),
+                Value::KeyBindings(vec![KeyBinding::new(
+                    Some("player"),
+                    "record",
+                    PressKind::Short,
+                    "show_details",
+                )]),
+            )
+            .unwrap();
+    });
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+    let records = logged("action=Some(Record)");
+    hold(app, RemoteKey::Record, 600, true);
+    step(app.wait_for(DETAILS));
+    assert_eq!(
+        logged("action=Some(Record)"),
+        records,
+        "the held key's repeats acted in the details"
+    );
+    step(app.remote_tap(RemoteKey::Record));
+    step(app.wait_for_gone(DETAILS, Duration::from_secs(2)));
+    step(app.remote_tap(RemoteKey::Record));
+    step(app.wait_for(DETAILS));
+    step(app.remote_tap(RemoteKey::Record));
+    step(app.wait_for_gone(DETAILS, Duration::from_secs(2)));
+    assert_eq!(logged("action=Some(Record)"), records);
+    persistent(app, &lifetime, player);
+}
+
 #[test]
 fn a_desktop_favorite_remap_holds_repeats_and_restores_menu_navigation() {
     let Some(home) = tv_isolated!() else { return };

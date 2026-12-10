@@ -114,6 +114,7 @@ impl Scale {
     }
 
     /// Modal/card height scaled with the user's text factor when enlarged.
+    /// (Unscaled boxes: [`text_room`].)
     pub(crate) fn text_scaled(self, size: f32) -> f32 {
         self.of(size) * crate::wiring::settings::text_factor().max(1.0)
     }
@@ -194,4 +195,11 @@ mod tests {
         assert_eq!(scale_for(960.0, 540.0, false), 1.0);
         assert_eq!(SCALES, !(crate::host::ANDROID || crate::host::IPAD));
     }
+}
+
+/// `size` (points) grown with the text factor while text draws larger
+/// than by default (the app's text size, the system's font scale): the
+/// room a fixed box keeps for its lines (reactive).
+pub(crate) fn text_room(size: f32) -> f32 {
+    size * crate::wiring::settings::text_factor().max(1.0)
 }

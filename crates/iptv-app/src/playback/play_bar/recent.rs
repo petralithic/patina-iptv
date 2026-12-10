@@ -19,10 +19,22 @@ use crate::tint;
 
 /// A channel's size: its logo over one line of its name.
 const TILE_WIDTH: f32 = 96.0;
-const TILE_HEIGHT: f32 = 70.0;
+const LOGO_HEIGHT: f32 = 42.0;
 const TILE_PADDING: f32 = 4.0;
 const TILE_GAP: f32 = 6.0;
+const NAME_GAP: f32 = 2.0;
+/// The name's line at the default text size; larger text (the app's text
+/// size, the system's font scale) grows it, and the tile with it.
 const NAME_HEIGHT: f32 = 18.0;
+
+fn name_height() -> f32 {
+    crate::kit::scale::text_room(NAME_HEIGHT).ceil()
+}
+
+/// A tile's height (reactive): the logo, the name's line, padding.
+fn tile_height() -> f32 {
+    TILE_PADDING * 2.0 + LOGO_HEIGHT + NAME_GAP + name_height()
+}
 
 /// Whether the bar has the row now.
 pub(super) fn shown(store: PlayBarStore) -> bool {
@@ -74,7 +86,7 @@ fn row_now(store: PlayBarStore, kit: Kit, touch: TouchHook) -> impl IntoElement 
         .element_ref(&handle)
         .test_id("play-bar-recent")
         .label(move || tr("Recently watched"))
-        .h(px(TILE_HEIGHT))
+        .h(move || px(tile_height()))
         .on_layout(move |b: &Bounds<Points>| width.set(b.size.width.0))
         .on_scroll(move |e: &ScrollEvent| offset.set(e.offset.x.0))
         .child(view().flex_row().gap(px(TILE_GAP)).child(each(
@@ -119,9 +131,9 @@ fn tile(
         })
         .flex_shrink_0()
         .w(px(TILE_WIDTH))
-        .h(px(TILE_HEIGHT))
+        .h(move || px(tile_height()))
         .p(px(TILE_PADDING))
-        .gap(px(2.0))
+        .gap(px(NAME_GAP))
         .rounded(px(RADIUS))
         .border(px(2.0))
         .border_color(move || {
@@ -166,7 +178,7 @@ fn tile(
         )
         .child(
             text(move || name(channel()))
-                .h(px(NAME_HEIGHT))
+                .h(move || px(name_height()))
                 .number_of_lines(1)
                 .text_center()
                 .text_size(px(name_size()))

@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use iptv_core::guide::Schedule;
+use iptv_core::organization::Block;
 use iptv_presentation::capabilities::Reason;
 use iptv_presentation::play_bar::Control;
 use iptv_presentation::play_bar::PlayBar;
@@ -149,10 +150,12 @@ impl PlayBarStore {
     /// none but while a live channel plays (not a replay, a recording, a
     /// movie or an episode), on a screen tall enough for them.
     ///
-    /// The channel on screen is left out, or the one a zap is about to
-    /// tune, so the channel it leaves shows first. A channel starting to
-    /// play changes what is on screen, which recomputes the row; the
-    /// runtime's list then differs only by that channel.
+    /// The channel playing is left out; so are blocked channels, which
+    /// zapping skips too. A zap still waiting to tune changes nothing
+    /// here: any other key cancels it, and the row must not change under
+    /// the remote's focus as that key arrives. The row follows the runtime's
+    /// list as any window plays a channel or history is cleared
+    /// (`recent_channels` tracks the shared list version).
     pub(crate) fn recent_entries(self) -> Vec<(usize, String)> {
         let hooks = self.hooks();
         (hooks.guide_data)();
@@ -165,9 +168,12 @@ impl PlayBarStore {
         if crate::kit::viewport::size().height.0 < RECENT_MIN_HEIGHT {
             return Vec::new();
         }
-        let current = (hooks.pending_channel)().unwrap_or(playing);
         let catalog = (hooks.catalog)();
-        recent::channels(&(hooks.recent_channels)(), Some(current))
+        let watched: Vec<usize> = (hooks.recent_channels)()
+            .into_iter()
+            .filter(|&channel| catalog.channel_block(channel) == Block::None)
+            .collect();
+        recent::channels(&watched, Some(playing))
             .into_iter()
             .filter_map(|channel| Some((channel, catalog.channel_key(channel)?)))
             .collect()
@@ -190,15 +196,33 @@ impl PlayBarStore {
         self.recent.with(|r| r.index(keys))
     }
 
-    /// The channel the remote's focus is on in the row, if any.
+    /// The channel the remote's focus is on in the row, only while that
+    /// very channel is in it (never the first in its place).
     pub(crate) fn recent_focused_untracked(self) -> Option<usize> {
         if self.focus_untracked() != Some(Control::Recent) {
             return None;
         }
         let entries = untracked(|| self.recent_entries());
         let keys: Vec<String> = entries.iter().map(|(_, key)| key.clone()).collect();
-        let at = self.recent.with_untracked(|r| r.index(&keys))?;
+        let at = self.recent.with_untracked(|r| r.exact(&keys))?;
         entries.get(at).map(|&(channel, _)| channel)
+    }
+
+    /// Keeps the remote's focus on a channel of the row as the row
+    /// changes: when its channel leaves (it started playing, here or in
+    /// another window), focus takes the first, where it shows
+    /// ([`RowFocus::index`]). What is highlighted is what OK plays.
+    pub(crate) fn bind_recent(self) {
+        effect(move || {
+            let keys = self.recent_keys();
+            untracked(|| {
+                let mut row = self.recent.get_untracked();
+                if row.key().is_some() && row.exact(&keys).is_none() && row.settle(&keys).is_some()
+                {
+                    self.recent.set(row);
+                }
+            });
+        });
     }
 
     pub(crate) fn hooks(self) -> PlayBarHooks {
@@ -324,8 +348,15 @@ impl PlayBarStore {
                 self.bar.update(|b| b.used(now));
             }
             PlayBarCommand::PlayRecent => {
-                if let Some(channel) = self.recent_focused_untracked() {
-                    (self.hooks().play_recent)(channel);
+                // The focused channel itself, not one that took its place
+                // (the row changed under the focus: a pending zap the key
+                // cancelled), and not the one already playing.
+                let playing = (self.hooks().playing_channel)();
+                match self.recent_focused_untracked() {
+                    Some(channel) if Some(channel) != playing => {
+                        (self.hooks().play_recent)(channel);
+                    }
+                    _ => {}
                 }
                 self.bar.update(|b| b.used(now));
             }

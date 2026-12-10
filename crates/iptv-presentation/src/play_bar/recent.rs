@@ -36,15 +36,31 @@ impl RowFocus {
         self.key.as_deref()
     }
 
-    /// Where the focus is among `keys` (the row's channel keys, in order):
-    /// its channel's place, or the first channel when its channel left the
-    /// row. `None` for an empty row or before focus entered it.
+    /// Where the focus shows among `keys` (the row's channel keys, in
+    /// order): its channel's place, or the first channel when its channel
+    /// left the row. `None` for an empty row or before focus entered it.
     pub fn index(&self, keys: &[String]) -> Option<usize> {
-        let key = self.key.as_deref()?;
-        if keys.is_empty() {
+        if self.key.is_none() || keys.is_empty() {
             return None;
         }
-        Some(keys.iter().position(|k| k == key).unwrap_or(0))
+        Some(self.exact(keys).unwrap_or(0))
+    }
+
+    /// The focused channel's place among `keys`, only while it is there:
+    /// what OK plays and a move starts from. A row that changed under the
+    /// focus (a pending zap cancelled, a channel started) never makes OK
+    /// play a channel other than the focused one.
+    pub fn exact(&self, keys: &[String]) -> Option<usize> {
+        let key = self.key.as_deref()?;
+        keys.iter().position(|k| k == key)
+    }
+
+    /// Focus takes the channel it shows on ([`Self::index`]): after its
+    /// channel left the row, the first. `None` for an empty row.
+    pub fn settle(&mut self, keys: &[String]) -> Option<usize> {
+        let at = self.index(keys)?;
+        self.key = Some(keys[at].clone());
+        Some(at)
     }
 
     /// Focus enters the row: on the channel it was on when that is still
@@ -58,9 +74,13 @@ impl RowFocus {
         self.key.as_ref().map(|_| at)
     }
 
-    /// Moves `step` channels along the row, stopping at its ends.
+    /// Moves `step` channels along the row, stopping at its ends. A focus
+    /// whose channel left the row does not move: it settles on the channel
+    /// it shows on ([`Self::settle`]).
     pub fn step(&mut self, step: isize, keys: &[String]) -> Option<usize> {
-        let from = self.index(keys)?;
+        let Some(from) = self.exact(keys) else {
+            return self.settle(keys);
+        };
         let to = (from as isize + step).clamp(0, keys.len() as isize - 1) as usize;
         self.key = Some(keys[to].clone());
         Some(to)
@@ -122,7 +142,11 @@ mod tests {
         focus.set("c");
         // c started playing: it is on screen, so no longer in the row.
         let row = keys(&["b", "d"]);
-        assert_eq!(focus.index(&row), Some(0));
+        assert_eq!(focus.index(&row), Some(0), "it shows on the first");
+        assert_eq!(focus.exact(&row), None, "but nothing is focused to act on");
+        assert_eq!(focus.step(1, &row), Some(0), "a move first settles");
+        assert_eq!(focus.key(), Some("b"));
+        assert_eq!(focus.exact(&row), Some(0));
         assert_eq!(focus.step(1, &row), Some(1));
         assert_eq!(focus.key(), Some("d"));
         assert_eq!(focus.index(&[]), None, "an empty row has no focus");
