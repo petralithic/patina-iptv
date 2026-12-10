@@ -33,8 +33,8 @@ use iptv_presentation::guide::Pane;
 use iptv_presentation::lists::{FAVORITES, RECENT};
 use nsh_core::prelude::*;
 
-use crate::kit::guide_appearance::NOW_W;
 use crate::kit::fonts::CHANNEL;
+use crate::kit::guide_appearance::NOW_W;
 use crate::kit::scale::Scale;
 use crate::theme::{RADIUS, TEXT_SECONDARY_ALPHA};
 use crate::tint;

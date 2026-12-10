@@ -16,7 +16,9 @@ use std::time::Duration;
 use iptv_core::guide::{GroupName, Schedule};
 use iptv_core::lists::group_of;
 use iptv_core::vod::{Kind as VodKind, Shelf};
-use iptv_presentation::browse::{Columns, Outcome, RailItem, VodAvailability, rail_items_with_sports};
+use iptv_presentation::browse::{
+    Columns, Outcome, RailItem, VodAvailability, rail_items_with_sports,
+};
 use iptv_presentation::channel_list::ChannelList as PlayerList;
 use iptv_presentation::guide::{Focus, Move, Pane};
 use iptv_presentation::lists::{
@@ -933,7 +935,9 @@ mod identity_tests {
                 live_only: false,
             }));
             assert_eq!(restored.rail, item);
-            restored.retain_rail(&iptv_presentation::browse::rail_items(VodAvailability::default()));
+            restored.retain_rail(&iptv_presentation::browse::rail_items(
+                VodAvailability::default(),
+            ));
             assert_eq!(restored.rail, item, "catalogs remain available without VOD");
             assert_eq!(restored.pane, Pane::Rail);
             assert_eq!(

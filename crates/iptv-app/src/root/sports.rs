@@ -39,7 +39,9 @@ pub(crate) fn restore_preview(ui: Owner) -> bool {
 }
 
 pub(crate) fn open(ui: Owner) {
-    if offered(ui) && let Some(store) = store(ui) {
+    if offered(ui)
+        && let Some(store) = store(ui)
+    {
         crate::guide::lists::forgo_preview(ui);
         restore_preview_mode(ui);
         store.show();
@@ -57,7 +59,8 @@ fn restore_preview_mode(ui: Owner) {
 
 fn enabled() -> bool {
     let host = crate::wiring::device::host();
-    (cfg!(feature = "sports-hub") || std::env::var_os("PATINA_SPORTS_HUB").is_some_and(|value| value == "1"))
+    (cfg!(feature = "sports-hub")
+        || std::env::var_os("PATINA_SPORTS_HUB").is_some_and(|value| value == "1"))
         && !crate::host::is_tui_mode()
         && (crate::host::DESKTOP || crate::host::ANDROID && host.form_factor == FormFactor::Tv)
 }
@@ -112,7 +115,9 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         }),
         playing: Rc::new(move |option| {
             authority.with(|choices| {
-                choices.iter().find(|choice| &choice.option == option)
+                choices
+                    .iter()
+                    .find(|choice| &choice.option == option)
                     .and_then(|choice| sports_tune::playing_action(ui, choice))
                     .map(|action| match action {
                         SportsPlaybackAction::WatchLive => PlaybackIntent::Live,
@@ -125,7 +130,8 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         refresh_guide: Rc::new(move || {
             if !iptv_runtime::data::update_guide_now(&guide_runtime, Box::new(|| {})) {
                 crate::wiring::navigation::guide_sources(
-                    ui, crate::root::shared::library_shown_untracked(ui),
+                    ui,
+                    crate::root::shared::library_shown_untracked(ui),
                 );
             }
         }),
@@ -139,17 +145,20 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     provide_context(store);
 
     // Replacement and owner disposal both retire in-flight inspection.
-    cleanup(move || cancel.with(|request| {
-        if let Some(token) = request.take() {
-            token.cancel();
-        }
-    }));
+    cleanup(move || {
+        cancel.with(|request| {
+            if let Some(token) = request.take() {
+                token.cancel();
+            }
+        })
+    });
     let epoch = stored(0_u64);
     let query_bucket = computed(move || {
         crate::root::guide::focus_now(ui);
         now_unix().div_euclid(300)
     });
-    let active = computed(move || store.is_open() && crate::root::shared::library_catalog_shown(ui));
+    let active =
+        computed(move || store.is_open() && crate::root::shared::library_catalog_shown(ui));
     effect(move || {
         let is_active = active.get();
         let next_epoch = epoch.with(|value| {
@@ -164,9 +173,15 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         if !is_active {
             return;
         }
-        let _ = (query_bucket.get(), crate::root::shared::data_version(ui), store.refresh_id());
+        let _ = (
+            query_bucket.get(),
+            crate::root::shared::data_version(ui),
+            store.refresh_id(),
+        );
         let now = now_unix();
-        let Some((today, window)) = limits(now) else { return };
+        let Some((today, window)) = limits(now) else {
+            return;
+        };
         let token = CancelToken::new();
         cancel.with(|request| *request = Some(token.clone()));
         untracked(|| {
@@ -175,21 +190,32 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         });
         let runtime = Rc::clone(&runtime);
         crate::wiring::tasks::spawn_in_app(async move {
-            let result = runtime.query_sports(window, now, InspectionControl {
-                cancel: token.clone(),
-                ..InspectionControl::default()
-            }).await;
+            let result = runtime
+                .query_sports(
+                    window,
+                    now,
+                    InspectionControl {
+                        cancel: token.clone(),
+                        ..InspectionControl::default()
+                    },
+                )
+                .await;
             if token.is_canceled() || epoch.with(|value| *value != next_epoch) {
                 return;
             }
             ui.run(|| match result {
                 Ok(snapshot) => {
-                    let options = snapshot.options.iter().map(|choice| Choice {
-                        option: choice.option.clone(),
-                        source: choice.source_name().to_owned(),
-                        in_schedule: watch_enabled && runtime.sports_option_in_current_schedule(choice),
-                        start_over: watch_enabled && runtime.sports_can_start_over(choice, now),
-                    }).collect();
+                    let options = snapshot
+                        .options
+                        .iter()
+                        .map(|choice| Choice {
+                            option: choice.option.clone(),
+                            source: choice.source_name().to_owned(),
+                            in_schedule: watch_enabled
+                                && runtime.sports_option_in_current_schedule(choice),
+                            start_over: watch_enabled && runtime.sports_can_start_over(choice, now),
+                        })
+                        .collect();
                     authority.with(|choices| *choices = snapshot.options);
                     store.publish(Some(Snapshot {
                         events: snapshot.events,
@@ -210,7 +236,10 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
 }
 
 fn find_choice(choices: &[SportsOption], option: &WatchOption) -> Option<SportsOption> {
-    choices.iter().find(|choice| &choice.option == option).cloned()
+    choices
+        .iter()
+        .find(|choice| &choice.option == option)
+        .cloned()
 }
 
 fn now_unix() -> i64 {

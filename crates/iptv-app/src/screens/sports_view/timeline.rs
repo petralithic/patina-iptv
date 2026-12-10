@@ -42,14 +42,26 @@ impl TeamRow {
             .into_iter()
             .map(|row| {
                 let mut ends = Vec::new();
-                let cells = row.events.into_iter().enumerate().map(|(at, event)| {
-                    let lane = match event.interval {
-                        Some(interval) => lane_for(&mut ends, interval),
-                        None => at / 3,
-                    };
-                    Cell { event: event.clone(), lane }
-                }).collect::<Vec<_>>();
-                let lanes = cells.last().map_or(0, |cell| cell.lane + 1).max(ends.len()).max(1);
+                let cells = row
+                    .events
+                    .into_iter()
+                    .enumerate()
+                    .map(|(at, event)| {
+                        let lane = match event.interval {
+                            Some(interval) => lane_for(&mut ends, interval),
+                            None => at / 3,
+                        };
+                        Cell {
+                            event: event.clone(),
+                            lane,
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                let lanes = cells
+                    .last()
+                    .map_or(0, |cell| cell.lane + 1)
+                    .max(ends.len())
+                    .max(1);
                 Self {
                     key: row.key,
                     name: row.team.map(|team| team.name.clone()),
@@ -57,7 +69,8 @@ impl TeamRow {
                     cells,
                     lanes,
                 }
-            }).collect()
+            })
+            .collect()
     }
 }
 
@@ -98,7 +111,8 @@ impl Viewport {
     }
 
     fn move_to(self, offset: f32) {
-        let limit = self.projection.with(|timeline| timeline.duration()) as f32 * self.scale() - self.width.get();
+        let limit = self.projection.with(|timeline| timeline.duration()) as f32 * self.scale()
+            - self.width.get();
         self.offset.set(offset.clamp(0.0, limit.max(0.0)));
     }
 
@@ -106,21 +120,35 @@ impl Viewport {
         self.projection.with(|projection| {
             let scale = self.scale().max(f32::EPSILON);
             let offset = self.offset.get() / scale;
-            projection.instant(offset as i64)
-                .or_else(|| projection.breaks().find_map(|gap| {
-                    (projection.offset(gap.end())? >= offset as i64).then_some(gap.end())
-                })).unwrap_or_else(|| projection.window().start())
+            projection
+                .instant(offset as i64)
+                .or_else(|| {
+                    projection.breaks().find_map(|gap| {
+                        (projection.offset(gap.end())? >= offset as i64).then_some(gap.end())
+                    })
+                })
+                .unwrap_or_else(|| projection.window().start())
         })
     }
 }
 
-pub(super) fn grid(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl IntoElement {
+pub(super) fn grid(
+    store: SportsStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+) -> impl IntoElement {
     let group = computed(move || store.focus().group);
     let events = computed(move || group.with(|group| store.group_events(group)));
     let projection = computed(move || {
-        events.with(|events| Timeline::new(
-            store.window(), store.now(), store.snapshot().fixture_coverage, events,
-        ))
+        events.with(|events| {
+            Timeline::new(
+                store.window(),
+                store.now(),
+                store.snapshot().fixture_coverage,
+                events,
+            )
+        })
     });
     let rows = computed(move || events.with(|events| TeamRow::build(events)));
     let viewport = Viewport::new(projection);
@@ -133,7 +161,8 @@ pub(super) fn grid(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale) 
         if w <= 0.0 {
             return;
         }
-        let group_changed = previous.with(|last| last.replace(focus.group.clone()).as_ref() != Some(&focus.group));
+        let group_changed =
+            previous.with(|last| last.replace(focus.group.clone()).as_ref() != Some(&focus.group));
         untracked(|| {
             let anchor = position.or_else(|| projection.with(|p| p.offset(store.now())));
             if let Some(anchor) = anchor {
@@ -142,7 +171,12 @@ pub(super) fn grid(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale) 
                     viewport.move_to(anchor as f32 * viewport.scale() - w * 0.3);
                 }
             }
-            if kit.keys_shown() && let Some(row) = rows.with(|rows| rows.iter().position(|row| Some(&row.key) == focus.row.as_ref())) {
+            if kit.keys_shown()
+                && let Some(row) = rows.with(|rows| {
+                    rows.iter()
+                        .position(|row| Some(&row.key) == focus.row.as_ref())
+                })
+            {
                 list_ref.scroll_to_index(row as u32, percentage(0.5), px(0.0), false);
             }
         });
@@ -151,12 +185,15 @@ pub(super) fn grid(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale) 
         move || rows.with(Vec::len),
         move |at| {
             let data = computed(move || rows.with(|rows| rows.get(at.index()).cloned()));
-            dynamic(move || data.get().map(|row| team_row(store, kit, touch, size, viewport, row)))
+            dynamic(move || {
+                data.get()
+                    .map(|row| team_row(store, kit, touch, size, viewport, row))
+            })
         },
     )
-        .estimated_item_size(move || px(size.whole(ROW)))
-        .element_ref(&list_ref)
-        .flex_1();
+    .estimated_item_size(move || px(size.whole(ROW)))
+    .element_ref(&list_ref)
+    .flex_1();
     let now_x = computed(move || viewport.position(store.now()));
     let body = view()
         .test_id("sports-timeline")
@@ -166,35 +203,36 @@ pub(super) fn grid(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale) 
         .label(move || super::group_label(&group.get()))
         .child(ruler(store, kit, size, viewport, now_x))
         .child(
-            view()
-                .flex_1()
-                .child(row_views)
-                .child(
-                    view()
-                        .absolute()
-                        .top(px(0.0))
-                        .bottom(px(0.0))
-                        .left(move || size.px(TEAM_WIDTH))
-                        .right(px(0.0))
-                        .overflow_hidden()
-                        .pointer_events(PointerEvents::None)
-                        .child(
-                            view()
-                                .absolute()
-                                .top(px(0.0))
-                                .bottom(px(0.0))
-                                .left(move || px(now_x.get().unwrap_or(0.0) - look::NOW_W / 2.0))
-                                .w(px(look::NOW_W))
-                                .opacity(move || if now_x.get().is_some() { 1.0_f32 } else { 0.0 })
-                                .bg(move || rgb(kit.with_theme(|t| t.guide().now_line))),
-                        ),
-                ),
+            view().flex_1().child(row_views).child(
+                view()
+                    .absolute()
+                    .top(px(0.0))
+                    .bottom(px(0.0))
+                    .left(move || size.px(TEAM_WIDTH))
+                    .right(px(0.0))
+                    .overflow_hidden()
+                    .pointer_events(PointerEvents::None)
+                    .child(
+                        view()
+                            .absolute()
+                            .top(px(0.0))
+                            .bottom(px(0.0))
+                            .left(move || px(now_x.get().unwrap_or(0.0) - look::NOW_W / 2.0))
+                            .w(px(look::NOW_W))
+                            .opacity(move || if now_x.get().is_some() { 1.0_f32 } else { 0.0 })
+                            .bg(move || rgb(kit.with_theme(|t| t.guide().now_line))),
+                    ),
+            ),
         );
     trackball(viewport, touch, drag(body, viewport, touch))
 }
 
 fn ruler(
-    store: SportsStore, kit: Kit, size: Scale, viewport: Viewport, now_x: Memo<Option<f32>>,
+    store: SportsStore,
+    kit: Kit,
+    size: Scale,
+    viewport: Viewport,
+    now_x: Memo<Option<f32>>,
 ) -> View {
     let separator = move || rgb(kit.with_theme(|t| t.guide().separator));
     view()
@@ -229,13 +267,19 @@ fn ruler(
                 .overflow_hidden()
                 .on_layout(move |b: &Bounds<Points>| viewport.width.set(b.size.width.0))
                 .child(dynamic(move || {
-                    let step = if crate::wiring::settings::font_factor() > 1.0 { TICK_STEP * 2 } else { TICK_STEP };
+                    let step = if crate::wiring::settings::font_factor() > 1.0 {
+                        TICK_STEP * 2
+                    } else {
+                        TICK_STEP
+                    };
                     let now = store.now();
                     let scale = viewport.scale();
                     let inset = size.of(look::TICK_INSET);
                     let width = viewport.width.get();
                     let start = viewport.left_instant();
-                    let (segments, ticks) = viewport.projection.with(|projection| ruler_parts(projection, start, viewport.offset.get(), width, scale, step));
+                    let (segments, ticks) = viewport.projection.with(|projection| {
+                        ruler_parts(projection, start, viewport.offset.get(), width, scale, step)
+                    });
                     view()
                         .h_full()
                         .children(segments.into_iter().map(move |(left, right)| {
@@ -243,16 +287,18 @@ fn ruler(
                                 .absolute()
                                 .bottom(px(0.0))
                                 .left(px(left))
-                                .w(px(right-left))
+                                .w(px(right - left))
                                 .h(px(look::SEPARATOR_H))
                                 .bg(separator)
                         }))
                         .children(ticks.into_iter().map(move |tick| {
-                            look::ruler_tick(size, move || crate::kit::clock::label(tick.instant, now))
-                                .absolute()
-                                .left(px(tick.x + inset))
-                                .top(move || size.px(8.0))
-                                .w(px((tick.width - inset).max(0.0)))
+                            look::ruler_tick(size, move || {
+                                crate::kit::clock::label(tick.instant, now)
+                            })
+                            .absolute()
+                            .left(px(tick.x + inset))
+                            .top(move || size.px(8.0))
+                            .w(px((tick.width - inset).max(0.0)))
                         }))
                 }))
                 .child(
@@ -263,7 +309,9 @@ fn ruler(
                         .right(px(0.0))
                         .h(move || px(look::SEPARATOR_H + size.of(look::DOT)))
                         .pointer_events(PointerEvents::None)
-                        .child(look::now_marker(size, now_x, move || rgb(kit.with_theme(|t| t.guide().now_line)))),
+                        .child(look::now_marker(size, now_x, move || {
+                            rgb(kit.with_theme(|t| t.guide().now_line))
+                        })),
                 ),
         )
 }
@@ -275,7 +323,12 @@ struct Tick {
 }
 
 fn ruler_parts(
-    projection: &Timeline, first: i64, offset: f32, width: f32, scale: f32, step: i64,
+    projection: &Timeline,
+    first: i64,
+    offset: f32,
+    width: f32,
+    scale: f32,
+    step: i64,
 ) -> (Vec<(f32, f32)>, Vec<Tick>) {
     let mut segments = Vec::new();
     let mut ticks = Vec::new();
@@ -285,7 +338,9 @@ fn ruler_parts(
     let x = |at| projection.offset(at).unwrap_or(0) as f32 * scale - offset;
     let window = projection.window();
     let mut prior = window.start();
-    for (end, resume) in projection.breaks().map(|gap| (gap.start(), Some(gap.end())))
+    for (end, resume) in projection
+        .breaks()
+        .map(|gap| (gap.start(), Some(gap.end())))
         .chain(std::iter::once((window.end(), None)))
     {
         let left = x(prior);
@@ -294,7 +349,11 @@ fn ruler_parts(
             segments.push((left.max(0.0), right.min(width)));
             let mut at = prior.max(first.saturating_sub(step));
             if at == prior && prior != window.start() {
-                ticks.push(Tick { instant: at, x: left, width: (2 * step) as f32 * scale });
+                ticks.push(Tick {
+                    instant: at,
+                    x: left,
+                    width: (2 * step) as f32 * scale,
+                });
                 at = at.saturating_add(step);
             }
             let local_offset = i64::from(crate::kit::clock::offset_minutes(at)) * MINUTE;
@@ -305,7 +364,11 @@ fn ruler_parts(
                     break;
                 }
                 if left >= -step as f32 * scale {
-                    ticks.push(Tick { instant: at, x: left, width: step.min(end - at) as f32 * scale });
+                    ticks.push(Tick {
+                        instant: at,
+                        x: left,
+                        width: step.min(end - at) as f32 * scale,
+                    });
                 }
                 at += step;
             }
@@ -318,7 +381,12 @@ fn ruler_parts(
 }
 
 fn team_row(
-    store: SportsStore, kit: Kit, touch: TouchHook, size: Scale, viewport: Viewport, row: TeamRow,
+    store: SportsStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    viewport: Viewport,
+    row: TeamRow,
 ) -> View {
     let key = row.key.clone();
     let selected = computed(move || store.focus().row.as_ref() == Some(&key));
@@ -345,9 +413,15 @@ fn team_row(
                     look::logo_well(size, || true)
                         .bg(move || rgb(kit.with_theme(|t| t.guide().cell)))
                         .accessibility_elements_hidden(true)
-                        .child(text(mark).font_family(SANS).font_weight(MEDIUM)
-                            .text_size(move || size.text_px(RULER))
-                            .text_color(move || rgb(kit.with_theme(|theme| theme.accent.light))))
+                        .child(
+                            text(mark)
+                                .font_family(SANS)
+                                .font_weight(MEDIUM)
+                                .text_size(move || size.text_px(RULER))
+                                .text_color(
+                                    move || rgb(kit.with_theme(|theme| theme.accent.light)),
+                                ),
+                        )
                 }))
                 .child(
                     text(move || name.as_deref().unwrap_or_else(fallback).to_owned())
@@ -358,26 +432,43 @@ fn team_row(
                         .text_color(rgb(BRIGHT_TEXT)),
                 ),
         )
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .overflow_hidden()
-                .children(row.cells.into_iter().enumerate().map(move |(index, cell)| {
-                    game(store, kit, touch, size, viewport, selected, row.key.clone(), index, cell)
-                })),
-        )
+        .child(view().flex_1().min_w(px(0.0)).overflow_hidden().children(
+            row.cells.into_iter().enumerate().map(move |(index, cell)| {
+                game(
+                    store,
+                    kit,
+                    touch,
+                    size,
+                    viewport,
+                    selected,
+                    row.key.clone(),
+                    index,
+                    cell,
+                )
+            }),
+        ))
 }
 
-#[allow(clippy::too_many_arguments, reason = "one timeline cell uses shared input, styling and row context")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one timeline cell uses shared input, styling and row context"
+)]
 fn game(
-    store: SportsStore, kit: Kit, touch: TouchHook, size: Scale, viewport: Viewport,
-    row_selected: Memo<bool>, row: RowKey, index: usize, cell: Cell,
+    store: SportsStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    viewport: Viewport,
+    row_selected: Memo<bool>,
+    row: RowKey,
+    index: usize,
+    cell: Cell,
 ) -> View {
     let interval = cell.event.interval;
     let geometry = memo_geometry(viewport, interval, index);
     let key = cell.event.key.clone();
-    let event_selected = computed(move || row_selected.get() && store.focus().event.as_ref() == Some(&key));
+    let event_selected =
+        computed(move || row_selected.get() && store.focus().event.as_ref() == Some(&key));
     let color = computed(move || {
         let look = if event_selected.get() && matches!(store.pane(), Pane::Grid) {
             Look::Focused
@@ -404,10 +495,16 @@ fn game(
         .role(AccessibilityRole::Cell)
         .label(label)
         .focusable(false)
-        .accessibility_state(move || AccessibilityState { selected: event_selected.get(), ..Default::default() })
+        .accessibility_state(move || AccessibilityState {
+            selected: event_selected.get(),
+            ..Default::default()
+        })
         .absolute()
         .left(move || px(geometry.get().0 + size.of(look::CELL_GAP) / 2.0))
-        .top(move || px(size.whole(ROW) * lane as f32 + ((size.whole(ROW) - size.whole(look::CELL_H)) / 2.0).floor()))
+        .top(move || {
+            px(size.whole(ROW) * lane as f32
+                + ((size.whole(ROW) - size.whole(look::CELL_H)) / 2.0).floor())
+        })
         .w(move || px((geometry.get().1 - size.of(look::CELL_GAP)).max(0.0)))
         .style_when(move || geometry.get().1 <= 0.0, |style| style.invisible())
         .accessibility_elements_hidden(move || geometry.get().1 <= 0.0)
@@ -423,7 +520,10 @@ fn game(
             store.focus_event(&context_row, &event_for_menu);
             store.show_details(event_for_menu.clone(), false);
         })
-        .child(look::program_title(size, move || title.clone()).text_color(move || rgba(color.get().1)))
+        .child(
+            look::program_title(size, move || title.clone())
+                .text_color(move || rgba(color.get().1)),
+        )
 }
 
 fn click(store: SportsStore, touch: TouchHook, row: &RowKey, key: &EventKey) {
@@ -435,11 +535,18 @@ fn click(store: SportsStore, touch: TouchHook, row: &RowKey, key: &EventKey) {
 fn memo_geometry(viewport: Viewport, interval: Option<Interval>, index: usize) -> Memo<(f32, f32)> {
     computed(move || {
         let w = viewport.width.get();
-        let Some(interval) = interval else { return ((index % 3) as f32 * w / 3.0, w / 3.0) };
-        let (start, end) = viewport.projection.with(|timeline| (
-            interval.start().max(timeline.window().start()), interval.end().min(timeline.window().end()),
-        ));
-        let (Some(left), Some(right)) = (viewport.position(start), viewport.position(end)) else { return (0.0, 0.0) };
+        let Some(interval) = interval else {
+            return ((index % 3) as f32 * w / 3.0, w / 3.0);
+        };
+        let (start, end) = viewport.projection.with(|timeline| {
+            (
+                interval.start().max(timeline.window().start()),
+                interval.end().min(timeline.window().end()),
+            )
+        });
+        let (Some(left), Some(right)) = (viewport.position(start), viewport.position(end)) else {
+            return (0.0, 0.0);
+        };
         let left = left.max(0.0);
         (left, (right.min(w) - left).max(0.0))
     })
@@ -447,15 +554,17 @@ fn memo_geometry(viewport: Viewport, interval: Option<Interval>, index: usize) -
 
 fn drag(body: View, viewport: Viewport, touch: TouchHook) -> View {
     let at = stored(0.0_f32);
-    body
-        .claim_touches(TouchClaim::on_pan(PanActivation::horizontal(px(DRAG_SLOP), px(DRAG_SLOP))))
-        .on_responder_grant(move |_: &ResponderEvent| {
-            touch.notify();
-            at.with(|at| *at = viewport.offset.get_untracked());
-        })
-        .on_responder_move(move |event: &ResponderEvent| {
-            viewport.move_to(at.with(|at| *at) - event.gesture.delta.x.0);
-        })
+    body.claim_touches(TouchClaim::on_pan(PanActivation::horizontal(
+        px(DRAG_SLOP),
+        px(DRAG_SLOP),
+    )))
+    .on_responder_grant(move |_: &ResponderEvent| {
+        touch.notify();
+        at.with(|at| *at = viewport.offset.get_untracked());
+    })
+    .on_responder_move(move |event: &ResponderEvent| {
+        viewport.move_to(at.with(|at| *at) - event.gesture.delta.x.0);
+    })
 }
 
 fn trackball(viewport: Viewport, touch: TouchHook, body: View) -> impl IntoElement {
@@ -491,7 +600,15 @@ fn trackball(viewport: Viewport, touch: TouchHook, body: View) -> impl IntoEleme
             view()
                 .h_full()
                 .w(move || px(width.get() + 2.0 * WHEEL_PAD))
-                .child(view().sticky().left(px(0.0)).top(px(0.0)).w(move || px(width.get())).h_full().child(body)),
+                .child(
+                    view()
+                        .sticky()
+                        .left(px(0.0))
+                        .top(px(0.0))
+                        .w(move || px(width.get()))
+                        .h_full()
+                        .child(body),
+                ),
         )
         .into_element()
 }
