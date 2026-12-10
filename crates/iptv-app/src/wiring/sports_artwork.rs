@@ -3,16 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use iptv_core::sports::{LeagueKey, TeamKey};
+use iptv_core::sports::{FixtureCoverage, LeagueKey, TeamKey};
 use iptv_presentation::sports::{RowKey, rows};
 use iptv_runtime::{
     Runtime,
-    sports::{
-        ArtworkTeamLink,
-        fixtures::{
-            ArtworkPolicy, ArtworkVisibility, FixtureCoverage, FixtureSnapshot, FixtureWindow,
-            LogoCandidate, ProviderTeam, VettedArtwork,
-        },
+    commands::sports::{
+        ArtworkPolicy, ArtworkTeamLink, ArtworkVisibility, FixtureSnapshot, FixtureWindow,
+        LogoCandidate, ProviderTeam, VettedArtwork,
     },
 };
 use nsh_core::prelude::*;
@@ -335,7 +332,7 @@ mod tests {
         ]);
         let mut fixtures = fixtures;
         use iptv_core::sports::{Event, EventKey, EventStatus, FixtureRef};
-        use iptv_runtime::sports::fixtures::FixtureRecord;
+        use iptv_runtime::commands::sports::FixtureRecord;
         fixtures.records.push(FixtureRecord {
             identity: FixtureRef {
                 provider: "espn".into(),

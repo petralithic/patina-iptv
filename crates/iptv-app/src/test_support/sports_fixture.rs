@@ -52,10 +52,10 @@ pub fn generated_sports_guide(now: i64) -> String {
 use std::sync::Arc;
 
 use iptv_core::sports::{
-    Event, EventKey, EventStatus, FixtureRef, Interval, LeagueKey, Team, TeamKey,
+    Event, EventKey, EventStatus, FixtureCoverage, FixtureRef, Interval, LeagueKey, Team, TeamKey,
 };
 use iptv_runtime::Runtime;
-use iptv_runtime::sports::fixtures::{FixtureCoverage, FixtureRecord, Role, SyntheticProvider};
+use iptv_runtime::commands::sports::{FixtureRecord, Role, SyntheticProvider};
 
 pub(crate) fn install_for_setup(runtime: &Runtime) {
     if std::env::var_os("PATINA_TEST_SPORTS_FIXTURES").is_none_or(|value| value != "1") {

@@ -3,7 +3,7 @@
 use iptv_core::{playback::PlaySource, sports::WatchOption};
 use iptv_guide::playback::{Resolution, ResolutionAuthority};
 use iptv_presentation::playback_health::Phase;
-use iptv_runtime::{Runtime, sports::SportsOption};
+use iptv_runtime::{Runtime, commands::sports::SportsOption};
 
 use super::{Stream, clock};
 use crate::Playback;

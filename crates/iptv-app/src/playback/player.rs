@@ -115,7 +115,7 @@ pub(crate) fn start_secondary_admitted(owner: Owner, channel: usize) {
 /// The verified airing and the transport already prepared for its commit.
 pub(crate) struct PreparedSports {
     pub(crate) owner: Rc<Runtime>,
-    pub(crate) choice: iptv_runtime::sports::SportsOption,
+    pub(crate) choice: iptv_runtime::commands::sports::SportsOption,
     pub(crate) source: PlaySource,
     pub(crate) input: PlaySource,
     pub(crate) authority: iptv_guide::playback::ResolutionAuthority,

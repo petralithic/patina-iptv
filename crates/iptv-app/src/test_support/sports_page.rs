@@ -3,12 +3,12 @@
 use iptv_core::{
     live::Identity,
     sports::{
-        Event, EventKey, EventStatus, Interval, LeagueKey, Team, TeamKey, WatchOption, WatchStatus,
+        Event, EventKey, EventStatus, GuideCoverage, Interval, LeagueKey, Team, TeamKey,
+        WatchOption, WatchStatus,
     },
 };
 use iptv_nav::Action;
 use iptv_presentation::sports::{Coverage, GroupKey, RowKey};
-use iptv_runtime::sports::GuideCoverage;
 use nsh_core::prelude::*;
 
 use crate::{

@@ -3,7 +3,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use iptv_core::sports::reminders::{Alarm, Delivery, Reminder, ReminderKey};
-use iptv_runtime::{Runtime, inspection::InspectionControl};
+use iptv_runtime::{Runtime, model::InspectionControl};
 use nsh_core::notifications::Notification;
 use nsh_core::prelude::*;
 

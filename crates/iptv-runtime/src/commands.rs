@@ -8,6 +8,19 @@ use iptv_library::{CustomGroupId, SourceId};
 use iptv_providers::ContentId;
 use std::{collections::BTreeSet, future::Future};
 
+/// Sports inputs and results shared with the app. Operations remain on the runtime owner.
+pub mod sports {
+    pub use crate::sports::fixtures::{
+        ArtworkPolicy, ArtworkVisibility, EspnNbaEndpoints, FixtureConsent, FixtureRecord,
+        FixtureSnapshot, FixtureWindow, LogoCandidate, ProviderTeam, VettedArtwork,
+    };
+    #[cfg(feature = "test-support")]
+    pub use crate::sports::fixtures::{Role, SyntheticProvider};
+    pub use crate::sports::{
+        ArtworkTeamLink, SportsAdmission, SportsFollows, SportsOption, SportsSnapshot,
+    };
+}
+
 fn custom_groups_native(
     services: &Services,
     source: SourceId,

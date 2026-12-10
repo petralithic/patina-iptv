@@ -6,10 +6,9 @@ use iptv_core::{parental::Target, playback::PlaySource};
 use iptv_guide::playback::{Resolution, ResolutionAuthority};
 use iptv_runtime::{
     Runtime,
-    inspection::InspectionControl,
-    model::{LiveViewingCapacity, SourceId, StreamPurpose},
+    commands::sports::{SportsAdmission, SportsOption},
+    model::{InspectionControl, LiveViewingCapacity, SourceId, StreamPurpose},
     parental::{SportsViewingKind, VerifiedGrant, ViewingAdmission},
-    sports::{SportsAdmission, SportsOption},
 };
 use nsh_core::prelude::{
     Owner, Stored, provide_context, set_timeout, stored, untracked, use_context,

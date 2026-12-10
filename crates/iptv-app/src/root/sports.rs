@@ -7,15 +7,16 @@ pub(crate) use reminders::ReminderNotifications;
 use std::{cell::RefCell, rc::Rc};
 
 use iptv_core::capabilities::FormFactor;
-use iptv_core::sports::{EventKey, Interval, LeagueKey, WatchOption, WatchStatus};
+use iptv_core::sports::{EventKey, FixtureCoverage, Interval, LeagueKey, WatchOption, WatchStatus};
 use iptv_import::CancelToken;
 use iptv_presentation::search::SportsHit;
-use iptv_runtime::inspection::InspectionControl;
-use iptv_runtime::sports::fixtures::{
-    ArtworkPolicy, EspnNbaEndpoints, FixtureConsent, FixtureCoverage, FixtureSnapshot,
-    FixtureWindow,
+use iptv_runtime::{
+    commands::sports::{
+        ArtworkPolicy, EspnNbaEndpoints, FixtureConsent, FixtureSnapshot, FixtureWindow,
+        SportsOption, SportsSnapshot,
+    },
+    model::InspectionControl,
 };
-use iptv_runtime::sports::{SportsOption, SportsSnapshot};
 use nsh_core::prelude::*;
 
 use crate::root::sports_tune::{SportsPlaybackAction, SportsTuning};

@@ -8,15 +8,15 @@ use std::rc::Rc;
 use iptv_core::sports::identity::EventLinks;
 use iptv_core::sports::reminders::{Reminder, ReminderKey};
 use iptv_core::sports::{
-    Event, EventKey, EventStatus, Interval, LeagueKey, WatchOption, WatchStatus,
+    Event, EventKey, EventStatus, FixtureCoverage, FollowState, GuideCoverage, Interval, LeagueKey,
+    SportsFollow, WatchOption, WatchStatus,
 };
 use iptv_nav::Action;
 use iptv_presentation::{
     guide::Move,
     sports::{self, Coverage, Focus, GroupKey, RowKey, Scores},
 };
-use iptv_runtime::sports::fixtures::FixtureCoverage;
-use iptv_runtime::sports::{FollowState, GuideCoverage, SportsFollow, SportsFollows};
+use iptv_runtime::commands::sports::SportsFollows;
 use nsh_core::prelude::*;
 
 use crate::stores::ports::BoxFuture;
