@@ -12,8 +12,7 @@ script tags take precedence over regions: `zh-Hant` uses Traditional Chinese;
 
 ## What is translated
 
-The catalog now covers the known application-owned UI inventory in all eleven
-languages: navigation, settings names/choices/help, playlist and guide setup,
+The catalog covers the known application-owned UI inventory: navigation, settings names/choices/help, playlist and guide setup,
 backup/restore, channel organization, guide/search/multiview hints, playback and
 track controls, recordings, parental controls and movie/series flows. Counts and
 dates use the selected language's formatting rules.
@@ -33,8 +32,9 @@ its controls have localized accessible labels.
 
 Unknown messages still fall back to their English source. The token-based lint
 has the limitations described below, so a zero baseline does not prove that no
-unrecognized or dynamically built text exists. New messages must use the existing
-catalog helpers and complete locale columns. Provider channel/playlist names,
+unrecognized or dynamically built text exists. New messages use the existing
+catalog helpers. A language with an empty or absent cell uses the English
+source and English plural rules for that message. Provider channel/playlist names,
 program titles/descriptions and track labels remain opaque. Generated guide
 loading/gap labels and the ungrouped bucket are localized by provenance; a real
 provider title named **No information** or a provider group named **Other** stays
@@ -93,8 +93,22 @@ translating messages, and the portable catalog needs no dependency for it.
 `crates/iptv-presentation/src/i18n/messages.tsv` is UTF-8 with one message per line.
 Columns follow `LANGUAGES` in `i18n.rs`: English source, Spanish, French, German,
 Italian, Portuguese, Russian, Simplified Chinese, Traditional Chinese, Japanese,
-Korean. Each row must have every column, with no empty translations or duplicate
-source messages. Tabs and newlines cannot appear inside messages.
+Korean. A row can contain just its English source. To translate into a later
+language while leaving earlier cells empty, keep the tabs for those positions.
+You may omit trailing empty cells. Each English source is unique. Tabs and
+newlines cannot appear inside a message.
+
+Run this command from the repository root to list incomplete rows and their
+missing locale tags:
+
+```sh
+python3 hosts/tizen-nsh/catalog.py --check \
+  crates/iptv-presentation/src/i18n/messages.tsv crates/iptv-presentation/src/i18n.rs
+```
+
+The Release workflow uses `--require-complete` on the commit it will publish.
+Fill the reported translations before publishing. Pull request validation
+accepts missing translation cells.
 
 ### Calls
 
@@ -133,9 +147,9 @@ Delete “{name}”?
 - There is no quoting: a message cannot show a literal `{`, `}` or, inside a
   plural, `#`.
 
-Tests in `i18n.rs` check every row: the same placeholders as the source, each
-plural with exactly the forms its language uses, and no braces in a message
-that `tr` shows as written.
+Tests in `i18n.rs` check the source and each supplied translation. They
+check matching placeholders, the plural forms for each language and the
+absence of braces in fixed messages shown as written.
 
 ### The lint
 
@@ -161,11 +175,11 @@ core, presentation, guide, library and runtime crates and the settings catalog
 - an allowlist line that matches no literal any more, or an `[untranslated]`
   section larger or smaller than the size pinned in the test.
 
-So new text is translated when it is written, and the untranslated list only
-shrinks. To translate a listed literal: wrap it in `tr` or `trf`, add its row
-with all eleven columns, delete its allowlist line and lower `UNTRANSLATED`.
-A literal that never reaches the screen (a log line, an internal reason,
-markup) goes under `[not-shown]`, in the group that says why.
+Register each new message when it is written. To move a listed literal into
+the catalog, wrap it in `tr` or `trf`, add its row, delete its allowlist line
+and lower `UNTRANSLATED`. The `[untranslated]` allowlist tracks literals
+outside the catalog. A literal that never reaches the screen (a log line,
+an internal reason, markup) goes under `[not-shown]`, in the group that says why.
 
 When the lint refuses a message call, write it plainly: give the call the
 literal, or choose between literals with an `if`/`else` or a `match` inside
