@@ -5,6 +5,16 @@ use serde::{Deserialize, Serialize};
 use super::{Access, EventKey, TeamKey};
 use crate::live::Identity;
 
+mod interpret;
+mod time;
+mod validate;
+
+pub use interpret::{AiringInput, AliasMatch, BoundProfile, ChannelInput, ChannelProfile};
+pub use validate::{ProfileError, ValidatedProfile};
+
+#[cfg(test)]
+mod tests;
+
 /// Profile format accepted by this version of Patina.
 pub const PROFILE_SCHEMA_V0: u32 = 0;
 /// Maximum encoded profile size in bytes.
@@ -168,7 +178,9 @@ pub enum RuleAction {
         /// Pattern with `away`, `home` and optional `league` captures.
         pattern: String,
     },
-    /// Recognize a future-game announcement in the description.
+    /// Recognize a future-game announcement in the description. Its date has
+    /// year, month and day, and its time must include an explicit UTC offset,
+    /// UTC/GMT/Z, EST or EDT in the zone capture to produce a kickoff.
     NextGame {
         /// Pattern with `away`, `home`, `date`, `time` and `tz` captures.
         pattern: String,
