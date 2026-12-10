@@ -3,12 +3,13 @@
 //! Owns the presentation facts deliberately shared by every window (the main
 //! window and all secondary desktop player windows): theme, settings revision,
 //! catalog/page/list/library revisions, favorites membership, VOD availability,
-//! per-channel picture sizing, account stream limit, library refresh activity,
-//! and the monotonic clock epoch.
+//! play bar visibility, per-channel picture sizing, account stream limit,
+//! library refresh activity, and the monotonic clock epoch.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use iptv_library::SourceId;
+use iptv_presentation::play_bar::layout::Visibility;
 use iptv_presentation::player_options::{PictureSettings, PictureSize};
 use iptv_runtime::model::Activity;
 use nsh_core::prelude::*;
@@ -19,7 +20,10 @@ use crate::theme::Theme;
 /// Typed state transitions for [`SharedStore`].
 pub(crate) enum SharedCommand {
     BumpListVersion,
-    SetTheme(Theme),
+    SetAppearance {
+        theme: Theme,
+        play_bar: Visibility,
+    },
     SetFavorites(BTreeSet<usize>),
     SetVod {
         has_vod: bool,
@@ -48,6 +52,7 @@ pub(crate) enum SharedCommand {
 pub(crate) struct SharedStore {
     list_version: Signal<u64>,
     theme: Signal<Theme>,
+    play_bar: Signal<Visibility>,
     epoch: Instant,
     favorites: Signal<BTreeSet<usize>>,
     has_vod: Signal<bool>,
@@ -69,6 +74,7 @@ impl SharedStore {
         Self {
             list_version: signal(0),
             theme: signal(Theme::default()),
+            play_bar: signal(Visibility::default()),
             epoch: nsh_core::time::now(),
             favorites: signal(BTreeSet::new()),
             has_vod: signal(false),
@@ -86,12 +92,12 @@ impl SharedStore {
         }
     }
 
-    pub(crate) fn theme(&self) -> Theme {
-        self.theme.get()
-    }
-
     pub(crate) fn theme_facts(&self) -> crate::kit::facts::ThemeFacts {
         crate::kit::facts::ThemeFacts::new(self.theme)
+    }
+
+    pub(crate) fn play_bar_visibility(&self) -> Visibility {
+        self.play_bar.get()
     }
 
     pub(crate) fn settings_facts(&self) -> crate::kit::facts::SettingsFacts {
@@ -199,7 +205,12 @@ impl SharedStore {
     pub(crate) fn apply(&self, cmd: SharedCommand) {
         match cmd {
             SharedCommand::BumpListVersion => self.list_version.update(|v| *v += 1),
-            SharedCommand::SetTheme(theme) => self.theme.set(theme),
+            SharedCommand::SetAppearance { theme, play_bar } => {
+                self.theme.set(theme);
+                if self.play_bar.get_untracked() != play_bar {
+                    self.play_bar.set(play_bar);
+                }
+            }
             SharedCommand::SetFavorites(favs) => self.favorites.set(favs),
             SharedCommand::SetVod { has_vod, any_vod } => {
                 self.has_vod.set(has_vod);

@@ -808,6 +808,7 @@ root/play_bar.rs	stores::play_bar::PlayBarStore
 root/play_bar.rs	stores::window::WindowSet
 root/play_bar.rs	stores::window::WindowSet.chooser
 root/play_bar.rs	stores::window::WindowSet.play_bar
+root/play_bar.rs	stores::window::WindowSet.shared
 root/player.rs	root::cast::store
 root/player.rs	root::channels_list::preview_rect
 root/player.rs	root::chrome::mode

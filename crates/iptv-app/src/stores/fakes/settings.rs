@@ -48,9 +48,13 @@ impl SettingsPort for FakeSettingsPort {
 
     fn offer(&self, key: &str) -> Offer {
         match key {
-            "general.resume_last_channel" | "appearance.font_size" | "history.clear" => {
-                Offer::Active
-            }
+            "general.resume_last_channel"
+            | "appearance.font_size"
+            | "history.clear"
+            | "player.play_bar_display"
+            | "player.play_bar_search"
+            | "player.play_bar_record"
+            | "player.play_bar_multiview" => Offer::Active,
             _ => Offer::Hidden,
         }
     }

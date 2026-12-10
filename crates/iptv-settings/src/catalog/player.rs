@@ -37,6 +37,30 @@ const IF_CLOCK: &[Dependency] = &[visible_if(&[when("player.clock", Test::IsTrue
 const IF_AFR: &[Dependency] = &[enabled_if(&[when("playback.afr", Test::IsTrue)])];
 
 pub static PLAYER: &[Setting] = &[
+    player(
+        "play_bar",
+        crate::keys::PLAY_BAR_DISPLAY.as_str(),
+        boolean(true),
+        key("Turn on to adjust picture size from the play bar."),
+    ),
+    player(
+        "play_bar",
+        crate::keys::PLAY_BAR_SEARCH.as_str(),
+        boolean(false),
+        key("Open Search from the play bar."),
+    ),
+    player(
+        "play_bar",
+        crate::keys::PLAY_BAR_RECORD.as_str(),
+        boolean(true),
+        key("You can also record from the guide’s channel options."),
+    ),
+    player(
+        "play_bar",
+        crate::keys::PLAY_BAR_MULTIVIEW.as_str(),
+        boolean(true),
+        key("Turn on to open Multiview from the play bar."),
+    ),
     // default: ours (iptv-core panels::Timeouts)
     player(
         "accessibility",

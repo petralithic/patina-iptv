@@ -99,6 +99,7 @@ impl Section {
             Section::Guide => &["browsing", "content", "emphasis", "switching"],
             Section::Logos => &[],
             Section::Player => &[
+                "play_bar",
                 "panels",
                 "info",
                 "clock",

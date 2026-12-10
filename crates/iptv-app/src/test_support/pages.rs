@@ -45,12 +45,13 @@ enum State {
     SettingsGeneral,
     SettingsFontSize,
     SettingsClearHistory,
+    SettingsPlayBar,
     SyncImport,
     SyncShare,
 }
 
 /// Every page state by name, in the order [`page_state_names`] lists them.
-const STATES: [(&str, State); 11] = [
+const STATES: [(&str, State); 12] = [
     ("vod-empty", State::VodEmpty),
     ("vod-loaded", State::VodLoaded),
     ("vod-error", State::VodError),
@@ -60,6 +61,7 @@ const STATES: [(&str, State); 11] = [
     ("settings-general", State::SettingsGeneral),
     ("settings-font-size", State::SettingsFontSize),
     ("settings-clear-history", State::SettingsClearHistory),
+    ("settings-play-bar", State::SettingsPlayBar),
     ("sync-import", State::SyncImport),
     ("sync-share", State::SyncShare),
 ];
@@ -141,7 +143,10 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
                 State::GuideMatched | State::GuideNoData | State::GuideFiltered => {
                     mount_guide(state, kit, touch).into_element()
                 }
-                State::SettingsGeneral | State::SettingsFontSize | State::SettingsClearHistory => {
+                State::SettingsGeneral
+                | State::SettingsFontSize
+                | State::SettingsClearHistory
+                | State::SettingsPlayBar => {
                     mount_settings(state, settings, tasks, kit, touch).into_element()
                 }
                 State::SyncImport | State::SyncShare => {
@@ -266,6 +271,14 @@ fn mount_settings(
             store.tap_row(RowId::Key("appearance.font_size"));
         }
         State::SettingsClearHistory => store.tap_row(RowId::Key("history.clear")),
+        State::SettingsPlayBar => {
+            let playback = store
+                .shown_pages()
+                .iter()
+                .position(|page| *page == "playback")
+                .expect("the fixture offers Playback");
+            store.tap_page(playback);
+        }
         _ => {}
     }
     settings_view::layer(store, kit, touch, || false)

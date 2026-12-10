@@ -1217,6 +1217,7 @@ shell	settings	is_open	method
 shell	settings	key	method
 shell	settings	open	method
 shell	settings_screen	build_settings_store	workflow
+shell	shared	ThemeFacts::with	fact
 shell	shared	data_version	method
 shell	shared	epoch	method
 shell	shared	library_activity	method
@@ -1227,7 +1228,6 @@ shell	shared	library_version	method
 shell	shared	now_ms	method
 shell	shared	settings_version	method
 shell	shared	share_from	method
-shell	shared	theme	method
 shell	updates	back	method
 shell	updates	bind	method
 shell	updates	dismiss_notice	method
@@ -1322,7 +1322,7 @@ wiring	recordings	library_offered	method
 wiring	runtime	schedule	method
 wiring	search	load_saved_history	method
 wiring	shared	apply::SharedCommand::BumpSettings	enum-variant
-wiring	shared	apply::SharedCommand::SetTheme	enum-variant
+wiring	shared	apply::SharedCommand::SetAppearance	enum-variant
 wiring	shared	data_version	method
 wiring	shared	library_shown_untracked	method
 wiring	shared	library_version	method

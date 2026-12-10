@@ -1217,6 +1217,7 @@ shell	settings	is_open	stay	read-fact	proposal		Keep the independent supplied in
 shell	settings	key	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	settings	open	stay	command	proposal		Keep the named action on the owner that carries it out.
 shell	settings_screen	build_settings_store	stay	root-workflow	proposal		Keep the named cross-owner workflow and its operation order.
+shell	shared	ThemeFacts::with	stay	read-fact	proposal		Read the current window background from the shared theme.
 shell	shared	data_version	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	shared	epoch	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	shared	library_activity	W	command	proposal	root/shared.rs	Use the typed window's store while preserving this operation and its closed-window result.
@@ -1227,7 +1228,6 @@ shell	shared	library_version	stay	command	proposal		Retain this named dependency
 shell	shared	now_ms	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	shared	settings_version	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	shared	share_from	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
-shell	shared	theme	W	command	proposal	root/shared.rs	Use the typed window's store while preserving this operation and its closed-window result.
 shell	updates	back	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	updates	bind	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	updates	dismiss_notice	stay	command	proposal		Keep the named action on the owner that carries it out.
@@ -1322,7 +1322,7 @@ wiring	recordings	library_offered	stay	command	proposal		Retain this named depen
 wiring	runtime	schedule	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 wiring	search	load_saved_history	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 wiring	shared	apply::SharedCommand::BumpSettings	stay	command	proposal		Keep the named action on the owner that carries it out.
-wiring	shared	apply::SharedCommand::SetTheme	stay	command	proposal		Keep the named action on the owner that carries it out.
+wiring	shared	apply::SharedCommand::SetAppearance	stay	command	proposal		Keep the named action on the owner that carries it out.
 wiring	shared	data_version	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 wiring	shared	library_shown_untracked	stay	read-fact	proposal		Keep the independent supplied input and its current tracking.
 wiring	shared	library_version	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.

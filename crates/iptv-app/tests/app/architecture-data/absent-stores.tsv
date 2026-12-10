@@ -309,6 +309,7 @@ settings	root/settings_screen.rs	close#1	skip-branch
 settings	root/settings_screen.rs	is_open#1	false
 settings	root/settings_screen.rs	key#1	skip-branch
 settings	root/settings_screen.rs	open#1	skip-branch
+shared	root/play_bar.rs	PlayBarCoord::visibility#1	Visibility::default
 shared	root/shared.rs	any_vod#1	false
 shared	root/shared.rs	any_vod_untracked#1	false
 shared	root/shared.rs	apply#1	skip-branch
