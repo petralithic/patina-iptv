@@ -108,9 +108,12 @@ under Settings.
   Patina starts: All channels (the default) or Favorites. Favorites needs a
   favorite in the playlist shown; without one the guide opens on All
   channels. All playlists load one at a time, so until a row is picked
-  each one that loads may bring the first favorites. A channel resumed at
-  start still chooses its own list, as above: one Favorites lacks takes the
-  guide back to All channels (#773).
+  each one that loads may bring the first favorites. At playback resume, a
+  saved group that still shows the channel takes precedence. Without
+  such a group, a resumed channel outside the startup Favorites list
+  returns to the aggregate list when it is offered. The aggregate is All
+  channels for a single playlist and All playlists for combined playlists
+  (#773).
 - **Now:** with **Channel numbers** off (`guide.show_channel_numbers`) no
   channel's name carries its number: the guide's rows, the channel list,
   the banner and info card, the play bar, multiview's tiles and picker, the
