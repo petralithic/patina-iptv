@@ -399,6 +399,7 @@ impl Runtime {
 impl Drop for Runtime {
     fn drop(&mut self) {
         self.set_sports_fixtures_visible(false);
+        self.quiesce_sports_reminders();
         // An abandoned reply can leave its discovery query on the analysis lane.
         // Cancel it before fallback draining waits for that lane's barrier.
         self.vod.cancel_discovery();
