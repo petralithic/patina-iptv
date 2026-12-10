@@ -23,6 +23,7 @@ use std::time::Duration;
 const GENERATED_PROVIDER: &str = "generated-scoreboard";
 // Full Division I basketball slates can exceed 2 MiB before normalization.
 pub(super) const COLLEGE_SCOREBOARD_BYTES: usize = 3 * 1024 * 1024;
+const MAX_LABEL_BYTES: usize = 120;
 
 #[derive(Clone, Copy)]
 struct Namespace<'a> {
@@ -596,7 +597,7 @@ fn provider_team(value: &Value, namespace: Namespace<'_>) -> Option<ProviderTeam
         && place != mascot
     {
         let display = format!("{place} {mascot}");
-        if display.len() <= 160 {
+        if display.len() <= MAX_LABEL_BYTES {
             names.push(display);
         }
     }
@@ -654,7 +655,8 @@ fn role_order(role: Role) -> u8 {
 
 fn label(value: &Value) -> Option<&str> {
     let text = value.as_str()?.trim();
-    (!text.is_empty() && text.len() <= 120 && !text.chars().any(char::is_control)).then_some(text)
+    (!text.is_empty() && text.len() <= MAX_LABEL_BYTES && !text.chars().any(char::is_control))
+        .then_some(text)
 }
 
 fn identifier(value: &Value) -> Option<&str> {

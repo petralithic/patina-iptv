@@ -1191,6 +1191,50 @@ fn verify_partial_espn_fixture(
             .iter()
             .all(|choice| { choice.option.status != WatchStatus::Confirmed })
     );
+    // A direct provider result can use a different event key from the same
+    // exact guide airing. The original airing dismissal must still govern.
+    app.owner
+        .set_sports_fixture_consent(FixtureConsent::Disabled);
+    let guide = app.query(now);
+    let prior = guide
+        .options
+        .iter()
+        .find(|choice| {
+            choice.option.channel.channel == ARENA[0]
+                && choice.option.status == WatchStatus::Confirmed
+        })
+        .unwrap();
+    let mut direct = fixture("generated-direct", 12 * 60);
+    direct.identity.provider = "generated-independent".into();
+    let direct_key = direct.event.key.clone();
+    publish_fixtures(&app.owner, vec![direct]);
+    let projected = app.query(now);
+    let replacement = projected
+        .options
+        .iter()
+        .find(|choice| {
+            choice.option.event == direct_key
+                && choice.option.channel.channel == ARENA[0]
+                && choice.option.status == WatchStatus::Confirmed
+        })
+        .unwrap();
+    let approved = block_on(app.owner.revalidate_sports(
+        replacement.clone(),
+        now,
+        InspectionControl::default(),
+    ))
+    .unwrap();
+    block_on(app.owner.dismiss_sports_option(prior)).unwrap();
+    assert!(matches!(
+        app.owner.sports_live_row(&approved, now),
+        Err(InspectionError::StaleEvidence)
+    ));
+    let refreshed = app.query(now);
+    assert!(refreshed.options.iter().any(|choice| {
+        choice.option.event == direct_key
+            && choice.option.channel.channel == ARENA[0]
+            && choice.option.status == WatchStatus::Restricted
+    }));
 }
 
 #[test]

@@ -547,7 +547,13 @@ impl Runtime {
             if !services.is_current() {
                 return Err(InspectionError::OwnerClosed);
             }
-            let dismissal = proof.dismissal.clone();
+            // Prefer the guide's exact airing identity when the fixture
+            // projection supplied a different event key.
+            let dismissal = proof
+                .prior_dismissal
+                .as_ref()
+                .unwrap_or(&proof.dismissal)
+                .clone();
             let write = self.sports_state().dismissals.begin_write(&dismissal);
             Ok(services.call(move |store| {
                 let _write = write;
