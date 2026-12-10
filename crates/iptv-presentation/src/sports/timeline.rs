@@ -49,7 +49,7 @@ impl Timeline {
 
         let fixtures = events
             .iter()
-            .filter(|event| event.status != EventStatus::Canceled);
+            .filter(|event| event.status != EventStatus::Canceled || event.interval.is_some());
         let Some(mut occupied) = fixtures
             .clone()
             .map(|event| event.interval)
@@ -148,4 +148,41 @@ impl Timeline {
 
 fn skipped(gap: &Interval) -> i64 {
     gap.duration() - BREAK_SECONDS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iptv_core::sports::{EventKey, LeagueKey};
+
+    fn fixture(key: &str, start: i64, status: EventStatus) -> Event {
+        Event {
+            key: EventKey(key.into()),
+            league: LeagueKey("generated-league".into()),
+            participants: Vec::new(),
+            interval: Interval::new(start, start + 100),
+            status,
+            scores: None,
+        }
+    }
+
+    #[test]
+    fn canceled_fixture_occupies_time_only_while_it_has_a_grid_cell() {
+        let window = Interval::new(0, 30_000).unwrap();
+        let coverage = Coverage::FreshComplete(window);
+        let mut events = [
+            fixture("generated-game-a", 100, EventStatus::Scheduled),
+            fixture("generated-game-b", 9_000, EventStatus::Canceled),
+            fixture("generated-game-c", 20_000, EventStatus::Scheduled),
+        ];
+        let timeline = Timeline::new(window, 50, coverage, &events);
+        assert_eq!(timeline.breaks().count(), 2);
+        let canceled = timeline.offset(9_050).unwrap();
+        assert_eq!(timeline.instant(canceled), Some(9_050));
+
+        events[1].interval = None;
+        let timeline = Timeline::new(window, 50, coverage, &events);
+        assert_eq!(timeline.breaks().count(), 1);
+        assert!(timeline.offset(9_050).is_none());
+    }
 }

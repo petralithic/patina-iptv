@@ -2,6 +2,9 @@
 
 use super::{Event, EventKey, EventStatus, LeagueKey, TeamKey, WatchOption, WatchStatus};
 
+#[cfg(test)]
+mod authority_tests;
+
 /// Current access to a candidate channel and airing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
@@ -97,16 +100,21 @@ pub fn classify(event: &Event, evidence: &Evidence, now: i64) -> WatchStatus {
             StationTrust::Conflicting | StationTrust::NoGuide
         )
         || matches!(event.status, EventStatus::Canceled | EventStatus::Postponed)
+        || event.key.0.is_empty()
+        || event.league.0.is_empty()
         || option.event != event.key
     {
         return WatchStatus::Restricted;
     }
 
     let identity_matches = match &evidence.identity {
-        AiringIdentity::Explicit(key) => key == &event.key,
+        AiringIdentity::Explicit(key) if key != &event.key => return WatchStatus::Restricted,
+        AiringIdentity::Explicit(_) => true,
         AiringIdentity::Participants { league, teams } => match event.participants.as_slice() {
             [first, second] => {
                 league == &event.league
+                    && !first.key.0.is_empty()
+                    && !second.key.0.is_empty()
                     && first.key != second.key
                     && ((first.key == teams[0] && second.key == teams[1])
                         || (first.key == teams[1] && second.key == teams[0]))
