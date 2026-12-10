@@ -46,6 +46,7 @@
 //! fn requires_deref<T: std::ops::Deref>() {}
 //! requires_deref::<iptv_runtime::Runtime>();
 //! ```
+pub mod assistant;
 pub mod build_config;
 pub mod cast;
 pub mod data;

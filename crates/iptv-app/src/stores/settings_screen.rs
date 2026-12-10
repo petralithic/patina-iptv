@@ -243,6 +243,7 @@ pub(crate) struct SettingsHooks {
     pub(crate) share_library: Rc<dyn Fn()>,
     pub(crate) import_library: Rc<dyn Fn()>,
     pub(crate) backup_create_picker: Rc<dyn Fn() -> bool>,
+    pub(crate) open_assistant: Rc<dyn Fn()>,
     pub(crate) open_updates: Rc<dyn Fn()>,
     pub(crate) open_remote_editor: Rc<dyn Fn()>,
     pub(crate) clear_search_history: Rc<dyn Fn()>,
@@ -1134,6 +1135,10 @@ impl SettingsStore {
             "search.clear_history" => (hooks.clear_search_history)(),
             "parental.change_pin" => {
                 (hooks.change_pin)(Box::new(move || store.is_open_untracked()));
+            }
+            "sports.assistant" => {
+                let open = Rc::clone(&hooks.open_assistant);
+                (hooks.request_parental_settings)(Box::new(move || open()));
             }
             "general.check_updates" => (hooks.open_updates)(),
             "about.privacy_policy" => {

@@ -35,6 +35,8 @@ license=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"
 mapfile -t executables < <(find "$native" -maxdepth 1 -type f -executable -printf '%f\n')
 test "${#executables[@]}" -eq 1
 exe=${executables[0]}
+cargo build --locked --release -p iptv-app --bin patina-cli --target-dir "$root/target"
+cli="$root/target/release/patina-cli"
 id=com.hantekllc.iptvrs
 icon_dir="$stage/usr/share/icons/hicolor/256x256/apps"
 mkdir -p "$stage/opt/patina" "$stage/usr/bin" "$stage/usr/share/applications" "$icon_dir"
@@ -42,9 +44,19 @@ cp -a "$native/." "$stage/opt/patina/"
 mkdir -p "$stage/opt/patina/lib"
 cp "$runtime/lib/libmpv.so.2" "$stage/opt/patina/lib/"
 patchelf --set-rpath "\$ORIGIN/lib" "$stage/opt/patina/$exe"
+install -m 755 "$cli" "$stage/opt/patina/patina-cli"
+patchelf --set-rpath "\$ORIGIN/lib" "$stage/opt/patina/patina-cli"
 python3 tools/mpv-runtime-unix/runtime.py notices --runtime "$runtime" \
   --output "$stage/opt/patina/notices/mpv-runtime"
-printf '#!/bin/sh\nset -e\ncd /opt/patina\nexec "./%s" "$@"\n' "$exe" > "$stage/usr/bin/patina"
+cat > "$stage/usr/bin/patina" <<'RUN'
+#!/bin/sh
+set -e
+cd /opt/patina
+case "${1:-}" in
+  agent|profile) exec ./patina-cli "$@" ;;
+esac
+RUN
+printf 'exec "./%s" "$@"\n' "$exe" >> "$stage/usr/bin/patina"
 chmod +x "$stage/usr/bin/patina"
 cp "$native/$id.png" "$icon_dir/"
 sed 's/^Exec=.*/Exec=patina/' "$native/$id.desktop" > "$stage/usr/share/applications/$id.desktop"
@@ -69,6 +81,7 @@ deploy_appdir() {
   rm -rf "$appdir"
   mkdir -p "$appdir/usr/bin"
   cp -a "$native/." "$appdir/usr/bin/"
+  install -m 755 "$cli" "$appdir/usr/bin/patina-cli"
   printf 'appimage\n' > "$appdir/usr/bin/patina-package"
   cp "$native/$id.desktop" "$appdir/"
   cp "$native/$id.png" "$appdir/"
@@ -86,6 +99,9 @@ if [[ -n ${APPIMAGE:-} && -f $APPIMAGE ]] && image_id=$(stat -Lc '%d:%i' -- "$AP
   export PATINA_APPIMAGE_ID=$image_id
 fi
 cd "$APPDIR/usr/bin"
+case "${1:-}" in
+  agent|profile) exec ./patina-cli "$@" ;;
+esac
 RUN
   printf 'exec "./%s" "$@"\n' "$exe" >> "$appdir/AppRun"
   chmod +x "$appdir/AppRun"
@@ -114,7 +130,9 @@ RUN
   # runtime so libmpv.so.2 comes from there (linuxdeploy then rewrites the
   # RUNPATH to $ORIGIN/../lib), even when a system libmpv is installed.
   patchelf --set-rpath "$runtime/lib" "$appdir/usr/bin/$exe"
-  linuxdeploy --appdir "$appdir" --executable "$appdir/usr/bin/$exe" "${libraries[@]}" --plugin gtk
+  patchelf --set-rpath "$runtime/lib" "$appdir/usr/bin/patina-cli"
+  linuxdeploy --appdir "$appdir" --executable "$appdir/usr/bin/$exe" \
+    --executable "$appdir/usr/bin/patina-cli" "${libraries[@]}" --plugin gtk
   for ((i=1; i<${#libraries[@]}; i+=2)); do
     test -f "$appdir/usr/lib/$(basename "${libraries[i]}")"
   done

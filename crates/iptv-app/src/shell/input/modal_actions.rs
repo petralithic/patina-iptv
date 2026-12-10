@@ -29,6 +29,15 @@ pub(super) fn apply(ui: nsh_core::prelude::Owner, action: Action) -> bool {
             }
         }
         Some(Overlay::CastPairing) => crate::root::cast::pairing_key(ui, action),
+        Some(Overlay::AssistantTransfer) => {
+            if action == iptv_nav::Action::Select
+                && let Some(panel) = ui
+                    .run(crate::stores::window::WindowSet::lookup)
+                    .main(|main| main.assistant)
+            {
+                panel.close();
+            }
+        }
         Some(Overlay::DeviceSync) => {
             if let Some(store) = ui
                 .run(crate::stores::window::WindowSet::lookup)

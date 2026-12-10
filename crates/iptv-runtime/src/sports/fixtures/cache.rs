@@ -7,6 +7,8 @@ use super::{
 };
 use crate::store_service::Services;
 use crate::time::Instant;
+#[cfg(feature = "native")]
+pub(in crate::sports) use disk::inspection_observations;
 use futures_channel::oneshot;
 use iptv_core::sports::{EventStatus, FixtureRef};
 use iptv_import::CancelToken;

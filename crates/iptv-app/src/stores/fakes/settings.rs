@@ -55,7 +55,8 @@ impl SettingsPort for FakeSettingsPort {
             | "player.play_bar_search"
             | "player.play_bar_record"
             | "player.play_bar_multiview"
-            | "sports.enabled" => Offer::Active,
+            | "sports.enabled"
+            | "sports.assistant" => Offer::Active,
             _ => Offer::Hidden,
         }
     }
@@ -145,6 +146,7 @@ impl SettingsPort for FakeSettingsPort {
 
 pub(crate) fn hooks() -> SettingsHooks {
     SettingsHooks {
+        open_assistant: Rc::new(|| {}),
         request_parental_settings: Rc::new(|run| run()),
         protected_settings: Rc::new(|run| run()),
         settings_guarded: Rc::new(|run| run()),

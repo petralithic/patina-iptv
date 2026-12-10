@@ -606,11 +606,13 @@ fn ready_app(
         Rc::new(crate::shell::ports::picker::LivePickerPort(Rc::clone(&rt))),
     );
     let remote_editor = crate::root::remote_editor::build_remote_editor_store(Rc::clone(&rt));
+    let assistant = crate::stores::assistant::AssistantPanel::new();
     let settings_store = crate::root::settings_screen::build_settings_store(
         ui,
         Rc::clone(&rt),
         playlists,
         main_player,
+        assistant,
     );
     let menu = crate::root::menu::build_menu_store(ui, Rc::clone(&rt), player_store.surface());
     effect(move || {
@@ -695,6 +697,7 @@ fn ready_app(
         });
     });
     let stores = Rc::new(crate::stores::window::MainStores {
+        assistant,
         backup,
         cast,
         channels_list,
@@ -1035,6 +1038,7 @@ fn ui_layers(
     touch: TouchHook,
 ) -> View {
     let crate::stores::window::MainStores {
+        assistant,
         backup,
         cast,
         channels_list,
@@ -1234,6 +1238,12 @@ fn ui_layers(
         .child(backup::layer(backup, kit, touch, move || {
             Overlay::RestoreReview.accessibility_covered(ui)
         }))
+        .child(crate::screens::assistant_view::layer(
+            assistant,
+            kit,
+            touch,
+            move || Overlay::AssistantTransfer.accessibility_covered(ui),
+        ))
         .child(crate::library_ui::device_sync::layer(
             device_sync,
             kit,

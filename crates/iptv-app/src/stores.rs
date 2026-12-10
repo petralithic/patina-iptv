@@ -4,6 +4,7 @@
 //! through narrow port traits, and exposes typed commands and read-only
 //! projections to its view.
 
+pub(crate) mod assistant;
 pub(crate) mod backup;
 pub(crate) mod cast;
 pub(crate) mod channels_list;

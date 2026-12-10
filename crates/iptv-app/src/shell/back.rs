@@ -184,6 +184,10 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
                 crate::root::cast::close_pairing(ui);
                 true
             }
+            _ if top == Some(Overlay::AssistantTransfer) => ui
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.assistant)
+                .is_some_and(|panel| panel.close()),
             _ if top == Some(Overlay::DeviceSync) => ui
                 .run(crate::stores::window::WindowSet::lookup)
                 .main(|main| main.device_sync)

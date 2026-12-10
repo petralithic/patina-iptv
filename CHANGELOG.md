@@ -11,6 +11,10 @@ is below 1.0, a minor release may change behavior.
 
 - Customize the full-screen play bar in **Settings → Playback → Play bar**.
   Add Search and hide Display, Record, or Multiview.
+- The Sports matching assistant can propose rules using your OpenAI API key
+  and redacted guide samples. Send a key from another device with a pairing
+  code to speak requests on Android TVs with speech recognition.
+
 - Add an Emby server from Add playlist to watch its movies and shows in Patina.
   Resume positions and watched status sync with Emby.
 - Support for XZ-compressed XMLTV program guides and M3U playlists (`.xml.xz`,

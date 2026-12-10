@@ -190,3 +190,44 @@ impl Schedule {
         })
     }
 }
+
+/// Reads only already cached fixtures for a local CLI inspection.
+pub(in crate::sports) fn inspection_observations(
+    directory: &std::path::Path,
+    interval: Interval,
+    now: i64,
+) -> crate::sports::fixtures::Observations {
+    use crate::sports::fixtures::{FixtureSnapshot, Observations};
+    use std::io::Read;
+
+    let snapshots = LEAGUES.iter().filter_map(|league| {
+        espn_league(league.key)?;
+        let key = LeagueKey(league.key.to_owned());
+        let window = FixtureWindow::new(key.clone(), interval)?;
+        let file =
+            std::fs::File::open(directory.join(format!("sports-espn-{}.json", league.key))).ok()?;
+        let mut bytes = Vec::new();
+        file.take((MAX_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        let entry = Schedule::decode(&bytes, &window, now)?;
+        let coverage = if now.saturating_sub(entry.fetched_at) < entry.ttl() {
+            FixtureCoverage::Partial
+        } else {
+            FixtureCoverage::Stale
+        };
+        Some((
+            key,
+            FixtureSnapshot {
+                coverage,
+                observed_at: Some(entry.fetched_at),
+                records: entry
+                    .records
+                    .into_values()
+                    .map(|cached| cached.record)
+                    .collect(),
+            },
+        ))
+    });
+    Observations::collect(snapshots)
+}

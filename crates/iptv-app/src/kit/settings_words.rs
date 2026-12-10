@@ -166,6 +166,7 @@ pub fn label(key: &str) -> &'static str {
         "general.about" => tr("About this app"),
         "about.privacy_policy" => tr("Privacy policy"),
         "sports.enabled" => tr("Sports Hub"),
+        "sports.assistant" => tr("Matching assistant"),
         "guide.espn_fixtures" => tr("Enable fixture data"),
         "playlists.include_live" => tr("Live channels"),
         "playlists.include_vod" => tr("Movies and series"),

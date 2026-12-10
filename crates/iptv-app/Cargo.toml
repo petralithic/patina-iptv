@@ -1,5 +1,6 @@
 [package]
 name = "iptv-app"
+default-run = "iptv-app"
 description = "The NSH front end for Patina IPTV."
 version.workspace = true
 edition.workspace = true
@@ -12,6 +13,11 @@ license.workspace = true
 [[bin]]
 name = "iptv-app"
 path = "src/main.rs"
+test = false
+
+[[bin]]
+name = "patina-cli"
+path = "src/agent_main.rs"
 test = false
 
 [features]
@@ -56,7 +62,7 @@ zeroize = "1.8"
 # The native hosts (host/native): the runtime's native services, iptv-net,
 # threads and Tokio.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-nsh-extra = { workspace = true, features = ["share", "camera"] }
+nsh-extra = { workspace = true, features = ["share", "camera", "speech"] }
 iptv-runtime = { workspace = true, features = ["native"] }
 iptv-sync = { workspace = true, features = ["native"] }
 iptv-net.workspace = true

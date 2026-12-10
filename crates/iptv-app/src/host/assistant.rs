@@ -1,0 +1,240 @@
+//! Native secure storage, model and paired transfer adapters for the assistant.
+
+use futures_channel::oneshot;
+use iptv_core::sports::profile::SourceProfile;
+use iptv_import::CancelToken;
+use iptv_runtime::{
+    Runtime,
+    assistant::{AssistantError, Inspection, RedactedPrompt},
+};
+use zeroize::Zeroizing;
+
+#[cfg(not(target_family = "wasm"))]
+use super::native::credential_key::assistant as credential;
+#[cfg(not(target_family = "wasm"))]
+use iptv_sync::{
+    AssistantKey, SyncTicket, TicketPurpose,
+    transport::{
+        SyncCancel, TransportMode,
+        assistant_key::{KeyReceiver, send_key},
+    },
+};
+#[cfg(not(target_family = "wasm"))]
+use std::time::Duration;
+
+pub(crate) async fn paste_key(owner: &Runtime) -> Result<(), AssistantError> {
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let text = Zeroizing::new(nsh_core::prelude::clipboard_text().await);
+        let key = AssistantKey::new(Zeroizing::new(text.trim().as_bytes().to_vec()))
+            .ok_or(AssistantError::InvalidKey)?;
+        owner
+            .run_assistant_task(credential::save(key, owner.assistant_authority()))
+            .await
+    }
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = owner;
+        Err(AssistantError::CredentialStore)
+    }
+}
+
+pub(crate) async fn remove_key(owner: &Runtime) -> Result<(), AssistantError> {
+    #[cfg(not(target_family = "wasm"))]
+    return owner.run_assistant_task(credential::remove()).await;
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = owner;
+        Err(AssistantError::CredentialStore)
+    }
+}
+
+pub(crate) async fn has_key(owner: &Runtime) -> Result<bool, AssistantError> {
+    #[cfg(not(target_family = "wasm"))]
+    return owner
+        .run_assistant_task(async { Ok(credential::load().await?.is_some()) })
+        .await;
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = owner;
+        Ok(false)
+    }
+}
+
+pub(crate) async fn propose(
+    owner: &Runtime,
+    inspection: Inspection,
+    prompt: RedactedPrompt,
+) -> Result<SourceProfile, AssistantError> {
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let authority = owner.assistant_authority();
+        owner
+            .run_assistant_task(async move {
+                let key = credential::load()
+                    .await?
+                    .ok_or(AssistantError::InvalidKey)?;
+                if !authority() {
+                    return Err(AssistantError::Library);
+                }
+                iptv_runtime::assistant::ModelClient::new()?
+                    .propose(&key, &inspection, &prompt)
+                    .await
+            })
+            .await
+    }
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = (owner, inspection, prompt);
+        Err(AssistantError::ModelUnavailable)
+    }
+}
+
+pub(crate) async fn send(
+    owner: &Runtime,
+    code: String,
+    stop: CancelToken,
+) -> Result<(), AssistantError> {
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let authority = owner.assistant_authority();
+        owner
+            .run_assistant_task(async move {
+                let code = Zeroizing::new(code);
+                let ticket = SyncTicket::decode(&code)
+                    .ok()
+                    .filter(|ticket| ticket.purpose == TicketPurpose::AssistantKey)
+                    .ok_or(AssistantError::Library)?;
+                let key = credential::load()
+                    .await?
+                    .ok_or(AssistantError::InvalidKey)?;
+                if stop.is_canceled() || !authority() {
+                    return Err(AssistantError::Library);
+                }
+                let (cancel, watch) = relay_cancellation(stop);
+                let result = send_key(
+                    TransportMode::Network,
+                    &ticket,
+                    "Patina",
+                    &key,
+                    Duration::from_secs(15),
+                    cancel,
+                )
+                .await;
+                watch.abort();
+                result.map_err(|_| AssistantError::Library)
+            })
+            .await
+    }
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = (owner, code, stop);
+        Err(AssistantError::CredentialStore)
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn relay_cancellation(stop: CancelToken) -> (SyncCancel, tokio::task::JoinHandle<()>) {
+    let cancel = SyncCancel::new();
+    let signal = cancel.clone();
+    let watcher = tokio::spawn(async move {
+        stop.canceled().await;
+        signal.cancel();
+    });
+    (cancel, watcher)
+}
+
+pub(crate) struct KeyRequest {
+    pub(crate) peer: String,
+    pub(crate) answer: oneshot::Sender<bool>,
+}
+
+pub(crate) async fn receive(
+    owner: &Runtime,
+    stop: CancelToken,
+    qr: oneshot::Sender<String>,
+    approval: oneshot::Sender<KeyRequest>,
+) -> Result<(), AssistantError> {
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let authority = owner.assistant_authority();
+        owner
+            .run_assistant_task(async move {
+                let receiver = tokio::select! {
+                    biased;
+                    () = stop.canceled() => return Ok(()),
+                    receiver = KeyReceiver::start(TransportMode::Network, "Patina") => receiver,
+                }
+                .map_err(|_| AssistantError::Library)?;
+
+                let code = Zeroizing::new(receiver.ticket().encode());
+                let svg =
+                    iptv_sync::qr::encode_qr_svg(&code).map_err(|_| AssistantError::Library)?;
+                if qr.send(svg).is_err() {
+                    return Ok(());
+                }
+
+                let (cancel, watch) = relay_cancellation(stop.clone());
+                let commit_stop = stop.clone();
+                let transfer = receiver
+                    .receive(
+                        Duration::from_secs(90),
+                        cancel,
+                        move |peer| async move {
+                            let (answer, received) = oneshot::channel();
+                            approval.send(KeyRequest { peer, answer }).is_ok()
+                                && received.await.unwrap_or(false)
+                        },
+                        move |key| async move {
+                            credential::save(key, move || !commit_stop.is_canceled() && authority())
+                                .await
+                                .is_ok()
+                        },
+                    )
+                    .await;
+                watch.abort();
+                if stop.is_canceled() {
+                    return Ok(());
+                }
+                transfer.map_err(|_| AssistantError::Library)
+            })
+            .await
+    }
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = (owner, stop, qr, approval);
+        Err(AssistantError::CredentialStore)
+    }
+}
+
+pub(crate) async fn voice_available() -> bool {
+    #[cfg(not(target_family = "wasm"))]
+    return nsh_extra::speech::available().await;
+    #[cfg(target_family = "wasm")]
+    false
+}
+
+pub(crate) async fn listen() -> Result<Zeroizing<String>, AssistantError> {
+    #[cfg(not(target_family = "wasm"))]
+    {
+        use nsh_extra::speech::{SpeechEvent, SpeechRequest, recognize};
+        let mut request = SpeechRequest::default();
+        request.interim = false;
+        let mut recognition = recognize(request);
+        let mut final_text = None;
+        while let Some(event) = recognition.next().await {
+            match event {
+                SpeechEvent::Result {
+                    text,
+                    is_final: true,
+                } => final_text = Some(Zeroizing::new(text)),
+                SpeechEvent::End { error: Some(_) } => return Err(AssistantError::Redacted),
+                SpeechEvent::End { error: None } => break,
+                _ => {}
+            }
+        }
+        final_text.ok_or(AssistantError::Redacted)
+    }
+    #[cfg(target_family = "wasm")]
+    Err(AssistantError::Redacted)
+}

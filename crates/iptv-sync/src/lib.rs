@@ -5,6 +5,7 @@
 //! compile for `wasm32-unknown-unknown`. The `native` feature adds the Iroh
 //! QUIC transport and finding devices on the local network.
 
+mod assistant_key;
 mod merge;
 mod model;
 #[cfg(all(feature = "native", not(target_family = "wasm")))]
@@ -17,6 +18,7 @@ pub mod transport;
 
 use std::fmt;
 
+pub use assistant_key::{AssistantKey, MAX_ASSISTANT_KEY_BYTES};
 pub use merge::merge_states;
 pub use model::{
     SYNC_SCHEMA_VERSION, SyncCounts, SyncMergeSummary, SyncScope, SyncState, SyncedChannelOverlay,

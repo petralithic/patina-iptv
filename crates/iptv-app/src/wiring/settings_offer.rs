@@ -65,6 +65,7 @@ pub const WIRED: &[&str] = &[
 
 /// The commands the app runs (`settings_view::run`).
 pub const COMMANDS: &[&str] = &[
+    "sports.assistant",
     "history.clear",
     "search.clear_history",
     "parental.change_pin",
@@ -248,7 +249,9 @@ fn by_device(device: Device, key: &str) -> Option<Offer> {
 /// (Android), and picture in picture on leaving only on an Android phone
 /// or tablet whose host reported the window (`pip::offers_on_leave`): never on a TV.
 pub fn offer(device: Device, key: &str) -> Offer {
-    if key == keys::SPORTS_ENABLED.as_str() && !crate::host::sports_supported() {
+    if (key == keys::SPORTS_ENABLED.as_str() || key == "sports.assistant")
+        && !crate::host::sports_supported()
+    {
         return Offer::Hidden;
     }
     // Commands belong to each playlist’s Guide data screen.

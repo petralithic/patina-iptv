@@ -304,8 +304,11 @@ impl NetClient {
             let name = HeaderName::from_bytes(name.trim().as_bytes())
                 .map_err(|_| invalid("invalid header name"))?;
             // Values may be secrets: never quote them.
-            let value =
+            let mut value =
                 HeaderValue::from_str(value.trim()).map_err(|_| invalid("invalid header value"))?;
+            value.set_sensitive(
+                !iptv_providers::http::CROSS_ORIGIN_HEADERS.contains(&name.as_str()),
+            );
             headers.append(name, value);
         }
         if !headers.contains_key(USER_AGENT) {

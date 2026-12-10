@@ -19,6 +19,7 @@ pub(crate) enum Overlay {
     Parental,
     CastPairing,
     DeviceSync,
+    AssistantTransfer,
     RestoreReview,
     AppUpdate,
     AppUpdateNotice,
@@ -65,6 +66,7 @@ impl Overlay {
             | Self::AppUpdateNotice
             | Self::CastPairing
             | Self::DeviceSync
+            | Self::AssistantTransfer
             | Self::Wizard
             | Self::Vod
             | Self::Recordings
@@ -92,7 +94,7 @@ impl Overlay {
     }
 
     /// Every overlay, topmost layer first.
-    pub(crate) const ALL: [Overlay; 31] = [
+    pub(crate) const ALL: [Overlay; 32] = [
         Overlay::QuitConfirm,
         Overlay::Leave,
         Overlay::KeepPictureMode,
@@ -102,6 +104,7 @@ impl Overlay {
         Overlay::AppUpdate,
         Overlay::AppUpdateNotice,
         Overlay::DeviceSync,
+        Overlay::AssistantTransfer,
         Overlay::RestoreReview,
         Overlay::Wizard,
         Overlay::Recordings,
@@ -136,6 +139,7 @@ impl Overlay {
             | Overlay::Parental
             | Overlay::CastPairing
             | Overlay::DeviceSync
+            | Overlay::AssistantTransfer
             | Overlay::RestoreReview
             | Overlay::AppUpdate
             | Overlay::Wizard
@@ -181,6 +185,7 @@ impl Overlay {
             | Overlay::Parental
             | Overlay::CastPairing
             | Overlay::DeviceSync
+            | Overlay::AssistantTransfer
             | Overlay::RestoreReview
             | Overlay::AppUpdate
             | Overlay::AppUpdateNotice
@@ -252,6 +257,7 @@ mod tests {
             | Overlay::Parental
             | Overlay::CastPairing
             | Overlay::DeviceSync
+            | Overlay::AssistantTransfer
             | Overlay::RestoreReview
             | Overlay::AppUpdate
             | Overlay::AppUpdateNotice

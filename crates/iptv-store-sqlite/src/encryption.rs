@@ -187,6 +187,35 @@ impl Store {
         }
         Ok(store)
     }
+    /// Opens an existing, current encrypted catalog for offline inspection.
+    ///
+    /// No catalog creation, migration, or write access is requested.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn open_encrypted_inspector(path: &Path, key: &DatabaseKey) -> Result<Self> {
+        crate::initialize_sqlite()?;
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        key.apply(&conn)?;
+        conn.busy_timeout(StoreOptions::default().busy_timeout)?;
+        conn.pragma_update(None, "trusted_schema", false)?;
+        conn.pragma_update(None, "query_only", true)?;
+        if crate::migrate::current_version(&conn)? != crate::SCHEMA_VERSION {
+            return Err(StoreError::Unavailable(
+                "the inspector requires a current catalog",
+            ));
+        }
+        Ok(Self {
+            conn,
+            fts: false,
+            fts_index: false,
+            clock: crate::system_now,
+            key: Some(key.clone()),
+            inspection_access: Default::default(),
+        })
+    }
+
     /// Re-verifies positive corruption evidence before moving a library aside.
     /// Wrong keys (`SQLITE_NOTADB`), newer schemas, missing or healthy files,
     /// and I/O or lock errors return `Err` and never establish corruption.
@@ -493,6 +522,31 @@ mod tests {
                 .any(|part| part == b"synthetic-secret")
         );
     }
+    #[test]
+    fn assistant_inspection_reads_existing_encrypted_catalogs_without_writing() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("generated.sqlite");
+        let key = key();
+        assert!(Store::open_encrypted_inspector(&file, &key).is_err());
+        assert!(!file.exists());
+
+        let owner = Store::open_encrypted(&file, &key).unwrap();
+        let mut inspector = Store::open_encrypted_inspector(&file, &key).unwrap();
+        let content = iptv_providers::model::Source {
+            name: "Generated lineup".to_owned(),
+            config: iptv_providers::model::SourceConfig::M3u(
+                iptv_providers::model::M3uSourceConfig {
+                    location: iptv_providers::SecretUrl::new("https://example.test/lineup.m3u"),
+                    user_agent: None,
+                    referrer: None,
+                    origin: None,
+                },
+            ),
+        };
+        assert!(inspector.add_source(&content).is_err());
+        assert!(owner.sources().unwrap().is_empty());
+    }
+
     /// SQLite's first initialization must finish the cipher provider before
     /// another connection can accept a key, including callers using rusqlite
     /// directly (a legacy database or a scratch connection).

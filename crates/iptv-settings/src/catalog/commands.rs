@@ -68,6 +68,12 @@ use Section as S;
 
 pub static COMMANDS: &[Command] = &[
     Command::new(
+        S::Sports,
+        "",
+        "sports.assistant",
+        key("Manage your API key and ask for Sports matching rules."),
+    ),
+    Command::new(
         S::General,
         "privacy",
         "general.backup",

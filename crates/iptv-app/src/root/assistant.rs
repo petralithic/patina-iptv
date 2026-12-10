@@ -1,0 +1,245 @@
+//! Explicit Settings commands for the Sports authoring assistant.
+
+use std::rc::Rc;
+
+use futures_channel::oneshot;
+use futures_util::future::{Either, select};
+use iptv_core::capabilities::FormFactor;
+use iptv_import::CancelToken;
+use iptv_runtime::{Runtime, assistant::AssistantError};
+use nsh_base::alert_dialog;
+use nsh_core::prelude::*;
+
+use crate::host::{assistant, qr_scan};
+use crate::kit::{
+    i18n::{tr, trf},
+    toast::notify,
+};
+
+use crate::stores::assistant::AssistantPanel;
+
+struct CancelTransfer(CancelToken);
+
+impl Drop for CancelTransfer {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+pub(crate) fn open(panel: AssistantPanel, owner: Rc<Runtime>) {
+    let tv = crate::wiring::device::current().form_factor() == FormFactor::Tv;
+    drop(spawn(async move {
+        if let Err(error) = settings(panel, owner, tv).await {
+            notify(error_text(error));
+        }
+    }));
+}
+
+async fn settings(
+    panel: AssistantPanel,
+    owner: Rc<Runtime>,
+    tv: bool,
+) -> Result<(), AssistantError> {
+    let has_key = assistant::has_key(&owner).await?;
+    let mut options = alert_dialog()
+        .title(tr("Matching assistant"))
+        .description(tr(
+            "Use your OpenAI API key to propose Sports matching rules.",
+        ))
+        .action_sheet();
+    if tv {
+        options = options.action("receive", tr("Receive API key"));
+        if has_key {
+            options = options.action("speak", tr("Speak a request"));
+        }
+    } else {
+        options = options.action("paste", tr("Paste API key"));
+        if has_key {
+            options = options.action("send", tr("Send API key to TV"));
+            options = options.action("request", tr("Paste matching request"));
+        }
+    }
+    if has_key {
+        options = options.destructive("remove", tr("Remove API key"));
+    }
+    let choice = options.cancel("cancel", tr("Cancel")).show().await;
+    match choice.ok().and_then(|choice| choice.action).as_deref() {
+        Some("paste") => {
+            assistant::paste_key(&owner).await?;
+            notify(tr("API key saved"));
+        }
+        Some("remove") => {
+            if confirm(
+                tr("Remove API key"),
+                tr("The assistant will stop working on this device."),
+                tr("Remove API key"),
+            )
+            .await
+            {
+                assistant::remove_key(&owner).await?;
+                notify(tr("API key removed"));
+            }
+        }
+        Some("send") => send_key(&owner).await?,
+        Some("receive") => receive_key(panel, owner),
+        Some("speak") => speak(&owner).await?,
+        Some("request") => {
+            let request = zeroize::Zeroizing::new(clipboard_text().await);
+            propose(&owner, request).await?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+async fn send_key(owner: &Runtime) -> Result<(), AssistantError> {
+    let mut dialog = alert_dialog()
+        .title(tr("Send API key to TV"))
+        .action("paste", tr("Paste TV code"));
+    if qr_scan::photo_available().await {
+        dialog = dialog.action("scan", tr("Scan TV code"));
+    }
+    let answer = dialog.cancel("cancel", tr("Cancel")).show().await;
+    let code = match answer.ok().and_then(|answer| answer.action).as_deref() {
+        Some("scan") => match qr_scan::take_photo().await {
+            qr_scan::PhotoScan::Code(code) => code,
+            qr_scan::PhotoScan::Canceled => return Ok(()),
+            _ => return Err(AssistantError::Library),
+        },
+        Some("paste") => clipboard_text().await,
+        _ => return Ok(()),
+    };
+    let cancel = CancelTransfer(CancelToken::new());
+    let waiting = alert_dialog()
+        .title(tr("Waiting for TV approval"))
+        .close_on_escape(true)
+        .cancel("cancel", tr("Cancel"))
+        .show();
+    let closer = waiting.closer();
+    match select(
+        Box::pin(assistant::send(owner, code, cancel.0.clone())),
+        Box::pin(waiting),
+    )
+    .await
+    {
+        Either::Left((result, _)) => {
+            if let Some(closer) = closer {
+                closer.close();
+            }
+            result?;
+            notify(tr("API key sent"));
+        }
+        Either::Right(_) => {}
+    }
+    Ok(())
+}
+
+fn receive_key(panel: AssistantPanel, owner: Rc<Runtime>) {
+    let stop = panel.prepare();
+    let cancel = CancelTransfer(stop.clone());
+    let (qr, qr_ready) = oneshot::channel();
+    let (request, request_ready) = oneshot::channel();
+    drop(spawn(async move {
+        let _cancel = cancel;
+        let transfer = assistant::receive(&owner, stop.clone(), qr, request);
+        let dialog = async {
+            let Ok(qr) = qr_ready.await else {
+                return;
+            };
+            if stop.is_canceled() {
+                return;
+            }
+            panel.show_code(qr);
+            let Ok(request) = request_ready.await else {
+                return;
+            };
+            if stop.is_canceled() {
+                return;
+            }
+            panel.request_approval();
+            let question = trf(
+                "Save the API key from {device} on this TV?",
+                &[("device", (&request.peer).into())],
+            );
+            let approved = confirm(tr("Receive API key"), &question, tr("Save API key")).await;
+            let _ = request.answer.send(approved && !stop.is_canceled());
+        };
+        let (result, ()) = futures_util::future::join(transfer, dialog).await;
+        if !stop.is_canceled() {
+            panel.close();
+            match result {
+                Ok(()) => notify(tr("API key saved")),
+                Err(error) => notify(error_text(error)),
+            }
+        }
+    }));
+}
+
+async fn speak(owner: &Runtime) -> Result<(), AssistantError> {
+    if !assistant::voice_available().await {
+        notify(tr("Voice input is unavailable on this TV"));
+        return Ok(());
+    }
+    let listening = alert_dialog()
+        .title(tr("Listening"))
+        .description(tr("Describe a Sports matching rule you want to improve."))
+        .close_on_escape(true)
+        .cancel("cancel", tr("Cancel"))
+        .show();
+    let closer = listening.closer();
+    let spoken = match select(Box::pin(assistant::listen()), Box::pin(listening)).await {
+        Either::Left((spoken, _)) => {
+            if let Some(closer) = closer {
+                closer.close();
+            }
+            spoken?
+        }
+        Either::Right(_) => return Ok(()),
+    };
+    propose(owner, spoken).await
+}
+
+async fn propose(
+    owner: &Runtime,
+    request: zeroize::Zeroizing<String>,
+) -> Result<(), AssistantError> {
+    let now = crate::guide::clock::wall_unix();
+    let (inspection, prompt) = owner.assistant_inspection(request, now).await?;
+    let question = trf(
+        "Send this request and redacted Sports samples to OpenAI? {request}",
+        &[("request", prompt.as_str().into())],
+    );
+    if !confirm(tr("Send matching request"), &question, tr("Send")).await {
+        return Ok(());
+    }
+    let proposals = assistant::propose(owner, inspection, prompt).await?;
+    notify(&trf(
+        "Rules proposed: {count}",
+        &[("count", proposals.rules.len().into())],
+    ));
+    Ok(())
+}
+
+async fn confirm(title: &str, description: &str, action: &str) -> bool {
+    alert_dialog()
+        .title(title.to_owned())
+        .description(description.to_owned())
+        .action("yes", action.to_owned())
+        .cancel("no", tr("Cancel"))
+        .close_on_escape(true)
+        .show()
+        .await
+        .is_ok_and(|answer| answer.action.as_deref() == Some("yes"))
+}
+
+fn error_text(error: AssistantError) -> &'static str {
+    match error {
+        AssistantError::InvalidKey => tr("Enter a valid model API key"),
+        AssistantError::CredentialStore => tr("Secure credential storage is unavailable"),
+        AssistantError::Library => tr("The assistant could not complete this action"),
+        AssistantError::Locked => tr("This library has parental restrictions"),
+        AssistantError::Redacted => tr("The request could not be redacted"),
+        AssistantError::ModelUnavailable => tr("The model request failed"),
+        AssistantError::InvalidProfile => tr("The proposed rules are invalid"),
+    }
+}

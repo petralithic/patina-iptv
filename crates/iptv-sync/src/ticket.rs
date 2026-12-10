@@ -67,6 +67,8 @@ pub enum TicketPurpose {
     Share,
     /// The device showing it wants the library of the one that scans.
     Receive,
+    /// The target accepts a model key through a dedicated pairing session.
+    AssistantKey,
 }
 
 /// One-time code shown by one of the two devices.
@@ -93,6 +95,7 @@ impl SyncTicket {
         bytes.push(match self.purpose {
             TicketPurpose::Share => 0,
             TicketPurpose::Receive => 1,
+            TicketPurpose::AssistantKey => 2,
         });
         bytes.extend_from_slice(&self.endpoint_id);
         bytes.extend_from_slice(&self.token);
@@ -210,6 +213,7 @@ impl Fields<'_> {
         let purpose = match self.take()? {
             [0] => TicketPurpose::Share,
             [1] => TicketPurpose::Receive,
+            [2] => TicketPurpose::AssistantKey,
             _ => return None,
         };
         let endpoint_id = self.take()?;

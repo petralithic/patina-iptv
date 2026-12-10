@@ -42,6 +42,7 @@ use crate::stores::wizard::WizardStore;
 
 /// The main window installs every production store.
 pub(crate) struct MainStores {
+    pub(crate) assistant: crate::stores::assistant::AssistantPanel,
     pub(crate) backup: BackupStore,
     pub(crate) cast: CastStore,
     pub(crate) channels_list: ChannelsListStore,

@@ -111,3 +111,9 @@
     static void saveCredential(java.lang.String, byte[]);
     static void forgetCredential(java.lang.String);
 }
+
+-keepclassmembers,allowoptimization class com.hantekllc.iptvrs.host.AssistantCredentials {
+    static byte[] load();
+    static void save(byte[]);
+    static void forget();
+}

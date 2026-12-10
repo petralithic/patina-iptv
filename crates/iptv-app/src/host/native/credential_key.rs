@@ -23,6 +23,10 @@ pub(in crate::host) use file_key::enable;
 
 #[cfg(all(target_os = "android", not(feature = "test-support")))]
 mod android;
+#[cfg(target_os = "android")]
+mod assistant_android;
+
+pub(crate) mod assistant;
 
 #[cfg(feature = "test-support")]
 static TEST_KEY: std::sync::OnceLock<DatabaseKey> = std::sync::OnceLock::new();

@@ -1,6 +1,7 @@
 //! Content and settings screens and playback destinations.
 
 pub(crate) mod airplay;
+pub(crate) mod assistant_view;
 pub(crate) mod cast_pairing;
 pub(crate) mod channels_view;
 pub(crate) mod parental_view;

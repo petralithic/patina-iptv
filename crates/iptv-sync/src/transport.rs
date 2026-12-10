@@ -5,6 +5,8 @@
 //! brings it. All endpoints use a fresh identity each time, so nothing about a
 //! session identifies the device later.
 
+pub mod assistant_key;
+
 use std::net::{IpAddr, SocketAddr};
 use std::str::FromStr;
 use std::sync::Arc;

@@ -4334,6 +4334,8 @@ dependencies = [
  "tokio",
  "url",
  "wasm-bindgen",
+ "web-sys",
+ "windows",
 ]
 
 [[package]]

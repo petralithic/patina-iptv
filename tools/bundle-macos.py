@@ -248,10 +248,15 @@ def main():
     frameworks = os.path.join(app, "Contents", "Frameworks")
     bundled = os.path.realpath(frameworks) + "/"
 
+    executables = [exe]
+    assistant_cli = os.path.join(exe_dir, "patina-cli")
+    if os.path.isfile(assistant_cli):
+        executables.append(assistant_cli)
+
     # Every external dylib, by real path, with the name it gets in the bundle
     # (its install name's: libavcodec.62.dylib, not the versioned file).
     names = {}
-    todo = [exe]
+    todo = executables.copy()
     seen = set()
     while todo:
         f = todo.pop()
@@ -347,12 +352,13 @@ def main():
     # loader paths), before those are rewritten.
     for dest in copies.values():
         rewrite(dest, False)
-    rewrite(exe, True)
+    for executable in executables:
+        rewrite(executable, True)
 
     # The macOS the bundle needs, in its Info.plist.
     plist_path = os.path.join(app, "Contents", "Info.plist")
     declared = tuple(int(x) for x in info.get("LSMinimumSystemVersion", "0").split("."))
-    needed = max(minimum_os(f) for f in [exe, *copies.values()])
+    needed = max(minimum_os(f) for f in [*executables, *copies.values()])
     if needed > declared:
         info["LSMinimumSystemVersion"] = ".".join(str(x) for x in needed)
         with open(plist_path, "wb") as f:
@@ -369,11 +375,13 @@ def main():
     # Signatures: the dylibs, Sparkle, then the app around them.
     for dest in sorted(copies.values()):
         run("codesign", "--force", "--sign", "-", dest)
+    for executable in executables[1:]:
+        run("codesign", "--force", "--sign", "-", executable)
     sign_sparkle(app)
     run("codesign", "--force", "--sign", "-", app)
 
     # Nothing outside the system and the bundle is left.
-    for f in [exe, *copies.values()]:
+    for f in [*executables, *copies.values()]:
         for ref in refs(f):
             if external(ref):
                 real = resolve(ref, f, exe_dir)

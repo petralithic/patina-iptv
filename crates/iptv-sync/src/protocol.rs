@@ -122,6 +122,8 @@ pub enum WireMessage {
     Received {
         saved: bool,
     },
+    /// Approval for an explicit assistant-key-only transfer.
+    AssistantKeyReady,
 }
 
 /// Encodes a [`WireMessage`] with a 4-byte big-endian length prefix.

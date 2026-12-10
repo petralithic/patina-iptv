@@ -2,6 +2,8 @@
 mod artwork;
 mod cache;
 #[cfg(feature = "native")]
+pub(super) use cache::inspection_observations;
+#[cfg(feature = "native")]
 mod espn;
 #[cfg(any(feature = "native", test, feature = "test-support"))]
 mod scoreboard;

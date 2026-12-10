@@ -23,8 +23,13 @@ pub(crate) fn build_settings_store(
     rt: Rc<Runtime>,
     playlists: crate::stores::playlists::PlaylistsStore,
     player: crate::playback::player::Player,
+    assistant: crate::stores::assistant::AssistantPanel,
 ) -> SettingsStore {
+    let assistant_owner = Rc::clone(&rt);
     let hooks = SettingsHooks {
+        open_assistant: Rc::new(move || {
+            ui.run(|| crate::root::assistant::open(assistant, Rc::clone(&assistant_owner)))
+        }),
         request_parental_settings: Rc::new(move |done| {
             crate::wiring::navigation::request(ui, iptv_core::parental::Target::settings(), done);
         }),

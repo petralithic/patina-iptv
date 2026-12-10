@@ -50,6 +50,7 @@ enum State {
     SportsLargeText,
     SettingsGeneral,
     SettingsSports,
+    AssistantPairing,
     SettingsFontSize,
     SettingsClearHistory,
     SettingsPlayBar,
@@ -70,6 +71,7 @@ const STATES: [(&str, State); 16] = [
     ("sports-guide-large-text", State::SportsLargeText),
     ("settings-general", State::SettingsGeneral),
     ("settings-sports", State::SettingsSports),
+    ("assistant-pairing", State::AssistantPairing),
     ("settings-font-size", State::SettingsFontSize),
     ("settings-clear-history", State::SettingsClearHistory),
     ("settings-play-bar", State::SettingsPlayBar),
@@ -177,6 +179,22 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
                 | State::SettingsClearHistory
                 | State::SettingsPlayBar => {
                     mount_settings(state, settings, tasks, kit, touch).into_element()
+                }
+                State::AssistantPairing => {
+                    let panel = crate::stores::assistant::AssistantPanel::new();
+                    let ticket = iptv_sync::SyncTicket {
+                        purpose: iptv_sync::TicketPurpose::AssistantKey,
+                        endpoint_id: [19; 32],
+                        relay_url: None,
+                        direct_addrs: vec![],
+                        token: [37; iptv_sync::TOKEN_LEN],
+                        device_name: String::new(),
+                    };
+                    let qr = iptv_sync::qr::encode_qr_svg(&ticket.encode())
+                        .expect("generated pairing ticket");
+                    panel.show_code(qr);
+                    crate::screens::assistant_view::layer(panel, kit, touch, || false)
+                        .into_element()
                 }
                 State::SyncImport | State::SyncShare => {
                     mount_sync(state, tasks, kit, touch).into_element()

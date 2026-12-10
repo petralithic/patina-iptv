@@ -27,6 +27,10 @@ impl Overlay {
                 .parental()
                 .is_some_and(|store| store.is_open()),
             Overlay::CastPairing => crate::root::cast::pairing_open(owner),
+            Overlay::AssistantTransfer => owner
+                .run(WindowSet::lookup)
+                .main(|main| main.assistant)
+                .is_some_and(|panel| panel.is_open()),
             Overlay::DeviceSync => owner
                 .run(crate::stores::window::WindowSet::lookup)
                 .main(|main| main.device_sync)

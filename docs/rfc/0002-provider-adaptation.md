@@ -2,7 +2,7 @@
 
 - **Status:** Draft
 - **Date:** 2026-12-10
-- **Related:** RFC 0001 (Extensions and Agent Bridge), [Issue #728 (Sports Hub)](https://github.com/teng-lin/patina-iptv/issues/728), [Issue #774 (LLM-assisted matching)](https://github.com/teng-lin/patina-iptv/issues/774)
+- **Related:** [RFC 0001 (Extensions and Agent Bridge)](0001-extensions-and-agent-bridge.md), [Issue #728 (Sports Hub)](https://github.com/teng-lin/patina-iptv/issues/728), [Issue #774 (LLM-assisted matching)](https://github.com/teng-lin/patina-iptv/issues/774)
 
 ---
 
@@ -361,9 +361,6 @@ the user's own devices.
 1. Should the per-source rules also bind XMLTV channels (the EPG mapping
    problem), or stay limited to programme interpretation at first?
 2. How much induction is acceptable on low-end TVs (CPU budget per refresh)?
-3. RFC 0001 lists "no embedded LLM or API keys in Patina" as a non-goal.
-   Allowing a user-supplied key, including on TV with voice, reverses that.
-   RFC 0001 should be amended to match.
 
 ## Appendix A. Shared v0 contracts
 

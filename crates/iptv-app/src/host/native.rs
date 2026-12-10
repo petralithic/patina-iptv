@@ -23,6 +23,8 @@ pub(crate) use external_player::*;
 pub(crate) mod credential_key;
 #[cfg(all(target_os = "linux", not(feature = "test-support")))]
 pub(super) use credential_key::enable as enable_library_file_key;
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+mod assistant_cli;
 mod keep_awake;
 pub(crate) mod platform_data;
 mod process;
@@ -377,6 +379,8 @@ mod lan_subnet_tests {
 
 /// Public entry points of the native hosts.
 pub mod exports {
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    pub use super::assistant_cli::run_assistant_command;
     /// Installs a generated receiver for an isolated headless app journey.
     #[cfg(feature = "test-support")]
     pub fn install_test_cast_port(port: std::sync::Arc<dyn iptv_runtime::cast::Port>) {

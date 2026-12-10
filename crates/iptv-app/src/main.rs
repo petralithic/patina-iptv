@@ -7,6 +7,9 @@
 
 #[cfg(target_os = "linux")]
 fn main() -> impl std::process::Termination {
+    if let Some(status) = iptv_app::run_assistant_command(std::env::args_os().skip(1)) {
+        std::process::exit(status);
+    }
     iptv_app::install_diagnostics();
     iptv_app::exit_background_recorder_launch();
     use nsh_platform_linux as platform;
@@ -27,6 +30,9 @@ fn main() -> impl std::process::Termination {
 
 #[cfg(target_os = "macos")]
 fn main() -> impl std::process::Termination {
+    if let Some(status) = iptv_app::run_assistant_command(std::env::args_os().skip(1)) {
+        std::process::exit(status);
+    }
     iptv_app::install_diagnostics();
     iptv_app::exit_background_recorder_launch();
     use nsh_platform_macos as platform;
@@ -46,9 +52,12 @@ fn main() -> impl std::process::Termination {
 
 #[cfg(windows)]
 fn main() -> impl std::process::Termination {
-    iptv_app::hold_install_mutex();
+    if let Some(status) = iptv_app::run_assistant_command(std::env::args_os().skip(1)) {
+        std::process::exit(status);
+    }
     iptv_app::install_diagnostics();
     iptv_app::exit_background_recorder_launch();
+    iptv_app::hold_install_mutex();
     use nsh_platform_windows as platform;
     platform::set_components(iptv_app::components);
     let code = platform::run_app(

@@ -19,6 +19,7 @@ try {
     New-Item -ItemType Directory -Force $stage | Out-Null
     [IO.File]::WriteAllText((Join-Path $stage 'patina-package'), 'exe')
     Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'Patina.exe')
+    Copy-Item -LiteralPath (Join-Path $root 'target/release/patina-cli.exe') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $root 'target/mpv/libmpv-2.dll') -Destination $stage
     foreach ($angleDll in @('libEGL.dll', 'libGLESv2.dll')) {
         $src = Join-Path $root "target/mpv/$angleDll"

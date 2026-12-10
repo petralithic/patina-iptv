@@ -12,6 +12,7 @@
 //!   threads, the OS key stores and the OS schedulers.
 //! - `web`: a browser TV, over `iptv-web`'s adapters and the cooperative
 //!   executor.
+pub(crate) mod assistant;
 pub(crate) mod backup_documents;
 pub(crate) mod diagnostics;
 pub(crate) mod library_key;
