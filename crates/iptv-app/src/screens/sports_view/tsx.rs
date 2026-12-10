@@ -64,6 +64,7 @@ pub struct GuideSegment {
 pub struct GuideTick {
     pub id: String,
     pub left: f32,
+    pub width: f32,
     pub label: String,
 }
 

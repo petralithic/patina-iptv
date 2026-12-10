@@ -65,19 +65,6 @@ pub(super) fn project(
     let revision = global::<ScrollRevision>();
     let pointer_target = stored(None::<(RowKey, EventKey)>);
     let previous_view = stored(None);
-    let date_label = computed(move || {
-        projection.with(|band| {
-            let skip = (scroll_left.get() / pixels_per_second().max(f32::EPSILON)) as i64;
-            let shown = band
-                .instant(skip)
-                .or_else(|| {
-                    band.breaks()
-                        .find_map(|gap| (band.offset(gap.end())? >= skip).then_some(gap.end()))
-                })
-                .unwrap_or_else(|| band.window().start());
-            clock::date_only(shown)
-        })
-    });
     let follow_focus = computed(move || {
         let focus = store.focus();
         (
@@ -110,7 +97,7 @@ pub(super) fn project(
                 lane_width: size.of(TEAM_WIDTH),
                 timeline_width: band.duration() as f32 * scale,
                 clock_label: clock::time_only(store.now()),
-                date_label: date_label.get(),
+                date_label: clock::date_only(store.now()),
                 now_left: band.offset(store.now()).map(|time| time as f32 * scale),
                 focus: match (&focus.row, &focus.event, store.pane()) {
                     (Some(row), Some(event), Pane::Grid) => Some(GuideCellId {
@@ -263,7 +250,8 @@ fn build_ruler(snapshot: &mut GuideSnapshot, band: &Timeline, size: Scale, now: 
         .map(|tick| GuideTick {
             id: tick.instant.to_string(),
             left: tick.x,
-            label: clock::label(tick.instant, now),
+            width: tick.width,
+            label: tick.label(),
         })
         .collect();
 }

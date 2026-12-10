@@ -19,7 +19,7 @@ type Maybe<T> = T | null;
 type GuideFonts = Readonly<{ sans?: Maybe<string>; condensed?: Maybe<string>; medium?: Maybe<string> }>;
 type GuideProjection = Readonly<{ id: string; left: number; width: number }>;
 type GuideSegment = GuideProjection & Readonly<{ resumesLabel?: Maybe<string> }>;
-type GuideTick = Readonly<{ id: string; left: number; label: string }>;
+type GuideTick = GuideProjection & Readonly<{ label: string }>;
 type GuideEvent = Readonly<{ id: string; label: string; accessibleLabel: string; playing?: Maybe<boolean> }>;
 type GuideCell = GuideEvent & Readonly<{ left: number; width: number; lane?: Maybe<number> }>;
 type GuideRow = Readonly<{
@@ -214,7 +214,7 @@ export function Guide(props: { snapshot: GuideSnapshot; onAction: (action: Guide
     return (
       <View style={{ flexDirection: "row", height: rulerHeight(), flexShrink: 0 }}>
         <View style={{
-          width: props.snapshot.laneWidth, flexShrink: 0, paddingHorizontal: dp(16), justifyContent: "center",
+          width: props.snapshot.laneWidth, flexShrink: 0, paddingHorizontal: dp(14), justifyContent: "center",
           borderBottomWidth: 1, borderColor: palette().raised,
         }}>
           <Text style={typography(18, palette().accent, { fontVariant: ["tabular-nums"] })}>
@@ -245,6 +245,7 @@ export function Guide(props: { snapshot: GuideSnapshot; onAction: (action: Guide
                 <If when={tick().left + dp(8) >= offset().left}>
                   <View style={{
                     position: "absolute", top: 0, bottom: 0, left: tick().left + dp(8),
+                    width: Math.max(0, tick().width - dp(8)), overflow: "hidden",
                     justifyContent: "center", pointerEvents: "none",
                   }}>
                     <Text style={typography(18, palette().restingTitle, { fontVariant: ["tabular-nums"] })}>

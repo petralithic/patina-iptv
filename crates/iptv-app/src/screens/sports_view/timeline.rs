@@ -272,12 +272,12 @@ fn ruler(
                 .border_color(separator)
                 .child(
                     text(move || {
-                        let shown = viewport.left_instant();
-                        let date = crate::kit::clock::date_only(shown);
+                        let now = store.now();
+                        let date = crate::kit::clock::date_only(now);
                         if size.enlarged_text() {
                             date
                         } else {
-                            format!("{}  {}", date, crate::kit::clock::time_only(store.now()))
+                            format!("{}  {}", date, crate::kit::clock::time_only(now))
                         }
                     })
                     .font_family(SANS)
@@ -317,21 +317,13 @@ fn ruler(
                                 .bg(separator)
                         }))
                         .children(ticks.into_iter().map(move |tick| {
-                            look::ruler_tick(size, move || {
-                                let time = crate::kit::clock::time_only(tick.instant);
-                                if tick.date {
-                                    format!(
-                                        "{} · {time}",
-                                        crate::kit::clock::date_only(tick.instant)
-                                    )
-                                } else {
-                                    time
-                                }
-                            })
-                            .absolute()
-                            .left(px(tick.x + inset))
-                            .top(move || size.px(8.0))
-                            .w(px((tick.width - inset).max(0.0)))
+                            let left = tick.x + inset;
+                            let width = (tick.width - inset).max(0.0);
+                            look::ruler_tick(size, move || tick.label())
+                                .absolute()
+                                .left(px(left))
+                                .top(move || size.px(8.0))
+                                .w(px(width))
                         }))
                 }))
                 .child(
@@ -354,6 +346,17 @@ struct Tick {
     x: f32,
     width: f32,
     date: bool,
+}
+
+impl Tick {
+    fn label(&self) -> String {
+        let time = crate::kit::clock::time_only(self.instant);
+        if self.date {
+            format!("{} · {time}", crate::kit::clock::date_only(self.instant))
+        } else {
+            time
+        }
+    }
 }
 
 fn ruler_parts(
@@ -421,6 +424,12 @@ fn ruler_parts(
         if let Some(resume) = resume {
             prior = resume;
         }
+    }
+    // A resumed span can begin between regular tick boundaries.
+    for index in 1..ticks.len() {
+        let next = ticks[index].x;
+        let tick = &mut ticks[index - 1];
+        tick.width = tick.width.min(next - tick.x);
     }
     (segments, ticks)
 }
