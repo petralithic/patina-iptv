@@ -1708,4 +1708,32 @@ fn fixture_retrieval_rechecks_the_stored_listing_and_fresh_schedule() {
         ),
         Err(InspectionError::StaleEvidence)
     ));
+    let oversized = format!(
+        "Copperville meets Brine County {}",
+        "generated ".repeat(110)
+    );
+    publish_described(&mut app, &oversized);
+    assert!(
+        app.query(now)
+            .options
+            .iter()
+            .all(|choice| { choice.option.status != WatchStatus::Confirmed })
+    );
+
+    // A long programme prefix can leave one side unresolved even though
+    // the complete title independently names both participants.
+    app.publish(
+        &[(
+            ARENA[0],
+            airing_start,
+            Some(airing_end),
+            "Week Seven Regional Championship Main Court Copperville vs Brine County",
+        )],
+        [MatchKind::TvgId; 2],
+        NOW,
+    );
+    let qualified = app.query(now);
+    assert!(qualified.options.iter().any(|choice| {
+        choice.option.channel.channel == ARENA[0] && choice.option.status == WatchStatus::Confirmed
+    }));
 }
