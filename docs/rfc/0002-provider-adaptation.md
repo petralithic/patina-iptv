@@ -150,8 +150,6 @@ offset_minutes = 0
 
 [aliases]                        # provider spellings → canonical team keys
 "nba:northport" = ["Northport BC"]
-
-[[pin]]                          # explicit user corrections (highest priority)
 ```
 
 Rules use the Rust `regex` crate (linear time, no backtracking), with caps on
@@ -411,16 +409,18 @@ each exclusive category. Multiple marker rules may contribute.
 `unmarked_replay` runs after markers and respects existing guide flags.
 Time corrections apply after kickoff extraction, with the first matching
 offset applied once. An unknown timezone leaves a future kickoff unset.
-Aliases go to participant resolution. Only an explicit local user correction
-can create an active pin. A JSON origin label cannot establish provenance.
-Model, agent and imported profiles cannot activate pins. Keep active pins in
-device-local storage and omit all pins from model input, exports and sync.
+Aliases go to participant resolution. An explicit local user correction
+creates a separate `LocalPin` record with the fixture and exact local channel
+identity. Keep these records in device-local storage. Model input, exports
+and sync carry only profile rules. A JSON origin label cannot establish
+provenance.
 Active pins still require source, access and freshness checks. A correction
 made on one device reaches another only after it generalizes into a validated
 rule eligible for profile sync.
 
-Reject unknown versions, fields and operations. Cap the encoded document at
-64 KiB, with at most 128 rules and unique nonempty IDs. Patterns are capped
+Reject unknown versions, fields and operations. A profile containing an
+operation with kind `pin` is rejected as an unknown operation. Cap the encoded
+document at 64 KiB, with at most 128 rules and unique nonempty IDs. Patterns are capped
 at 512 bytes and use only Rust `regex`, with 128 KiB limits on compiled size
 and per-pattern cache. Each searched field is capped at 4 KiB. Rule IDs,
 literals, selectors, identities and emitted captures are capped at 256 bytes

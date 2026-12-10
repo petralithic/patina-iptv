@@ -2,13 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{EventKey, TeamKey};
+use super::{Access, EventKey, TeamKey};
+use crate::live::Identity;
 
 /// Profile format accepted by this version of Patina.
 pub const PROFILE_SCHEMA_V0: u32 = 0;
 /// Maximum encoded profile size in bytes.
 pub const MAX_PROFILE_BYTES: usize = 64 * 1024;
-/// Maximum rules per profile, including aliases and pins.
+/// Maximum rules per profile, including aliases.
 pub const MAX_PROFILE_RULES: usize = 128;
 /// Maximum bytes in a regular expression.
 pub const MAX_PATTERN_BYTES: usize = 512;
@@ -184,15 +185,43 @@ pub enum RuleAction {
         /// Canonical team identity.
         team: TeamKey,
     },
-    /// Record a user's explicit channel choice for a single fixture.
-    Pin {
-        /// Canonical fixture identity.
-        event: EventKey,
-        /// Opaque local channel ID scoped to this source incarnation.
-        channel: String,
-        /// Source incarnation for which the pin was made.
-        incarnation: String,
-    },
+}
+
+/// An explicit fixture correction kept in device-local storage.
+#[derive(Clone, PartialEq, Eq)]
+pub struct LocalPin {
+    event: EventKey,
+    channel: Identity,
+}
+
+impl LocalPin {
+    /// Record the exact fixture and channel selected by the local user.
+    pub fn from_user_correction(event: EventKey, channel: Identity) -> Option<Self> {
+        (valid_field(&event.0)
+            && valid_field(&channel.channel)
+            && valid_field(&channel.incarnation))
+        .then_some(Self { event, channel })
+    }
+
+    /// Check the local identity, access and freshness before using the correction.
+    /// The ordinary Watch evidence gates still apply.
+    pub fn applies(
+        &self,
+        event: &EventKey,
+        channel: &Identity,
+        access: Access,
+        fresh_until: Option<i64>,
+        now: i64,
+    ) -> bool {
+        &self.event == event
+            && &self.channel == channel
+            && access == Access::Eligible
+            && fresh_until.is_some_and(|until| now < until)
+    }
+}
+
+fn valid_field(value: &str) -> bool {
+    value.len() <= MAX_FIELD_BYTES && !value.trim().is_empty()
 }
 
 /// Locally measured results for one evaluation of a single source profile.
@@ -224,4 +253,20 @@ pub struct FixtureCoverage {
     pub explained: u32,
     /// Fresh fixtures in covered leagues within the evaluation window.
     pub eligible: u32,
+}
+
+#[cfg(test)]
+mod contract_tests {
+    use super::RuleAction;
+    use serde::{
+        Deserialize,
+        de::value::{Error, MapDeserializer},
+    };
+
+    #[test]
+    fn correction_is_an_unknown_profile_operation() {
+        let action = MapDeserializer::<_, Error>::new([("kind", "pin")].into_iter());
+        let error = RuleAction::deserialize(action).unwrap_err();
+        assert!(error.to_string().contains("unknown variant `pin`"));
+    }
 }
