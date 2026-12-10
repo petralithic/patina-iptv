@@ -43,16 +43,20 @@ impl<'a> Retrieval<'a> {
             }
             let names = [first, second].map(|team| {
                 let index = usize::from(team.key == second.key);
-                record
+                let mut names = record
                     .matchup_names
                     .get(index)
                     .into_iter()
                     .flatten()
                     .map(String::as_str)
                     .chain([team.name.as_str(), team.initials.as_str()])
-                    .chain(directory::known_names(&record.event.league.0, team))
                     .flat_map(|name| name_variants(name, &record.event.league.0))
-                    .collect::<BTreeSet<_>>()
+                    .collect::<BTreeSet<_>>();
+                names.extend(
+                    directory::known_names(&record.event.league.0, team)
+                        .flat_map(|name| name_variants(name, &record.event.league.0)),
+                );
+                names
             });
             for name in names[0].union(&names[1]) {
                 by_name
