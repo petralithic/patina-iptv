@@ -15,9 +15,16 @@ is below 1.0, a minor release may change behavior.
   Resume positions and watched status sync with Emby.
 - Support for XZ-compressed XMLTV program guides and M3U playlists (`.xml.xz`,
   `.m3u.xz`), detected automatically from the file contents.
+- **The guide opens on** setting (**Settings → Appearance → Categories**,
+  **All channels** by default). Choose **Favorites** to start on your favorite
+  channels; without any favorites, the guide opens on All channels.
 
 ### Fixed
 
+- With **Channel numbers** turned off, channel numbers no longer appear in the
+  channel list over the video, the banner and info card, the play bar,
+  multiview, the History list, the swipe-to-change-channel preview or search
+  results.
 - Closed captions on North American channels (CC1 to CC4, carried in the
   video) now appear in the subtitle list and show on screen. On Android, a
   channel lists only the caption channels it carries; on desktop, the

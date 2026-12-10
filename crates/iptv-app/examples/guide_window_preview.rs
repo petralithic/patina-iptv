@@ -163,6 +163,29 @@ fn main() {
                 )
                 .unwrap();
         }
+        // A picture of a state the defaults do not show (`tools/ui-shot.py`
+        // passes the environment through): `PATINA_PREVIEW_SETTINGS` holds
+        // comma-separated `key=value` pairs (`true` and `false` are
+        // switches, anything else a choice), and `PATINA_PREVIEW_FAVORITES`
+        // makes that many channels favorites, every third from the first.
+        if let Ok(pairs) = std::env::var("PATINA_PREVIEW_SETTINGS") {
+            for pair in pairs.split(',').filter(|pair| !pair.trim().is_empty()) {
+                let (key, value) = pair.split_once('=').expect("key=value");
+                let value = match value.trim() {
+                    "true" => iptv_settings::Value::Bool(true),
+                    "false" => iptv_settings::Value::Bool(false),
+                    other => iptv_settings::Value::choice(other),
+                };
+                settings.set(key.trim(), value).unwrap();
+            }
+        }
+        let favorites = std::env::var("PATINA_PREVIEW_FAVORITES")
+            .ok()
+            .and_then(|count| count.parse::<usize>().ok())
+            .unwrap_or(0);
+        for channel in parsed.channels.items.iter().step_by(3).take(favorites) {
+            store.set_favorite(source, &channel.id, true).unwrap();
+        }
         std::fs::write(root.join("settings.json"), settings.to_json_string()).unwrap();
         std::fs::write(
             root.join(format!("last_channel-{}", source.0)),

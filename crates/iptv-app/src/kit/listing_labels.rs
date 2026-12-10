@@ -7,6 +7,13 @@ pub fn listing(listing: Option<Listing>) -> String {
     iptv_presentation::listings::listing_text(listing, crate::kit::i18n::language())
 }
 
+/// `name` after its channel `number`, or alone while channel numbers are
+/// hidden (`guide.show_channel_numbers`): the lines that name a channel
+/// over the video, in the channel list and in the choosers.
+pub(crate) fn numbered(number: Option<u32>, name: &str) -> String {
+    number.map_or_else(|| name.to_owned(), |number| format!("{number}  {name}"))
+}
+
 pub fn group(name: GroupName) -> String {
     crate::kit::i18n::group_label(name)
 }
@@ -43,4 +50,16 @@ pub(crate) fn browser_entry_name(entry: usize, schedule: &dyn Schedule) -> Strin
         return format!("    {name}");
     }
     name
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_hidden_number_leaves_the_name_alone() {
+        assert_eq!(
+            super::numbered(Some(12), "Generated News"),
+            "12  Generated News"
+        );
+        assert_eq!(super::numbered(None, "Generated News"), "Generated News");
+    }
 }

@@ -107,7 +107,7 @@ root/guide.rs	build_secondary_guide_store	builder-or-workflow	-
 root/guide.rs	bump_preview_wait	feature-operation	-
 root/guide.rs	channel_logo	builder-or-workflow	-
 root/guide.rs	command	entry-point	-
-root/guide.rs	default_row	feature-operation	-
+root/guide.rs	defaults	feature-operation	-
 root/guide.rs	facts	builder-or-workflow	-
 root/guide.rs	focus	builder-or-workflow	-
 root/guide.rs	focus_channel	feature-operation	-
@@ -132,6 +132,7 @@ root/guide.rs	pan_anchor_untracked	feature-operation	-
 root/guide.rs	preview_rect	forwarder	-
 root/guide.rs	preview_wait_matches	feature-operation	-
 root/guide.rs	rail_width	entry-point	Organization is mounted for both windows and its edits/settings hooks can outlive a surface callback.
+root/guide.rs	settle_opening	feature-operation	-
 root/guide.rs	show_channel_logos	builder-or-workflow	-
 root/guide.rs	step_focus	feature-operation	-
 root/guide.rs	visible_rows	entry-point	The input scope and dispatch handles are used by both windows, and pre-ready and retired scopes may be absent.

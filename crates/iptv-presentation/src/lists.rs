@@ -240,6 +240,45 @@ pub fn resume_entry(
     (favorites_offered && favorite).then_some(FAVORITES)
 }
 
+/// How far the guide's startup list (**The guide opens on**,
+/// `channels.playlist_opens`) is decided.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Opening {
+    /// Not yet: no catalog so far had favorites to open on, nor (on a
+    /// single playlist) a visible channel, and no row was picked.
+    #[default]
+    Pending,
+    /// The guide opened on Favorites in place of its usual list. A channel
+    /// resumed at start that Favorites lacks takes it back
+    /// ([`Opening::resumed_entry`]).
+    Favorites,
+    /// Decided for good: the viewer picked a row, a channel was resumed or
+    /// a single playlist showed its channels.
+    Settled,
+}
+
+impl Opening {
+    /// After a catalog swap: `opened` when the swap put the guide on
+    /// Favorites, `shown` when it showed a single playlist's visible
+    /// channels. The combined guide fills one playlist at a time, so until
+    /// a row is picked, each playlist that loads may bring the favorites.
+    pub fn after_catalog(self, opened: bool, shown: bool) -> Self {
+        match self {
+            Opening::Pending if opened => Opening::Favorites,
+            Opening::Pending if shown => Opening::Settled,
+            other => other,
+        }
+    }
+
+    /// The list for a channel resumed at start that the core leaves in its
+    /// usual place ([`resume_entry`] is none), when the list on screen has
+    /// no row for it (`listed` false): All channels, its list before the
+    /// guide opened on Favorites; else none, the usual place.
+    pub fn resumed_entry(self, listed: bool) -> Option<usize> {
+        (self == Opening::Favorites && !listed).then_some(ALL)
+    }
+}
+
 /// The channels a list shows: catalog indices in display order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChannelList {

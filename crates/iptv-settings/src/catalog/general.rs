@@ -310,13 +310,15 @@ pub static CHANNELS: &[Setting] = &[
         "channels.show_all_playlists",
         Test::IsTrue,
     )])]),
-    // default: ours
+    // default: ours. All channels keeps the guide's start as it was; never
+    // offered before #773, so no stored value means anything else.
     channels(
         "categories",
         "channels.playlist_opens",
         choice(&PLAYLIST_OPENS, "all_channels"),
-        key("Which category opens when a playlist is chosen."),
-    ),
+        key("The list the guide shows when Patina starts. Without favorites, it shows All channels."),
+    )
+    .depends(&[visible_if(&[when("channels.show_favorites", Test::IsTrue)])]),
     // default: ours
     channels(
         "categories",

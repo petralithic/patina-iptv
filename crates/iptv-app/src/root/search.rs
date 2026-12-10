@@ -96,6 +96,7 @@ pub(crate) fn hooks(ui: nsh_core::prelude::Owner) -> SearchHooks {
         show_history: Rc::new(move || {
             crate::wiring::settings::flag(iptv_settings::keys::SEARCH_SHOW_HISTORY)
         }),
+        channel_numbers_shown: Rc::new(move || crate::guide::lists::numbers_shown(ui)),
         favorites: Rc::new(move || crate::root::shared::favorites(ui)),
         playing_channel: Rc::new(move || crate::root::player::playing(ui)),
         now_minute: Rc::new(crate::guide::clock::now_minute),

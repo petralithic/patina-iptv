@@ -25,7 +25,7 @@ guide/lists.rs	root::guide::FocusStep
 guide/lists.rs	root::guide::GuideCommand
 guide/lists.rs	root::guide::bump_preview_wait
 guide/lists.rs	root::guide::command
-guide/lists.rs	root::guide::default_row
+guide/lists.rs	root::guide::defaults
 guide/lists.rs	root::guide::facts
 guide/lists.rs	root::guide::focus
 guide/lists.rs	root::guide::focus_channel
@@ -39,6 +39,7 @@ guide/lists.rs	root::guide::list_entry_untracked
 guide/lists.rs	root::guide::list_rc
 guide/lists.rs	root::guide::list_rc_untracked
 guide/lists.rs	root::guide::preview_wait_matches
+guide/lists.rs	root::guide::settle_opening
 guide/lists.rs	root::guide::step_focus
 guide/lists.rs	root::live_tune::watch_focused
 guide/lists.rs	root::panels::show_playing
@@ -528,7 +529,6 @@ root/channels_list.rs	stores::window::WindowSet.channels_list
 root/chooser.rs	root::cast::destination_selected
 root/chooser.rs	root::cast::is_busy
 root/chooser.rs	root::cast::store
-root/chooser.rs	root::guide::facts
 root/chooser.rs	root::guide::focus_now_untracked
 root/chooser.rs	root::live_tune::play_recent
 root/chooser.rs	root::panels::touch_zap_touched
