@@ -547,6 +547,31 @@ impl EpgSchedule {
         display - i64::from(self.epg_offset_minutes(channel)) * 60
     }
 
+    /// Checks a published listing against exact UTC evidence, without querying storage.
+    /// A lazy page or placeholder cannot verify a viewing action.
+    pub fn has_airing(&self, channel: usize, from: UnixTime, to: UnixTime, title: &str) -> bool {
+        let Some(key) = self.key(channel) else {
+            return false;
+        };
+        let from_stored = self.stored_epg_time(channel, from);
+        let to_stored = self.stored_epg_time(channel, to);
+        let at = self.probe(
+            channel,
+            Program {
+                start: self.minute(from),
+                end: self.minute(to),
+            },
+        );
+        self.channel_store(Some(key), at, |store| {
+            store.program_at(key, at).is_some_and(|program| {
+                program.start() == from_stored
+                    && program.stop() == to_stored
+                    && program.title() == title
+            })
+        })
+        .unwrap_or(false)
+    }
+
     /// The description of `program`, when the EPG has one: from memory,
     /// else from the description lookup.
     pub fn description(&self, channel: usize, program: Program) -> Option<String> {

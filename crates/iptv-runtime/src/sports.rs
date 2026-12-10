@@ -1,0 +1,477 @@
+//! Owner-bound Sports discovery and playback evidence over the published IPTV guide.
+#![warn(missing_docs)]
+
+mod directory;
+mod local;
+
+use crate::inspection::{
+    ChannelRef, InspectionControl, InspectionError, InspectionResult, QUERY_DEADLINE, Query,
+    SourceScope, TimeWindow, authorized_query, query_with_deadline,
+};
+use crate::{Error, Runtime};
+use iptv_core::guide::{Schedule, unix_of};
+use iptv_core::sports::{Event, Interval, LeagueKey, TeamKey, WatchOption, WatchStatus};
+use iptv_library::SourceId;
+use iptv_search::ChannelId;
+use iptv_store_sqlite::{SportsDismissal, SportsPreference};
+use std::collections::{BTreeSet, HashMap};
+use std::future::Future;
+use std::rc::Rc;
+use std::sync::Arc;
+
+/// Whether eligible local-channel listings establish coverage in the viewed interval.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GuideCoverage {
+    /// No complete authority for this window, including partial coverage or no guide.
+    #[default]
+    Unknown,
+    /// The guide retained evidence past its freshness window or through an input failure.
+    Stale,
+    /// A fresh, coherent set of usable listings spans each eligible channel's window.
+    Complete,
+}
+
+/// Durable league and team follows for the profile.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SportsFollows {
+    /// Canonical leagues the viewer follows.
+    pub leagues: BTreeSet<LeagueKey>,
+    /// Canonical teams the viewer follows.
+    pub teams: BTreeSet<TeamKey>,
+}
+
+impl From<Vec<SportsPreference>> for SportsFollows {
+    fn from(preferences: Vec<SportsPreference>) -> Self {
+        let mut follows = Self::default();
+        for preference in preferences {
+            match preference {
+                SportsPreference::League(key) => {
+                    follows.leagues.insert(LeagueKey(key));
+                }
+                SportsPreference::Team(key) => {
+                    follows.teams.insert(TeamKey(key));
+                }
+            }
+        }
+        follows
+    }
+}
+
+/// One profile preference keyed by locally canonical sports identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SportsFollow {
+    /// Follow a league.
+    League(LeagueKey),
+    /// Follow a team.
+    Team(TeamKey),
+}
+
+/// The desired follow state for a league or team.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FollowState {
+    /// Add this identity to Following.
+    Following,
+    /// Remove this identity from Following.
+    Unfollowed,
+}
+
+/// Discovery, matching and preferences from one accepted owner query.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SportsSnapshot {
+    /// Event identities shared by group rows, Search and event details.
+    pub events: Vec<Event>,
+    /// Candidate airings scoped to source, incarnation, event and evidence.
+    pub options: Vec<SportsOption>,
+    /// Local guide coverage for the queried window.
+    pub coverage: GuideCoverage,
+    /// Profile follows at the time of this snapshot.
+    pub follows: SportsFollows,
+    search: HashMap<iptv_core::sports::EventKey, Vec<String>>,
+}
+
+impl SportsSnapshot {
+    /// Finds canonical participant and league terms without matching score or guide detail strings.
+    pub fn search(&self, text: &str) -> Vec<&Event> {
+        let query = iptv_search::Query::parse(text);
+        if query.is_empty() {
+            return Vec::new();
+        }
+        self.events
+            .iter()
+            .filter(|event| {
+                self.search
+                    .get(&event.key)
+                    .is_some_and(|words| query.match_tokens(words).is_some())
+            })
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LocalProof {
+    dismissal: SportsDismissal,
+    title: String,
+    airing: Interval,
+    event: Event,
+    fresh_until: Option<i64>,
+    initially_confirmed: bool,
+}
+
+/// A source-specific local option with its original evidence envelope.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SportsOption {
+    /// Current classification for display. Admission checks the sealed authority independently.
+    pub option: WatchOption,
+    source_name: String,
+    proof: Option<LocalProof>,
+}
+
+impl SportsOption {
+    /// The lineup carrying the proposed airing.
+    pub fn source_name(&self) -> &str {
+        &self.source_name
+    }
+
+    fn proof(&self) -> InspectionResult<&LocalProof> {
+        let proof = self.proof.as_ref().ok_or(InspectionError::StaleEvidence)?;
+        if self.option.event.0 != proof.dismissal.event
+            || self.option.channel.source != proof.dismissal.channel.source.0
+            || self.option.channel.incarnation != proof.dismissal.source_incarnation
+            || self.option.channel.channel != proof.dismissal.channel.content.as_str()
+            || self.option.revision != proof.dismissal.revision
+            || self.option.airing != proof.airing
+        {
+            return Err(InspectionError::StaleEvidence);
+        }
+        Ok(proof)
+    }
+}
+
+/// A successful evidence recheck for the accepting publication and runtime owner.
+/// Ordinary playback still needs its atomic PIN and capacity admission.
+#[derive(Clone)]
+pub struct SportsAdmission {
+    choice: SportsOption,
+    owner: std::sync::Weak<crate::store_service::Service>,
+    owner_epoch: u64,
+    schedule: std::rc::Weak<dyn Schedule>,
+    publication: u64,
+    guide_edit: u64,
+    import: crate::library::ImportRevision,
+}
+
+impl std::fmt::Debug for SportsAdmission {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SportsAdmission")
+            .field("event", &self.choice.option.event)
+            .field("publication", &self.publication)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SportsAdmission {
+    /// The verified choice with its latest display status.
+    pub fn option(&self) -> &WatchOption {
+        &self.choice.option
+    }
+}
+
+fn source_query() -> Query {
+    Query {
+        scope: SourceScope::AllEnabled,
+        text: String::new(),
+        include_hidden: false,
+        limit: iptv_library::inspection::MAX_PAGE,
+        cursor: None,
+    }
+}
+
+impl Runtime {
+    /// Queries enabled sources without changing the shown lineup or opening a connection.
+    pub fn query_sports(
+        &self,
+        window: Interval,
+        now: i64,
+        control: InspectionControl,
+    ) -> impl Future<Output = InspectionResult<SportsSnapshot>> + use<> {
+        let authorization = self.parental_snapshot();
+        authorized_query(
+            self,
+            control,
+            authorization,
+            move |store| {
+                let window_bounds = TimeWindow {
+                    from: window.start(),
+                    to: window.end(),
+                };
+                let evidence =
+                    match store.sports_evidence(&source_query(), window_bounds, now, None)? {
+                        Ok(evidence) => evidence,
+                        Err(error) => return Ok(Err(error)),
+                    };
+                Ok(Ok(local::project(store, evidence, window, now)?))
+            },
+            |snapshot| {
+                let mut channels: Vec<ChannelRef> = snapshot
+                    .options
+                    .iter()
+                    .map(|choice| ChannelRef {
+                        source: SourceId(choice.option.channel.source),
+                        content: iptv_providers::ContentId::from_stored(
+                            &choice.option.channel.channel,
+                        ),
+                    })
+                    .collect();
+                channels.sort();
+                channels.dedup();
+                channels
+            },
+        )
+    }
+
+    /// Saves one follow in the profile store and returns the updated preferences.
+    pub fn set_sports_follow(
+        &self,
+        follow: SportsFollow,
+        state: FollowState,
+    ) -> impl Future<Output = Result<SportsFollows, Error>> + use<> {
+        let follow = match follow {
+            SportsFollow::League(league) => SportsPreference::League(league.0),
+            SportsFollow::Team(team) => SportsPreference::Team(team.0),
+        };
+        let save = self
+            .services()
+            .call(move |store| store.set_sports_follow(&follow, state == FollowState::Following));
+        async move { Ok(save.await?.into()) }
+    }
+
+    /// Dismisses a particular mapped airing without changing the station's global guide assignment.
+    pub fn dismiss_sports_option(
+        &self,
+        choice: &SportsOption,
+    ) -> impl Future<Output = InspectionResult<()>> + use<> {
+        let proof = choice.proof().map(|proof| proof.dismissal.clone());
+        let services = self.services();
+        async move {
+            let dismissal = proof?;
+            let saved = services
+                .call(move |store| store.dismiss_sports_airing(&dismissal))
+                .await
+                .map_err(|_| InspectionError::Storage)?;
+            if !services.is_current() {
+                return Err(InspectionError::OwnerClosed);
+            }
+            if !saved {
+                return Err(InspectionError::StaleEvidence);
+            }
+            Ok(())
+        }
+    }
+
+    /// Whether the chosen source and channel are represented in the current schedule.
+    /// Availability here does not grant viewing access or prove an airing.
+    pub fn sports_option_in_current_schedule(&self, choice: &SportsOption) -> bool {
+        self.sports_schedule_row(&*self.schedule(), choice).is_ok()
+    }
+
+    fn sports_schedule_row(
+        &self,
+        schedule: &dyn Schedule,
+        choice: &SportsOption,
+    ) -> InspectionResult<usize> {
+        let channel = &choice.option.channel;
+        let identity = ChannelId::in_source(channel.source, &channel.incarnation, &channel.channel);
+        let row = self
+            .resolve_search_channel(&identity, schedule)
+            .ok_or(InspectionError::ChannelMissing)?;
+        if schedule.channel_hidden(row)
+            || schedule.channel_block(row) != iptv_core::organization::Block::None
+        {
+            return Err(InspectionError::PermissionDenied);
+        }
+        Ok(row)
+    }
+
+    /// Checks the original exact option on the analysis lane, without switching playlists
+    /// or consuming a parental grant. Use it again after delayed or interactive admission.
+    /// Whether to play live or from the archive is checked at final row admission.
+    pub fn revalidate_sports(
+        &self,
+        choice: SportsOption,
+        now: i64,
+        control: InspectionControl,
+    ) -> impl Future<Output = InspectionResult<SportsAdmission>> + use<> {
+        let services = self.services();
+        let source = SourceId(choice.option.channel.source);
+        let active = self.schedule();
+        let row = self.sports_schedule_row(&*active, &choice);
+        let owner = Arc::downgrade(&self.store);
+        let publication = self.catalog.schedule_revision();
+        let guide_edit = crate::stored::guide_edit_revision(self, source);
+        let import = crate::library::import_revision(self, source);
+        let request = choice.proof().and_then(|proof| {
+            row?;
+            if !proof.initially_confirmed || choice.option.status != WatchStatus::Confirmed {
+                return Err(InspectionError::StaleEvidence);
+            }
+            Ok(proof.clone())
+        });
+        let pending = request.ok().map(|proof| {
+            query_with_deadline(self, control, QUERY_DEADLINE, move |store| {
+                // Only an already shown, immutable option can exercise this narrow
+                // recheck. No newly protected program or channel is returned. A
+                // staged PIN is consumed only by ordinary playback admission.
+                let exact = store.inspection_with_access(
+                    iptv_store_sqlite::InspectionAccess {
+                        unrestricted: true,
+                        grants: Vec::new(),
+                    },
+                    |store| local::recheck(store, &proof, now),
+                )?;
+                Ok(exact)
+            })
+        });
+        async move {
+            let Some(read) = pending else {
+                return Err(InspectionError::StaleEvidence);
+            };
+            let fresh_until = read.await?;
+            let mut choice = choice;
+            if let Some(proof) = &mut choice.proof {
+                proof.fresh_until = Some(fresh_until);
+            }
+            Ok(SportsAdmission {
+                choice,
+                owner,
+                owner_epoch: services.epoch(),
+                schedule: Rc::downgrade(&active),
+                publication,
+                guide_edit,
+                import,
+            })
+        }
+    }
+
+    /// Resolves a verified live airing to its current guide row at the final handoff.
+    pub fn sports_live_row(&self, approval: &SportsAdmission, now: i64) -> InspectionResult<usize> {
+        if !approval.option().airing.contains(now) {
+            return Err(InspectionError::StaleEvidence);
+        }
+        self.sports_approved_row(approval, now).map(|(_, row)| row)
+    }
+
+    /// Resolves the verified archive occurrence and its current guide start minute.
+    pub fn sports_archive_row(
+        &self,
+        approval: &SportsAdmission,
+        now: i64,
+    ) -> InspectionResult<(usize, i32)> {
+        let (schedule, row) = self.sports_approved_row(approval, now)?;
+        let start = Self::sports_archive_start(&*schedule, row, approval.option().airing, now)
+            .ok_or(InspectionError::StaleEvidence)?;
+        Ok((row, start))
+    }
+
+    /// Whether the shown lineup advertises a valid archive start for the verified choice.
+    /// This is an affordance only and is checked against current evidence at admission.
+    pub fn sports_can_start_over(&self, choice: &SportsOption, now: i64) -> bool {
+        let Ok(proof) = choice.proof() else {
+            return false;
+        };
+        let schedule = self.schedule();
+        proof.initially_confirmed
+            && choice.option.status == WatchStatus::Confirmed
+            && proof.fresh_until.is_some_and(|until| now < until)
+            && self
+                .sports_schedule_row(&*schedule, choice)
+                .is_ok_and(|row| {
+                    Self::sports_exact_listing(&*schedule, row, proof)
+                        && Self::sports_archive_start(&*schedule, row, proof.airing, now).is_some()
+                })
+    }
+
+    fn sports_approved_row(
+        &self,
+        approval: &SportsAdmission,
+        now: i64,
+    ) -> InspectionResult<(Rc<dyn Schedule>, usize)> {
+        let services = self.services();
+        if !services.is_current()
+            || services.epoch() != approval.owner_epoch
+            || !std::sync::Weak::ptr_eq(&Arc::downgrade(&self.store), &approval.owner)
+        {
+            return Err(InspectionError::OwnerClosed);
+        }
+        let schedule = self.schedule();
+        let proof = approval.choice.proof()?;
+        let source = proof.dismissal.channel.source;
+        if self.catalog.schedule_revision() != approval.publication
+            || !std::rc::Weak::ptr_eq(&Rc::downgrade(&schedule), &approval.schedule)
+            || crate::stored::guide_edit_revision(self, source) != approval.guide_edit
+            || !crate::library::import_revision_is_current(self, source, &approval.import)
+            || proof.fresh_until.is_none_or(|until| now >= until)
+        {
+            return Err(InspectionError::StaleEvidence);
+        }
+        let row = self.sports_schedule_row(&*schedule, &approval.choice)?;
+        if !Self::sports_exact_listing(&*schedule, row, proof) {
+            return Err(InspectionError::StaleEvidence);
+        }
+        Ok((schedule, row))
+    }
+
+    fn sports_exact_listing(schedule: &dyn Schedule, row: usize, proof: &LocalProof) -> bool {
+        iptv_guide::combined::epg_channel(schedule, row).is_some_and(|(epg, local)| {
+            epg.has_airing(
+                local,
+                proof.airing.start(),
+                proof.airing.end(),
+                &proof.title,
+            )
+        })
+    }
+
+    fn sports_archive_start(
+        schedule: &dyn Schedule,
+        row: usize,
+        airing: Interval,
+        now: i64,
+    ) -> Option<i32> {
+        let days = i64::from(schedule.catchup_days(row));
+        if days == 0 || now < airing.start() || now - airing.start() > days * 86_400 {
+            return None;
+        }
+        // The existing resolver computes archive windows in whole guide
+        // minutes. Do not offer a rounded substitute for a subminute airing.
+        let start = i32::try_from(
+            airing
+                .start()
+                .checked_sub(schedule.epoch_unix())?
+                .div_euclid(60),
+        )
+        .ok()?;
+        let program = schedule.program_at(row, start);
+        if program.start != start
+            || unix_of(schedule, program.start) != airing.start()
+            || unix_of(schedule, program.end) != airing.end()
+        {
+            return None;
+        }
+        let (epg, local) = iptv_guide::combined::epg_channel(schedule, row)?;
+        let offset = epg.minute(airing.start()).checked_sub(start)?;
+        let local_program = iptv_core::guide::Program {
+            start: program.start.checked_add(offset)?,
+            end: program.end.checked_add(offset)?,
+        };
+        matches!(
+            epg.resolve(
+                local,
+                Some(local_program),
+                crate::time::playback_clock(now, Some(airing.start()))
+            ),
+            iptv_guide::playback::Resolution::Play(_)
+        )
+        .then_some(start)
+    }
+}

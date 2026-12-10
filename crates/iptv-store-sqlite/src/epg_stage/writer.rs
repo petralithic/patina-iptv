@@ -20,12 +20,12 @@ const NO_STOP: i64 = i64::MIN;
 /// Same start as a staged row: the longer one stays (equal: the first).
 const UPSERT: &str = "
     INSERT INTO programs (ch, start, stop, title, sub_title, category, icon, rating,
-        catchup_id, season, episode, description)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+        catchup_id, season, episode, description, flags)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
     ON CONFLICT (ch, start) DO UPDATE SET stop = excluded.stop, title = excluded.title,
         sub_title = excluded.sub_title, category = excluded.category, icon = excluded.icon,
         rating = excluded.rating, catchup_id = excluded.catchup_id, season = excluded.season,
-        episode = excluded.episode, description = excluded.description
+        episode = excluded.episode, description = excluded.description, flags = excluded.flags
     WHERE excluded.stop > programs.stop";
 
 /// Text fields of a staged row, in [`Batch`] order.
@@ -219,6 +219,7 @@ fn write(conn: &Connection, batch: &Batch) -> Result<()> {
                 r.season,
                 r.episode,
                 t(6),
+                i64::from(r.stop != NO_STOP),
             ])?;
         }
         Ok(())
@@ -237,8 +238,10 @@ fn settle(conn: &Connection, channels: FeedChannels, rules: ScheduleRules) -> Re
     let settled = (|| {
         let mut select =
             conn.prepare_cached("SELECT start, stop FROM programs WHERE ch = ?1 ORDER BY start")?;
-        let mut update =
-            conn.prepare_cached("UPDATE programs SET stop = ?3 WHERE ch = ?1 AND start = ?2")?;
+        // Inference and overlap trimming both change the broadcaster's end.
+        let mut update = conn.prepare_cached(
+            "UPDATE programs SET stop = ?3, flags = 0 WHERE ch = ?1 AND start = ?2",
+        )?;
         let mut delete =
             conn.prepare_cached("DELETE FROM programs WHERE ch = ?1 AND start = ?2")?;
         for (epg_id, ch, admitted) in channels {

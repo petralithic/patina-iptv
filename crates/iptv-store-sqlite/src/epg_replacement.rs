@@ -849,9 +849,9 @@ fn slice_insert_sql(descriptions: bool, continuing: bool) -> String {
     } else {
         format!(
             "INSERT OR FAIL INTO main.epg_programs (channel_id, start, stop, title, sub_title,
-                 category, icon, rating, catchup_id, season, episode)
+                 category, icon, rating, catchup_id, season, episode, flags)
              SELECT ?1, start, stop, title, sub_title, category, icon, rating, catchup_id,
-                 season, episode
+                 season, episode, flags
              FROM epg_stage.programs WHERE ch = ?2 AND start <= ?3{lower}
              ORDER BY start"
         )

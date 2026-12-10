@@ -162,7 +162,7 @@ fn inspection_context(snapshot: &crate::parental::Snapshot) -> String {
     )
 }
 
-fn authorized_query<T, F, K>(
+pub(crate) fn authorized_query<T, F, K>(
     owner: &Runtime,
     control: InspectionControl,
     authorization: crate::parental::Snapshot,

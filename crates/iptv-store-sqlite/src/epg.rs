@@ -316,9 +316,9 @@ pub(crate) fn copy_programs(conn: &Connection, channel: i64, stage: i64) -> Resu
     let n = conn
         .prepare_cached(
             "INSERT OR FAIL INTO main.epg_programs (channel_id, start, stop, title, sub_title,
-                 category, icon, rating, catchup_id, season, episode)
+                 category, icon, rating, catchup_id, season, episode, flags)
              SELECT ?1, start, stop, title, sub_title, category, icon, rating, catchup_id,
-                 season, episode
+                 season, episode, flags
              FROM epg_stage.programs WHERE ch = ?2 ORDER BY start",
         )?
         .execute(params![channel, stage])?;
