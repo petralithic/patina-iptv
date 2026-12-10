@@ -303,7 +303,8 @@ struct Score {
     possible: usize,
     wrong_confirmed: Vec<String>,
     confirmed_games: usize,
-    games_with_an_option: usize,
+    eligible_games_with_exact_option: usize,
+    target_games_with_an_option: usize,
     missed: Vec<String>,
 }
 
@@ -322,6 +323,11 @@ fn frozen_corpus_reports_matching_quality() {
         let window = Interval::new(KICKOFF - 2 * DAY, KICKOFF + 2 * DAY).unwrap();
         let now = KICKOFF.max(case.start()) + MINUTE;
         let (target, observed) = case.fixtures(window);
+        let expected_fixtures: BTreeSet<_> = observed
+            .records
+            .iter()
+            .map(|record| record.event.key.clone())
+            .collect();
         let (mut snapshot, channels) = local::project(case.evidence(now), window, now, |_| {
             Ok::<_, Infallible>(false)
         })
@@ -335,14 +341,24 @@ fn frozen_corpus_reports_matching_quality() {
         fixture_links::project(&mut snapshot, observed, now);
         fixture_links::broadcasters::attach(&mut snapshot, hints);
 
+        let mut published_fixtures = BTreeSet::new();
+        for event in &expected_fixtures {
+            let canonical = snapshot.links.canonical(event).unwrap_or(event);
+            assert!(
+                published_fixtures.insert(canonical),
+                "{}: different fixtures must retain distinct identities",
+                case.id
+            );
+            assert!(
+                snapshot.events.iter().any(|event| &event.key == canonical),
+                "{}: every fixture must remain discoverable for Details",
+                case.id
+            );
+        }
         let target = snapshot.links.canonical(&target).unwrap_or(&target);
-        assert!(
-            snapshot.events.iter().any(|event| &event.key == target),
-            "{}: the fixture must remain discoverable for Details",
-            case.id
-        );
         let mut confirmed_game = false;
-        let mut possible_game = false;
+        let mut exact_possible = false;
+        let mut target_has_option = false;
         let channel = case.channel_ref();
         for choice in &snapshot.options {
             let option = &choice.option;
@@ -354,6 +370,7 @@ fn frozen_corpus_reports_matching_quality() {
                 && option.airing.start() == case.start();
             match option.status {
                 WatchStatus::Confirmed => {
+                    target_has_option |= &option.event == target;
                     score.confirmed += 1;
                     if correct {
                         assert!(option.confirms_live(target, now), "{}", case.id);
@@ -370,7 +387,8 @@ fn frozen_corpus_reports_matching_quality() {
                 }
                 WatchStatus::Possible => {
                     score.possible += 1;
-                    possible_game |= correct;
+                    exact_possible |= correct;
+                    target_has_option |= &option.event == target;
                 }
                 WatchStatus::Stale | WatchStatus::Restricted => {}
             }
@@ -380,9 +398,8 @@ fn frozen_corpus_reports_matching_quality() {
         } else if case.eligible {
             score.missed.push(case.id.to_owned());
         }
-        if confirmed_game || possible_game {
-            score.games_with_an_option += 1;
-        }
+        score.eligible_games_with_exact_option += usize::from(confirmed_game || exact_possible);
+        score.target_games_with_an_option += usize::from(target_has_option);
     }
     assert!(score.eligible >= MIN_EXAMPLES_PER_LABEL);
     assert!(score.abstentions >= MIN_EXAMPLES_PER_LABEL);
