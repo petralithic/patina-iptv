@@ -596,6 +596,7 @@ fn icon(
         Control::Mute | Control::Volume => Icon::Volume,
         Control::Listen => Icon::Listen,
         Control::Channels => Icon::ChannelList,
+        Control::Search => Icon::Search,
         Control::Guide => Icon::Guide,
         Control::PreviousChannel => Icon::ChannelPrevious,
         Control::Rewind => Icon::Rewind,

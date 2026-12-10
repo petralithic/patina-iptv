@@ -47,6 +47,10 @@ pub const WIRED: &[&str] = &[
     "player.info_panel_timeout",
     "player.controls_panel_timeout",
     "player.info_on_switch",
+    keys::PLAY_BAR_DISPLAY.as_str(),
+    keys::PLAY_BAR_SEARCH.as_str(),
+    keys::PLAY_BAR_RECORD.as_str(),
+    keys::PLAY_BAR_MULTIVIEW.as_str(),
     "player.sound_follows_tile",
     "catchup.seek_keys",
     "remote.player_up_down",
@@ -224,6 +228,12 @@ fn by_device(device: Device, key: &str) -> Option<Offer> {
         "guide.fullscreen_timeout" => device.form_factor() != FormFactor::Tv,
         "player.info_on_switch" => {
             crate::wiring::device::handheld(device.form_factor()) && !input.keyboard && !input.dpad
+        }
+        "player.play_bar_record" => {
+            !iptv_presentation::capabilities::record_now(device.host).offered()
+        }
+        "player.play_bar_multiview" => {
+            !iptv_presentation::capabilities::multiview_exists(device.host)
         }
         _ => return None,
     };

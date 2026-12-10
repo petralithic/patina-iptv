@@ -41,6 +41,12 @@ pub const PLAYER_UP_DOWN: EnumKey = EnumKey("remote.player_up_down");
 pub const INFO_PANEL_TIMEOUT: DurationKey = DurationKey("player.info_panel_timeout");
 pub const CONTROLS_PANEL_TIMEOUT: DurationKey = DurationKey("player.controls_panel_timeout");
 
+// Full-screen play bar shortcuts.
+pub const PLAY_BAR_DISPLAY: BoolKey = BoolKey("player.play_bar_display");
+pub const PLAY_BAR_SEARCH: BoolKey = BoolKey("player.play_bar_search");
+pub const PLAY_BAR_RECORD: BoolKey = BoolKey("player.play_bar_record");
+pub const PLAY_BAR_MULTIVIEW: BoolKey = BoolKey("player.play_bar_multiview");
+
 // Channel switching.
 pub const SWITCH_DELAY: DurationKey = DurationKey("guide.switch_delay");
 pub const FULLSCREEN_TIMEOUT: DurationKey = DurationKey("guide.fullscreen_timeout");

@@ -796,7 +796,9 @@ fn ready_app(
             if crate::root::player::backdrop_clear(ui) {
                 rgba(0)
             } else {
-                rgb(shared.theme().background.window)
+                shared
+                    .theme_facts()
+                    .with(|theme| rgb(theme.background.window))
             }
         })
         // A moving mouse over full-screen video shows the player panels.

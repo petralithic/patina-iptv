@@ -82,6 +82,7 @@ mod personalization_selection;
 mod personalization_zapping;
 mod phone_windows;
 mod pip_control;
+mod play_bar_customization;
 mod pointer;
 mod rate_match;
 mod record_now_hosts;

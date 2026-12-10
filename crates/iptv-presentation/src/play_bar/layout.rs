@@ -11,8 +11,9 @@
 //!   AirPlay, Cast, the window's full screen), with More last. The room
 //!   to spare lies between the clusters. In focus order Guide and Favorite still
 //!   flank the transport (on a TV's live bar, Play/pause alone).
-//! - **Availability** follows the platform: the host passes only the
-//!   controls it offers now.
+//! - **Availability** follows the platform and the viewer's preferences.
+//!   The host offers controls that are available now and shown by
+//!   [`Visibility`].
 //! - **Priority** follows the input ([`Input::priority`]): what a TV
 //!   remote, a mouse and keyboard, or a finger reaches for first stays in
 //!   the row longest.
@@ -35,7 +36,7 @@ pub const ADJUST: &[Control] = &[
     Control::Tracks,
 ];
 /// Somewhere else to watch, ending the leading cluster.
-pub const BROWSE: &[Control] = &[Control::Channels, Control::Guide];
+pub const BROWSE: &[Control] = &[Control::Channels, Control::Search, Control::Guide];
 /// Playback, in the middle.
 pub const TRANSPORT: &[Control] = &[
     Control::PreviousChannel,
@@ -66,6 +67,40 @@ const PAIRS: [(Control, Control); 2] = [
     (Control::Rewind, Control::Forward),
 ];
 
+/// The optional play-bar buttons the viewer has chosen to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Visibility {
+    pub picture: bool,
+    pub search: bool,
+    pub record: bool,
+    pub multiview: bool,
+}
+
+impl Default for Visibility {
+    fn default() -> Self {
+        Self {
+            picture: true,
+            search: false,
+            record: true,
+            multiview: true,
+        }
+    }
+}
+
+impl Visibility {
+    /// Whether a control can appear in the row or in More. The host still
+    /// decides which of these controls are available during playback.
+    pub const fn shows(self, control: Control) -> bool {
+        match control {
+            Control::Picture => self.picture,
+            Control::Search => self.search,
+            Control::Record => self.record,
+            Control::Multiview => self.multiview,
+            _ => true,
+        }
+    }
+}
+
 /// How the viewer works the bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
@@ -90,6 +125,7 @@ impl Input {
                 Favorite,
                 Listen,
                 Channels,
+                Search,
                 Details,
                 Record,
                 Multiview,
@@ -122,6 +158,7 @@ impl Input {
                 Cast,
                 AirPlay,
                 Multiview,
+                Search,
                 // As wide as three buttons, the slider yields first among
                 // the frequent ones: Mute stays, the level under More.
                 Volume,
@@ -146,6 +183,7 @@ impl Input {
                 Pip,
                 Multiview,
                 Channels,
+                Search,
                 Details,
                 Mute,
                 Tracks,
@@ -547,11 +585,89 @@ mod tests {
 
     #[test]
     fn guide_and_favorite_flank_the_transport() {
-        let tv = [Mute, Picture, Channels, Guide, PlayPause, Favorite, Details];
+        let tv = [
+            Mute, Picture, Channels, Search, Guide, PlayPause, Favorite, Details,
+        ];
         let row = arrange(&tv, Input::Dpad.priority(), TV, 892.0).row;
         let play = row.iter().position(|c| *c == PlayPause).unwrap();
-        assert_eq!(row[play - 1], Guide);
-        assert_eq!(row[play + 1], Favorite);
+        assert_eq!(
+            &row[play - 3..=play + 1],
+            &[Channels, Search, Guide, PlayPause, Favorite]
+        );
+    }
+
+    #[test]
+    fn hiding_buttons_reclaims_room_on_tv_phone_tablet_and_desktop() {
+        let visibility = Visibility {
+            picture: false,
+            search: true,
+            record: false,
+            multiview: false,
+        };
+        let tablet = Measures {
+            button: 48.0,
+            ..TOUCH
+        };
+        for (form, input, measures, extras) in [
+            ("TV", Input::Dpad, TV, &[][..]),
+            (
+                "phone",
+                Input::Touch,
+                TOUCH,
+                &[PreviousChannel, NextChannel, Cast],
+            ),
+            (
+                "tablet",
+                Input::Touch,
+                tablet,
+                &[PreviousChannel, NextChannel, Pip, Cast],
+            ),
+            (
+                "desktop",
+                Input::Pointer,
+                DESKTOP,
+                &[Volume, Pip, Fullscreen],
+            ),
+        ] {
+            let all = in_bar_order(
+                [
+                    Mute, Picture, Tracks, Channels, Search, Guide, PlayPause, Favorite, Record,
+                    Multiview,
+                ]
+                .into_iter()
+                .chain(extras.iter().copied())
+                .collect(),
+            );
+            let offered: Vec<_> = all
+                .iter()
+                .copied()
+                .filter(|&c| visibility.shows(c))
+                .collect();
+            let room = measures.row(&offered);
+            let priority = input.priority();
+            assert!(
+                arrange(&all, priority, measures, room).row.contains(&More),
+                "{form}"
+            );
+            let full = arrange(&offered, priority, measures, room);
+            assert_eq!(full.row, offered, "{form}");
+            assert!(full.more.is_empty(), "{form}");
+
+            let narrow = arrange(
+                &offered,
+                priority,
+                measures,
+                measures.row(&[Guide, PlayPause, More]),
+            );
+            assert!(narrow.row.contains(&More), "{form}");
+            assert!(narrow.more.contains(&Search), "{form}: {narrow:?}");
+            for hidden in [Picture, Record, Multiview] {
+                assert!(
+                    !narrow.row.contains(&hidden) && !narrow.more.contains(&hidden),
+                    "{form}: {hidden:?}"
+                );
+            }
+        }
     }
 
     #[test]
