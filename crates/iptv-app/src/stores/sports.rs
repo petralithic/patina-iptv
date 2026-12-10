@@ -81,6 +81,22 @@ pub(crate) enum DetailsAction {
     Guide,
 }
 
+impl DetailsAction {
+    fn same_target(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Watch(left), Self::Watch(right))
+            | (Self::Switch(left), Self::Switch(right))
+            | (Self::Dismiss(left), Self::Dismiss(right)) => {
+                left.event == right.event
+                    && left.channel == right.channel
+                    && left.airing == right.airing
+            }
+            (Self::Follow(left, _), Self::Follow(right, _)) => left == right,
+            _ => self == other,
+        }
+    }
+}
+
 pub(crate) struct Hooks {
     pub spawn: Rc<dyn Fn(BoxFuture<()>)>,
     pub play: Rc<dyn Fn(WatchOption, PlaybackIntent)>,
@@ -429,7 +445,8 @@ impl SportsStore {
 
     pub(crate) fn show_details(self, event: EventKey, failed: bool) {
         if self.open.get_untracked() {
-            self.panel.set(Pane::Details(event, None, failed));
+            let initial = self.details_actions(&event).into_iter().next();
+            self.panel.set(Pane::Details(event, initial, failed));
         }
     }
 
@@ -541,8 +558,10 @@ impl SportsStore {
                 run(Box::pin(async move {
                     let dismissed = dismiss(option).await;
                     if self.open.try_get() == Some(true) {
-                        if matches!(self.pane(), Pane::Details(ref shown, _, _) if *shown == key) {
-                            self.show_details(key, !dismissed);
+                        if let Pane::Details(shown, selected, _) = self.pane()
+                            && shown == key
+                        {
+                            self.panel.set(Pane::Details(key, selected, !dismissed));
                         }
                         self.reload();
                     }
@@ -573,7 +592,14 @@ impl SportsStore {
             Pane::Grid | Pane::Controls(_) => self.panel.set(Pane::Groups),
             Pane::Groups => self.close(),
             Pane::Details(..) | Pane::StartOver(_, _, false) => self.panel.set(Pane::Grid),
-            Pane::StartOver(option, _, true) => self.show_details(option.event, false),
+            Pane::StartOver(option, _, true) => {
+                let event = option.event.clone();
+                self.panel.set(Pane::Details(
+                    event,
+                    Some(DetailsAction::Watch(option)),
+                    false,
+                ));
+            }
         }
     }
 
@@ -676,12 +702,12 @@ fn toggle_follow(followed: bool) -> FollowState {
     }
 }
 
-/// Keep an exact menu choice by identity. A removed choice returns to the guide action.
+/// Resolve the same action against current data, or focus the Live TV action if it disappeared.
 pub(crate) fn details_index(actions: &[DetailsAction], selected: Option<&DetailsAction>) -> usize {
     match selected {
         Some(selected) => actions
             .iter()
-            .position(|action| action == selected)
+            .position(|action| action.same_target(selected))
             .unwrap_or(actions.len().saturating_sub(1)),
         None => 0,
     }
@@ -715,5 +741,109 @@ pub(crate) fn league_name(league: &LeagueKey) -> &str {
         "soccer" => crate::kit::i18n::tr("Soccer"),
         "other" => crate::kit::i18n::tr("Other sports"),
         name => name,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    fn feed(event: &EventKey, channel: &str, airing: Interval) -> Choice {
+        Choice {
+            option: WatchOption {
+                event: event.clone(),
+                channel: iptv_core::live::Identity {
+                    source: 1,
+                    incarnation: "synthetic".into(),
+                    channel: channel.into(),
+                },
+                airing,
+                revision: "initial".into(),
+                name: format!("Generated {channel}"),
+                status: WatchStatus::Confirmed,
+            },
+            source: "Generated lineup".into(),
+            in_schedule: true,
+            start_over: false,
+        }
+    }
+
+    #[test]
+    fn details_focus_stays_on_the_same_feed_through_reordering_and_removal() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, ()) = nsh_core::element::create_root(|| {
+            let plays = Rc::new(RefCell::new(Vec::new()));
+            let observed = Rc::clone(&plays);
+            let window = Interval::new(0, 300).unwrap();
+            let store = SportsStore::new(
+                Hooks {
+                    play: Rc::new(move |option, intent| {
+                        observed.borrow_mut().push((option, intent))
+                    }),
+                    ..Hooks::default()
+                },
+                120,
+                window,
+                window,
+            );
+            let event = EventKey("generated-fixture".into());
+            let first = feed(&event, "first", window);
+            let mut second = feed(&event, "second", window);
+            let publish = |options| {
+                store.publish(Some(Snapshot {
+                    options,
+                    ..Snapshot::default()
+                }));
+            };
+
+            store.show();
+            publish(vec![first.clone(), second.clone()]);
+            store.show_details(event.clone(), false);
+            assert_eq!(
+                store.pane(),
+                Pane::Details(
+                    event.clone(),
+                    Some(DetailsAction::Watch(first.option.clone())),
+                    false,
+                )
+            );
+            store.key(Action::MoveDown);
+            assert_eq!(
+                store.pane(),
+                Pane::Details(
+                    event.clone(),
+                    Some(DetailsAction::Watch(second.option.clone())),
+                    false,
+                )
+            );
+
+            second.option.revision = "refreshed".into();
+            publish(vec![second.clone(), first.clone()]);
+            let Pane::Details(_, selected, _) = store.pane() else {
+                panic!("fixture should still be open after guide refresh");
+            };
+            assert_eq!(
+                details_index(&store.details_actions(&event), selected.as_ref()),
+                0
+            );
+            store.key(Action::Select);
+            assert_eq!(
+                *plays.borrow(),
+                [(second.option.clone(), PlaybackIntent::Live)]
+            );
+
+            store.show_details(event, false);
+            publish(vec![first]);
+            store.key(Action::Select);
+            assert_eq!(
+                plays.borrow().len(),
+                1,
+                "a vanished feed must not tune another feed"
+            );
+        });
+        owner.dispose();
     }
 }
