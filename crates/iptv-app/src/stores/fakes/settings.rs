@@ -54,7 +54,8 @@ impl SettingsPort for FakeSettingsPort {
             | "player.play_bar_display"
             | "player.play_bar_search"
             | "player.play_bar_record"
-            | "player.play_bar_multiview" => Offer::Active,
+            | "player.play_bar_multiview"
+            | "sports.enabled" => Offer::Active,
             _ => Offer::Hidden,
         }
     }

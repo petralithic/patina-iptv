@@ -982,6 +982,83 @@ class BootstrapPosixTests(unittest.TestCase):
         self.assertEqual(built_revs, f"{final_head}:{final_head}", "checkout changed mid-build despite lock")
         self.assertEqual(stamp_val, f"{final_head}:{self.toolchain}", "stamp drifted from final built binary")
 
+    def test_macos_discovers_homebrew_keg_only_rustup(self):
+        self.install_base_stubs()
+        mac_bin = self.tmp / "mac-brew-bin"
+        mac_bin.mkdir()
+        for util in ("bash", "sh", "uname", "id", "sed", "tr", "grep", "cat", "dirname", "pwd", "head", "git", "curl", "python3"):
+            if found := shutil.which(util):
+                (mac_bin / util).symlink_to(found)
+
+        def write_exec(path, script):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("#!/bin/sh\n" + script, encoding="utf-8")
+            path.chmod(0o755)
+
+        for name, body in (
+            ("xcode-select", "echo /Library/Developer/CommandLineTools\n"),
+            ("pkg-config", "exit 0\n"),
+            ("ffmpeg", "exit 0\n"),
+        ):
+            write_exec(mac_bin / name, body)
+
+        # Homebrew keeps Cargo in the keg and also exposes a rustup symlink.
+        brew_rustup = self.tmp / "opt-rustup"
+        (brew_rustup / "bin").mkdir(parents=True)
+        write_exec(brew_rustup / "bin/rustup", f"""
+            test "$(command -v cargo)" = "{brew_rustup}/bin/cargo" || exit 70
+            exec "{self.bin_dir}/rustup" "$@"
+        """)
+        (brew_rustup / "bin/cargo").symlink_to(self.bin_dir / "cargo")
+        write_exec(mac_bin / "brew", f"""
+            if [ "$1" = "--prefix" ] && [ "$2" = "rustup" ]; then
+                echo "{brew_rustup}"
+            fi
+        """)
+
+        for rustup_on_path in (False, True):
+            with self.subTest(rustup_on_path=rustup_on_path):
+                if rustup_on_path:
+                    (mac_bin / "rustup").symlink_to(brew_rustup / "bin/rustup")
+                res = subprocess.run(
+                    ["bash", str(BOOTSTRAP), "--check-only", "--skip-nsh", "--skip-runtime"],
+                    cwd=ROOT,
+                    env={
+                        "PATH": str(mac_bin),
+                        "HOME": str(self.tmp / "empty-home"),
+                        "PATINA_HOST_OS": "Darwin",
+                        "PATINA_HOST_ARCH": "arm64",
+                        "PATINA_EFFECTIVE_UID": "501",
+                    },
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_fetch_fonts_verify_sha256_falls_back_to_shasum(self):
+        # Mimic macOS BSD sha256sum (rejects --version/--quiet) alongside shasum.
+        shasum_bin = self.tmp / "shasum-bin"
+        shasum_bin.mkdir()
+        for util in ("bash", "sh"):
+            if found := shutil.which(util):
+                (shasum_bin / util).symlink_to(found)
+
+        def write_exec(path, script):
+            path.write_text("#!/bin/sh\n" + script, encoding="utf-8")
+            path.chmod(0o755)
+
+        write_exec(shasum_bin / "sha256sum", "exit 1\n")
+        write_exec(shasum_bin / "shasum", f'printf "%s\\n" "$*" > "{self.tmp}/shasum.args"\ncat >/dev/null\nexit 0\n')
+
+        fetch_fonts = (ROOT / "tools/fetch-fonts.sh").read_text(encoding="utf-8")
+        helpers = fetch_fonts.split("is_gnu_sha256sum()", 1)[1].split("root=", 1)[0]
+        verify_res = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", f"is_gnu_sha256sum(){helpers}\necho deadbeef | verify_sha256"],
+            env={"PATH": str(shasum_bin)},
+            capture_output=True, text=True,
+        )
+        self.assertEqual(verify_res.returncode, 0, verify_res.stderr)
+        self.assertEqual((self.tmp / "shasum.args").read_text(encoding="utf-8").strip(), "-a 256 -c -s")
+
 
 if __name__ == "__main__":
     unittest.main()

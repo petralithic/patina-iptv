@@ -1343,7 +1343,7 @@ class Aggregate(unittest.TestCase):
         # draft's result can never satisfy required checks on the commit once it is ready.
         errors = v.gate(draft, self.successful_needs(draft))
         self.assertEqual(len(errors), 1)
-        self.assertIn("draft pull request", errors[0])
+        self.assertIn("Validation deferred for draft pull request", errors[0])
         self.assertIn("packages, windows-package, smoke", errors[0])
         self.assertEqual(v.gate(ready, self.successful_needs(ready)), [])
         # A failing lane is still reported beside the draft notice.

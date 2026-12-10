@@ -1,0 +1,821 @@
+//! All rows use the same timeline coordinates and common guide chrome.
+
+use std::collections::BTreeMap;
+
+use iptv_core::sports::{Event, EventKey, Interval, TeamKey, WatchStatus};
+use iptv_presentation::sports::{Coverage, RowKey, Scores, Timeline, rows};
+use nsh_core::prelude::*;
+
+use crate::kit::facts::{Kit, TouchHook};
+use crate::kit::fonts::{CHANNEL, MEDIUM, RULER, SANS};
+use crate::kit::guide_appearance::{self as look, Look};
+use crate::kit::i18n::tr;
+use crate::kit::list_rows::ROW;
+use crate::kit::scale::Scale;
+use crate::kit::sports_words::event_time;
+use crate::stores::sports::{Pane, SportsStore};
+use crate::theme::BRIGHT_TEXT;
+
+const TEAM_WIDTH: f32 = 310.0;
+const MAX_TEAM_WIDTH_FRACTION: f32 = 0.48;
+const MINUTE: i64 = 60;
+const VIEW_SECONDS: f32 = 4.0 * 60.0 * 60.0;
+const TICK_STEP: i64 = 30 * MINUTE;
+const DRAG_SLOP: f32 = 8.0;
+const WHEEL_PAD: f32 = 20_000.0;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Cell {
+    event: Event,
+    lane: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TeamRow {
+    key: RowKey,
+    name: Option<String>,
+    initials: Option<String>,
+    cells: Vec<Cell>,
+    lanes: usize,
+}
+
+impl TeamRow {
+    fn build(events: &[Event]) -> Vec<Self> {
+        rows(events)
+            .into_iter()
+            .map(|row| {
+                let mut ends = Vec::new();
+                let cells = row
+                    .events
+                    .into_iter()
+                    .enumerate()
+                    .map(|(at, event)| {
+                        let lane = match event.interval {
+                            Some(interval) => lane_for(&mut ends, interval),
+                            None => at / 3,
+                        };
+                        Cell {
+                            event: event.clone(),
+                            lane,
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                let lanes = cells
+                    .last()
+                    .map_or(0, |cell| cell.lane + 1)
+                    .max(ends.len())
+                    .max(1);
+                Self {
+                    key: row.key,
+                    name: row.team.map(|team| team.name.clone()),
+                    initials: row.team.map(|team| team.initials.clone()),
+                    cells,
+                    lanes,
+                }
+            })
+            .collect()
+    }
+}
+
+fn lane_for(ends: &mut Vec<i64>, interval: Interval) -> usize {
+    if let Some(lane) = ends.iter().position(|end| *end <= interval.start()) {
+        ends[lane] = interval.end();
+        lane
+    } else {
+        let lane = ends.len();
+        ends.push(interval.end());
+        lane
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Viewport {
+    projection: Memo<Timeline>,
+    width: Signal<f32>,
+    offset: Signal<f32>,
+    grid_width: Signal<f32>,
+    team_width: Memo<Points>,
+}
+
+impl Viewport {
+    fn new(projection: Memo<Timeline>, size: Scale) -> Self {
+        let grid_width = signal(0.0_f32);
+        let team_width = computed(move || {
+            let desired = size.text_scaled(TEAM_WIDTH);
+            let available = grid_width.get();
+            if available > 0.0 {
+                px(desired.min(available * MAX_TEAM_WIDTH_FRACTION))
+            } else {
+                px(desired)
+            }
+        });
+        Self {
+            projection,
+            width: signal(0.0),
+            offset: signal(0.0),
+            grid_width,
+            team_width,
+        }
+    }
+
+    fn scale(self) -> f32 {
+        self.width.get() / VIEW_SECONDS
+    }
+
+    fn position(self, at: i64) -> Option<f32> {
+        let offset = self.projection.with(|timeline| timeline.offset(at))? as f32;
+        Some(offset * self.scale() - self.offset.get())
+    }
+
+    fn timed_cell(self, interval: Interval, width: f32, gap: f32) -> (f32, f32) {
+        let (start, end) = self.projection.with(|timeline| {
+            (
+                interval.start().max(timeline.window().start()),
+                interval.end().min(timeline.window().end()),
+            )
+        });
+        let (Some(left), Some(right)) = (self.position(start), self.position(end)) else {
+            return (0.0, 0.0);
+        };
+        clip_cell(left, right, width, gap)
+    }
+
+    fn move_to(self, offset: f32) {
+        let limit = self.projection.with(|timeline| timeline.duration()) as f32 * self.scale()
+            - self.width.get();
+        self.offset.set(offset.clamp(0.0, limit.max(0.0)));
+    }
+
+    fn left_instant(self) -> i64 {
+        self.projection.with(|projection| {
+            let scale = self.scale().max(f32::EPSILON);
+            let offset = self.offset.get() / scale;
+            projection
+                .instant(offset as i64)
+                .or_else(|| {
+                    projection.breaks().find_map(|gap| {
+                        (projection.offset(gap.end())? >= offset as i64).then_some(gap.end())
+                    })
+                })
+                .unwrap_or_else(|| projection.window().start())
+        })
+    }
+}
+
+pub(super) fn grid(
+    store: SportsStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+) -> impl IntoElement {
+    let group = computed(move || store.focus().group);
+    let events = computed(move || {
+        let mut events = group.with(|group| store.group_events(group));
+        if store.scores() == Scores::Visible {
+            let snapshot = store.snapshot();
+            let mut broadcasts = BTreeMap::new();
+            for choice in &snapshot.options {
+                if choice.option.status == WatchStatus::Confirmed {
+                    broadcasts
+                        .entry(&choice.option.event)
+                        .or_insert(choice.option.airing);
+                }
+            }
+            for event in &mut events {
+                if let Some(airing) = broadcasts.get(&event.key) {
+                    event.interval = Some(*airing);
+                }
+            }
+        }
+        events
+    });
+    let projection = computed(move || {
+        events.with(|events| {
+            Timeline::new(store.window(), store.now(), Coverage::ListedGames, events)
+        })
+    });
+    let viewport = Viewport::new(projection, size);
+    let rows = computed(move || {
+        let width = viewport.width.get();
+        let gap = size.of(look::CELL_GAP);
+        events.with(|events| {
+            let visible = events
+                .iter()
+                .filter(|event| {
+                    event.interval.map_or(width / 3.0 > gap, |interval| {
+                        viewport.timed_cell(interval, width, gap).1 > 0.0
+                    })
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            TeamRow::build(&visible)
+        })
+    });
+    let list_ref = element_ref();
+    let previous = stored(None);
+    effect(move || {
+        let focus = store.focus();
+        // Vertical traversal preserves the preferred time in the store. Reveal
+        // the selected game itself when its team plays at a different time.
+        let anchor = events.with(|events| {
+            events
+                .iter()
+                .find(|event| Some(&event.key) == focus.event.as_ref())
+                .and_then(|event| event.interval)
+                .filter(|interval| !interval.contains(focus.anchor))
+                .map_or(focus.anchor, Interval::start)
+        });
+        let position = projection.with(|projection| projection.offset(anchor));
+        let w = viewport.width.get();
+        if w <= 0.0 {
+            return;
+        }
+        let (generation, target) = store.pan_reset();
+        let at = (focus.group.clone(), generation);
+        let (group_changed, reset) = previous.with(|last| {
+            last.replace(at).map_or((true, false), |(group, prior)| {
+                (group != focus.group, prior != generation)
+            })
+        });
+        untracked(|| {
+            let now = projection.with(|p| p.offset(store.now()));
+            let anchor = if group_changed {
+                now.or(position)
+            } else if reset {
+                let target = target.and_then(|at| projection.with(|p| p.offset(at)));
+                target.or(now).or(position)
+            } else {
+                position.or(now)
+            };
+            if let Some(anchor) = anchor {
+                let screen = anchor as f32 * viewport.scale() - viewport.offset.get_untracked();
+                if group_changed
+                    || reset
+                    || (kit.keys_shown() && !(0.0..(0.83 * w)).contains(&screen))
+                {
+                    viewport.move_to(anchor as f32 * viewport.scale() - w * 0.12);
+                }
+            }
+            if (kit.keys_shown() || (reset && target.is_some()))
+                && let Some(row) = rows.with(|rows| {
+                    rows.iter()
+                        .position(|row| Some(&row.key) == focus.row.as_ref())
+                })
+            {
+                list_ref.scroll_to_index(row as u32, percentage(0.5), px(0.0), false);
+            }
+        });
+    });
+    let row_views = list(
+        move || rows.with(Vec::len),
+        move |at| {
+            let data = computed(move || rows.with(|rows| rows.get(at.index()).cloned()));
+            dynamic(move || {
+                data.get()
+                    .map(|row| team_row(store, kit, touch, size, viewport, row))
+            })
+        },
+    )
+    .estimated_item_size(move || px(size.whole(ROW)))
+    .element_ref(&list_ref)
+    .flex_1();
+    let now_x = computed(move || viewport.position(store.now()));
+    let body = view()
+        .test_id("sports-timeline")
+        .flex_1()
+        .min_h(px(0.0))
+        .on_layout(move |bounds: &Bounds<Points>| viewport.grid_width.set(bounds.size.width.0))
+        .role(AccessibilityRole::Grid)
+        .label(move || super::group_label(&group.get()))
+        .child(ruler(store, kit, size, viewport, now_x))
+        .child(
+            view().flex_1().child(row_views).child(
+                view()
+                    .absolute()
+                    .top(px(0.0))
+                    .bottom(px(0.0))
+                    .left(move || viewport.team_width.get())
+                    .right(px(0.0))
+                    .overflow_hidden()
+                    .pointer_events(PointerEvents::None)
+                    .child(
+                        view()
+                            .absolute()
+                            .top(px(0.0))
+                            .bottom(px(0.0))
+                            .left(move || px(now_x.get().unwrap_or(0.0) - look::NOW_W / 2.0))
+                            .w(px(look::NOW_W))
+                            .opacity(move || if now_x.get().is_some() { 1.0_f32 } else { 0.0 })
+                            .bg(move || rgb(kit.with_theme(|t| t.guide().now_line))),
+                    ),
+            ),
+        );
+    trackball(viewport, touch, drag(body, viewport, touch))
+}
+
+fn ruler(
+    store: SportsStore,
+    kit: Kit,
+    size: Scale,
+    viewport: Viewport,
+    now_x: Memo<Option<f32>>,
+) -> View {
+    let separator = move || rgb(kit.with_theme(|t| t.guide().separator));
+    view()
+        .flex_row()
+        .h(move || px(size.whole(look::RULER_H) + look::SEPARATOR_H))
+        .child(
+            view()
+                .w(move || viewport.team_width.get())
+                .flex_shrink_0()
+                .overflow_hidden()
+                .justify_center()
+                .px(move || size.px(14.0))
+                .border_b(px(look::SEPARATOR_H))
+                .border_color(separator)
+                .child(
+                    text(move || {
+                        let shown = viewport.left_instant();
+                        let date = crate::kit::clock::date_only(shown);
+                        let time = crate::kit::clock::time_only(store.now());
+                        if size.text_factor_unit() > size.get() {
+                            format!("{} · {time}", tr("Now"))
+                        } else {
+                            format!("{} · {time}   ·   {date}", tr("Now"))
+                        }
+                    })
+                    .font_family(SANS)
+                    .text_size(move || size.text_px(RULER))
+                    .number_of_lines(1)
+                    .text_color(move || rgb(kit.with_theme(|t| t.guide().ruler_date))),
+                ),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .on_layout(move |b: &Bounds<Points>| viewport.width.set(b.size.width.0))
+                .child(dynamic(move || {
+                    let step = if size.text_factor_unit() > size.get() {
+                        TICK_STEP * 2
+                    } else {
+                        TICK_STEP
+                    };
+                    let scale = viewport.scale();
+                    let inset = size.of(look::TICK_INSET);
+                    let width = viewport.width.get();
+                    let start = viewport.left_instant();
+                    let (segments, ticks, breaks) = viewport.projection.with(|projection| {
+                        ruler_parts(projection, start, viewport.offset.get(), width, scale, step)
+                    });
+                    view()
+                        .h_full()
+                        .children(segments.into_iter().map(move |(left, right)| {
+                            view()
+                                .absolute()
+                                .bottom(px(0.0))
+                                .left(px(left))
+                                .w(px(right - left))
+                                .h(px(look::SEPARATOR_H))
+                                .bg(separator)
+                        }))
+                        .children(breaks.into_iter().map(move |x| {
+                            view()
+                                .test_id("sports-time-gap")
+                                .absolute()
+                                .role(AccessibilityRole::Text)
+                                .label(|| tr("Schedule gap"))
+                                .left(px(x - 3.0))
+                                .bottom(px(look::SEPARATOR_H))
+                                .flex_row()
+                                .gap(px(2.0))
+                                .pointer_events(PointerEvents::None)
+                                .children((0..2).map(move |_| {
+                                    view()
+                                        .w(px(2.0))
+                                        .h(move || size.px(8.0))
+                                        .bg(move || rgb(kit.with_theme(|t| t.guide().ruler_date)))
+                                }))
+                        }))
+                        .children(ticks.into_iter().map(move |tick| {
+                            look::ruler_tick(size, move || {
+                                let time = crate::kit::clock::time_only(tick.instant);
+                                if tick.date {
+                                    let date = crate::kit::clock::date_only(tick.instant);
+                                    if size.text_factor_unit() > size.get() {
+                                        format!("{time} · {date}")
+                                    } else {
+                                        format!("{date} · {time}")
+                                    }
+                                } else {
+                                    time
+                                }
+                            })
+                            .absolute()
+                            .left(px(tick.x + inset))
+                            .top(move || size.px(8.0))
+                            .w(px((tick.width.min(width - tick.x) - inset).max(0.0)))
+                            .text_overflow(nsh_core::EllipsizeMode::Tail)
+                        }))
+                }))
+                .child(
+                    view()
+                        .absolute()
+                        .bottom(px(0.0))
+                        .left(px(0.0))
+                        .right(px(0.0))
+                        .h(move || px(look::SEPARATOR_H + size.of(look::DOT)))
+                        .pointer_events(PointerEvents::None)
+                        .child(look::now_marker(size, now_x, move || {
+                            rgb(kit.with_theme(|t| t.guide().now_line))
+                        })),
+                ),
+        )
+}
+
+struct Tick {
+    instant: i64,
+    x: f32,
+    width: f32,
+    date: bool,
+}
+
+type RulerParts = (Vec<(f32, f32)>, Vec<Tick>, Vec<f32>);
+
+fn ruler_parts(
+    projection: &Timeline,
+    first: i64,
+    offset: f32,
+    width: f32,
+    scale: f32,
+    step: i64,
+) -> RulerParts {
+    let mut segments = Vec::new();
+    let mut ticks = Vec::new();
+    let mut breaks = Vec::new();
+    if width <= 0.0 || scale <= 0.0 {
+        return (segments, ticks, breaks);
+    }
+    let x = |at| projection.offset(at).unwrap_or(0) as f32 * scale - offset;
+    let window = projection.window();
+    let mut prior = window.start();
+    for (end, resume) in projection
+        .breaks()
+        .map(|gap| (gap.start(), Some(gap.end())))
+        .chain(std::iter::once((window.end(), None)))
+    {
+        let left = x(prior);
+        let right = x(end);
+        if left < width && right > 0.0 {
+            segments.push((left.max(0.0), right.min(width)));
+            let mut at = prior.max(first.saturating_sub(step));
+            if at == prior && prior != window.start() {
+                ticks.push(Tick {
+                    instant: at,
+                    x: left,
+                    width: (2 * step).min(end - at) as f32 * scale,
+                    date: true,
+                });
+                at = at.saturating_add(step);
+            }
+            let local_offset = i64::from(crate::kit::clock::offset_minutes(at)) * MINUTE;
+            let mut at = (at + local_offset).div_euclid(step) * step - local_offset + step;
+            while at < end {
+                let left = x(at);
+                if left >= width {
+                    break;
+                }
+                if left >= -step as f32 * scale {
+                    let local_day = |instant: i64| {
+                        let shift = i64::from(crate::kit::clock::offset_minutes(instant)) * MINUTE;
+                        (instant + shift).div_euclid(24 * 60 * MINUTE)
+                    };
+                    let date = local_day(at - step) != local_day(at);
+                    let extent = if date { 2 * step } else { step };
+                    ticks.push(Tick {
+                        instant: at,
+                        x: left,
+                        width: extent.min(end - at) as f32 * scale,
+                        date,
+                    });
+                    if date {
+                        at += step;
+                    }
+                }
+                at += step;
+            }
+        }
+        if let Some(resume) = resume {
+            let midpoint = (right + x(resume)) / 2.0;
+            if (0.0..width).contains(&midpoint) {
+                breaks.push(midpoint);
+            }
+            prior = resume;
+        }
+    }
+    (segments, ticks, breaks)
+}
+
+fn team_row(
+    store: SportsStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    viewport: Viewport,
+    row: TeamRow,
+) -> View {
+    let key = row.key.clone();
+    let selected = computed(move || store.focus().row.as_ref() == Some(&key));
+    let name = row.name;
+    let logo = match (&row.key, row.initials) {
+        (RowKey::Team(team), Some(initials)) => Some(team_logo(store, kit, size, team, initials)),
+        _ => None,
+    };
+    let fallback: fn() -> &'static str = if row.key == RowKey::Unscheduled {
+        || tr("Time to be announced")
+    } else {
+        || tr("Other sports")
+    };
+    view()
+        .test_id("sports-team-row")
+        .h(move || px(size.whole(ROW) * row.lanes as f32))
+        .flex_row()
+        .child(
+            view()
+                .w(move || viewport.team_width.get())
+                .h(move || px(size.whole(ROW)))
+                .flex_shrink_0()
+                .overflow_hidden()
+                .px(move || size.px(8.0))
+                .gap(move || size.px(10.0))
+                .flex_row()
+                .items_center()
+                .child(logo)
+                .child(
+                    text(move || name.as_deref().unwrap_or_else(fallback).to_owned())
+                        .test_id("sports-team-name")
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .font_family(SANS)
+                        .number_of_lines(1)
+                        .text_overflow(nsh_core::EllipsizeMode::Tail)
+                        .text_size(move || size.text_px(CHANNEL))
+                        .text_color(rgb(BRIGHT_TEXT)),
+                ),
+        )
+        .child(
+            view()
+                .test_id("sports-team-programs")
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .children(row.cells.into_iter().enumerate().map(move |(index, cell)| {
+                    game(
+                        store,
+                        kit,
+                        touch,
+                        size,
+                        viewport,
+                        selected,
+                        row.key.clone(),
+                        index,
+                        cell,
+                    )
+                })),
+        )
+}
+
+pub(super) fn team_logo(
+    store: SportsStore,
+    kit: Kit,
+    size: Scale,
+    team: &TeamKey,
+    initials: String,
+) -> View {
+    let dark = computed(move || {
+        let cell = kit.with_theme(|theme| theme.guide().cell);
+        crate::theme::contrast(cell, 0xFFFFFF) > crate::theme::contrast(cell, 0)
+    });
+    let logo = store.team_image(team.clone(), dark);
+    let failed = signal(None);
+    look::logo_well(size, || true)
+        .flex_shrink_0()
+        .bg(move || rgb(kit.with_theme(|theme| theme.guide().cell)))
+        .accessibility_elements_hidden(true)
+        .child(dynamic(move || {
+            if let Some(source) = logo().filter(|source| failed.get().as_ref() != Some(source)) {
+                let rejected = source.clone();
+                image(source)
+                    .test_id("sports-team-logo")
+                    .w_full()
+                    .h_full()
+                    .object_fit(ResizeMode::Contain)
+                    .accessible(false)
+                    .on_error(move |_: &str| failed.set(Some(rejected.clone())))
+                    .into_element()
+            } else {
+                text(initials.clone())
+                    .test_id("sports-team-initials")
+                    .number_of_lines(1)
+                    .text_overflow(nsh_core::EllipsizeMode::Tail)
+                    .font_family(SANS)
+                    .font_weight(MEDIUM)
+                    .text_size(move || size.text_px(RULER))
+                    .text_color(move || rgb(kit.with_theme(|theme| theme.accent.light)))
+                    .into_element()
+            }
+        }))
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one timeline cell uses shared input, styling and row context"
+)]
+fn game(
+    store: SportsStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    viewport: Viewport,
+    row_selected: Memo<bool>,
+    row: RowKey,
+    index: usize,
+    cell: Cell,
+) -> View {
+    let interval = cell.event.interval;
+    let geometry = memo_geometry(viewport, interval, index, size);
+    let key = cell.event.key.clone();
+    let event_selected =
+        computed(move || row_selected.get() && store.focus().event.as_ref() == Some(&key));
+    let color = computed(move || {
+        let look = if event_selected.get() && matches!(store.pane(), Pane::Grid) {
+            Look::Focused
+        } else if row_selected.get() {
+            Look::Lit
+        } else {
+            Look::Rest
+        };
+        let (g, window) = kit.with_theme(|t| (t.guide(), t.background.window));
+        look::colors(look, false, &g, window, None)
+    });
+    let name = super::display_title(store, &cell.event);
+    let title = name.clone();
+    let key = cell.event.key.clone();
+    let lane = cell.lane;
+    let label = move || format!("{name} · {}", event_time(&cell.event, store.scores()));
+    let event_for_menu = key.clone();
+    let hover_row = row.clone();
+    let hover_key = key.clone();
+    let context_row = row.clone();
+    let press = move || click(store, touch, &row, &key);
+    look::program_cell(size)
+        .test_id("sports-game")
+        .role(AccessibilityRole::Cell)
+        .label(label)
+        .focusable(false)
+        .accessibility_state(move || AccessibilityState {
+            selected: event_selected.get(),
+            ..Default::default()
+        })
+        .absolute()
+        .left(move || px(geometry.get().0))
+        .top(move || {
+            px(size.whole(ROW) * lane as f32
+                + ((size.whole(ROW) - size.whole(look::CELL_H)) / 2.0).floor())
+        })
+        .w(move || px(geometry.get().1))
+        .style_when(move || geometry.get().1 <= 0.0, |style| style.invisible())
+        .accessibility_elements_hidden(move || geometry.get().1 <= 0.0)
+        .bg(move || rgba(color.get().0))
+        .on_mouse_enter(move |_: &MouseEvent| {
+            if matches!(store.pane(), Pane::Grid) {
+                store.focus_event(&hover_row, &hover_key);
+            }
+        })
+        .on_press(press)
+        .on_context_menu(move |_: &nsh_core::ContextMenuEvent| {
+            touch.notify();
+            if store.focus_event(&context_row, &event_for_menu) {
+                store.show_details(event_for_menu.clone(), false);
+            }
+        })
+        .child(
+            look::program_title(size, move || title.clone())
+                .text_color(move || rgba(color.get().1)),
+        )
+}
+
+fn click(store: SportsStore, touch: TouchHook, row: &RowKey, key: &EventKey) {
+    touch.notify();
+    if store.focus_event(row, key) {
+        store.activate_focused();
+    }
+}
+
+fn memo_geometry(
+    viewport: Viewport,
+    interval: Option<Interval>,
+    index: usize,
+    size: Scale,
+) -> Memo<(f32, f32)> {
+    computed(move || {
+        let width = viewport.width.get();
+        let gap = size.of(look::CELL_GAP);
+        let Some(interval) = interval else {
+            let column = width / 3.0;
+            let left = (index % 3) as f32 * column;
+            return clip_cell(left, left + column, width, gap);
+        };
+        viewport.timed_cell(interval, width, gap)
+    })
+}
+
+/// Intersect a game with its row viewport before applying spacing, so the
+/// cell, text and touch target share the same bounds.
+fn clip_cell(left: f32, right: f32, width: f32, gap: f32) -> (f32, f32) {
+    let left = left.clamp(0.0, width);
+    let right = right.clamp(0.0, width);
+    let available = right - left - gap;
+    if available > 0.0 {
+        (left + gap / 2.0, available)
+    } else {
+        (left, 0.0)
+    }
+}
+
+fn drag(body: View, viewport: Viewport, touch: TouchHook) -> View {
+    let at = stored(0.0_f32);
+    body.claim_touches(TouchClaim::on_pan(PanActivation::horizontal(
+        px(DRAG_SLOP),
+        px(DRAG_SLOP),
+    )))
+    .on_responder_grant(move |_: &ResponderEvent| {
+        touch.notify();
+        at.with(|at| *at = viewport.offset.get_untracked());
+    })
+    .on_responder_move(move |event: &ResponderEvent| {
+        viewport.move_to(at.with(|at| *at) - event.gesture.delta.x.0);
+    })
+}
+
+fn trackball(viewport: Viewport, touch: TouchHook, body: View) -> impl IntoElement {
+    let width = signal(0.0_f32);
+    let last = stored(WHEEL_PAD);
+    let handle = element_ref();
+    if !crate::host::DESKTOP {
+        return body.into_element();
+    }
+    scroll()
+        .horizontal()
+        .scrollbar(false)
+        .bounces(false)
+        .flex_1()
+        .content_offset(Point::new(px(WHEEL_PAD), px(0.0)))
+        .element_ref(&handle)
+        .on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
+        .on_scroll(move |event: &ScrollEvent| {
+            let x = event.offset.x.0;
+            let dx = x - last.with(|prior| std::mem::replace(prior, x));
+            if dx != 0.0 && dx.abs() < WHEEL_PAD / 4.0 {
+                touch.notify();
+                viewport.move_to(viewport.offset.get_untracked() + dx);
+            }
+        })
+        .on_scroll_end(move |_: &Point<Points>| {
+            if last.with(|x| (*x - WHEEL_PAD).abs() > WHEEL_PAD / 2.0) {
+                last.with(|x| *x = WHEEL_PAD);
+                handle.scroll_to_offset(px(WHEEL_PAD), false);
+            }
+        })
+        .child(
+            view()
+                .h_full()
+                .w(move || px(width.get() + 2.0 * WHEEL_PAD))
+                .child(
+                    view()
+                        .sticky()
+                        .left(px(0.0))
+                        .top(px(0.0))
+                        .w(move || px(width.get()))
+                        .h_full()
+                        .child(body),
+                ),
+        )
+        .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clip_cell;
+
+    #[test]
+    fn sports_cells_fit_the_viewport_across_both_edges() {
+        assert_eq!(clip_cell(-50.0, 45.0, 100.0, 3.0), (1.5, 42.0));
+        assert_eq!(clip_cell(60.0, 200.0, 100.0, 3.0), (61.5, 37.0));
+        assert_eq!(clip_cell(-50.0, 200.0, 100.0, 3.0), (1.5, 97.0));
+        assert_eq!(clip_cell(-50.0, -5.0, 100.0, 3.0), (0.0, 0.0));
+        assert_eq!(clip_cell(110.0, 150.0, 100.0, 3.0), (100.0, 0.0));
+        assert_eq!(clip_cell(99.0, 120.0, 100.0, 3.0), (99.0, 0.0));
+    }
+}

@@ -120,7 +120,7 @@ pub struct EpgReplacement<'a, S: BorrowMut<Store>> {
     counts: EpgCounts,
     known: HashSet<u32>,
     /// Per feed: channels and programs written.
-    per_feed: HashMap<u32, (u64, u64)>,
+    per_feed: HashMap<u32, (u64, u64, Option<i64>)>,
     ends_at: Option<i64>,
     /// This job committed slices on a browser publish copy
     /// (`replacement::pause`).
@@ -723,14 +723,30 @@ impl<'a, S: BorrowMut<Store>> EpgReplacement<'a, S> {
         Ok(())
     }
 
-    /// Records a feed's stored channel and program counts.
-    fn update_feed(&mut self, feed: u32, (channels, programs): (u64, u64)) -> Result<()> {
-        let source = self.source;
-        self.store().conn.execute(
+    /// Tracks advance of each feed's usable horizon separately from HTTP success.
+    fn update_feed(
+        &mut self,
+        feed: u32,
+        (channels, programs, horizon): (u64, u64, Option<i64>),
+    ) -> Result<()> {
+        let (source, now) = (self.source, self.now);
+        let conn = &self.store().conn;
+        conn.execute(
             "UPDATE epg_feeds SET channel_count = ?3, program_count = ?4
              WHERE source_id = ?1 AND feed_id = ?2",
             params![source.0, feed, channels as i64, programs as i64],
         )?;
+        if let Some(horizon) = horizon {
+            conn.execute(
+                "INSERT INTO sports_guide_progress (source_id,feed_id,incarnation,horizon,advanced_at)
+                 SELECT ?1,?2,value,?3,?4 FROM store_meta WHERE key=?5
+                 ON CONFLICT(source_id,feed_id) DO UPDATE SET incarnation=excluded.incarnation,
+                   horizon=excluded.horizon,advanced_at=excluded.advanced_at
+                 WHERE sports_guide_progress.incarnation<>excluded.incarnation
+                    OR sports_guide_progress.horizon<excluded.horizon",
+                params![source.0, feed, horizon, now, format!("inspection.feed.{}.{feed}", source.0)],
+            )?;
+        }
         Ok(())
     }
 
@@ -849,9 +865,9 @@ fn slice_insert_sql(descriptions: bool, continuing: bool) -> String {
     } else {
         format!(
             "INSERT OR FAIL INTO main.epg_programs (channel_id, start, stop, title, sub_title,
-                 category, icon, rating, catchup_id, season, episode)
+                 category, icon, rating, catchup_id, season, episode, flags)
              SELECT ?1, start, stop, title, sub_title, category, icon, rating, catchup_id,
-                 season, episode
+                 season, episode, flags
              FROM epg_stage.programs WHERE ch = ?2 AND start <= ?3{lower}
              ORDER BY start"
         )
@@ -861,7 +877,7 @@ fn slice_insert_sql(descriptions: bool, continuing: bool) -> String {
 /// Adds a channel's copied schedule to the counts.
 fn record_channel(
     counts: &mut EpgCounts,
-    per_feed: &mut HashMap<u32, (u64, u64)>,
+    per_feed: &mut HashMap<u32, (u64, u64, Option<i64>)>,
     ends_at: &mut Option<i64>,
     feed: u32,
     (programs, descriptions, last): (u64, u64, Option<i64>),
@@ -873,6 +889,7 @@ fn record_channel(
     let entry = per_feed.entry(feed).or_default();
     entry.0 += 1;
     entry.1 += programs;
+    entry.2 = entry.2.max(last);
 }
 
 /// The stage a job publishes from, borrowed or owned.

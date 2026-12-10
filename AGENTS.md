@@ -68,16 +68,11 @@ See [docs/README.md](docs/README.md) for the full documentation map.
   iterating, and mark ready (`gh pr ready`) once complete. Ready runs reuse
   lanes that passed on the same commit in draft (`helpers` always reruns), so
   mark ready either with the final push or at an unchanged commit. Draft runs
-  intentionally fail their aggregate gate listing deferred lanes.
-- **Pre-PR checks** (run from repo root before opening a PR or marking ready):
-  - `python3 tools/ci/check-plan.py format`
-  - `cargo clippy --locked --workspace --all-targets --features iptv-runtime/test-support,iptv-app/test-support -- -D warnings`
-  - `RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps`
-  - `cargo test --locked -p iptv-core -p iptv-presentation` and
-    `cargo check --locked -p iptv-core -p iptv-presentation --target wasm32-unknown-unknown`
-  - `cargo test --locked -p iptv-app --features test-support --test app -- architecture:: catalog_lint::`
-    (re-run after any `crates/iptv-app/src/` or `tests/app/` edit to verify
-    the ratchets and records)
+  show an expected deferral in the aggregate gate.
+- **Pre-PR checks.** Run the [quick checks in CONTRIBUTING.md](CONTRIBUTING.md#check-before-you-send-a-change)
+  from the repository root before opening a PR or marking it ready. Rerun the
+  architecture and catalog checks after edits to `crates/iptv-app/src/` or
+  `crates/iptv-app/tests/app/`.
 - **Look at view changes.** When a change alters how a screen looks, take
   its picture before and after (on Linux; the tool needs `sway`) and look at
   both before calling it done:

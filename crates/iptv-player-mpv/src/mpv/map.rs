@@ -231,6 +231,14 @@ pub fn tracks(track_list: &str, video_auto: bool) -> Option<serde_json::Value> {
                 &mut sa
             }
             Some("sub") => {
+                // The closed captions in the video (#768): mpv adds this
+                // track, untitled, once the first ones come. FFmpeg reads
+                // whichever caption field comes first, so the channel is
+                // not known.
+                let label = match (label, t["codec"].as_str()) {
+                    ("", Some("eia_608")) => "CC",
+                    _ => label,
+                };
                 text.push(json!({ "id": id, "label": label, "language": language }));
                 &mut st
             }
@@ -663,5 +671,19 @@ mod tests {
         assert!(tracks("{}", true).is_none());
         let empty = crate::parse_tracks(&tracks("[]", true).unwrap());
         assert_eq!(empty, iptv_core::tracks::Tracks::default());
+    }
+
+    /// The closed captions mpv finds in the video are named (#768); a
+    /// titled track keeps its title.
+    #[test]
+    fn closed_captions_are_named() {
+        let list = r#"[
+            {"id":1,"type":"sub","selected":false,"codec":"eia_608"},
+            {"id":2,"type":"sub","selected":false,"title":"Synthetic","codec":"eia_608"},
+            {"id":3,"type":"sub","selected":false,"codec":"webvtt"}
+        ]"#;
+        let t = crate::parse_tracks(&tracks(list, true).unwrap());
+        let labels: Vec<&str> = t.text.iter().map(|t| t.label.as_str()).collect();
+        assert_eq!(labels, ["CC", "Synthetic", ""]);
     }
 }

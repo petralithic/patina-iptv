@@ -55,6 +55,8 @@ pub(crate) enum MultiviewCommand {
         surface: usize,
         previous: Option<usize>,
     },
+    /// Publishes a grid with a Sports tile admitted by the playback coordinator.
+    CommitSports(State),
 }
 
 /// Typed step inputs applied to an open multiview session.
@@ -345,6 +347,7 @@ impl MultiviewStore {
                     .set(Some(Multiview::open(channel, limits).beside(windows)));
             }
             MultiviewCommand::Clear => self.session.set(None),
+            MultiviewCommand::CommitSports(state) => self.session.set(Some(state)),
             MultiviewCommand::Resume { paused } => {
                 self.session.update(|m| {
                     if let Some(m) = m.as_mut() {

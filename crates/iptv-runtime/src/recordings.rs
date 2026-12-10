@@ -812,17 +812,42 @@ impl Runtime {
         true
     }
     pub fn release_viewing(&self, surface: usize) {
-        self.recordings.shared().cancel_preparation(surface);
+        self.release_viewing_when(surface, |_| true);
+    }
+
+    /// Current viewing reservation for staging a replacement on this surface.
+    /// A later reserve, suspend or release will invalidate the revision.
+    pub fn viewing_reservation_revision(&self, surface: usize) -> Option<u64> {
+        let data = self.recordings.shared().lock();
+        data.viewers.get(&surface)?;
+        data.viewer_revision.get(&surface).copied()
+    }
+
+    /// Releases a staged reservation only if it still owns the surface.
+    pub fn release_viewing_revision(&self, surface: usize, revision: u64) -> bool {
+        self.release_viewing_when(surface, |current| current == Some(revision))
+    }
+
+    fn release_viewing_when(
+        &self,
+        surface: usize,
+        matches: impl FnOnce(Option<u64>) -> bool,
+    ) -> bool {
         if self.recordings.is_detached() {
-            return;
+            return false;
         }
         let mut data = self.recordings.shared().lock();
+        if !matches(data.viewer_revision.get(&surface).copied()) {
+            return false;
+        }
+        self.recordings.shared().cancel_preparation(surface);
         *data.viewer_revision.entry(surface).or_default() += 1;
         data.force_fresh.remove(&surface);
         data.viewers.remove(&surface);
         data.suspended_viewers.remove(&surface);
         drop(data);
         self.retire_previous_viewing(surface);
+        true
     }
     /// Marks `surface`'s next live reservation as a recovery open: it will not
     /// reuse its own prior input, while keeping its viewer lease in place until

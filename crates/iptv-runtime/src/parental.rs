@@ -86,6 +86,15 @@ fn apply_policy(state: &mut State, new: Policy) {
 fn policy(owner: &Runtime) -> Policy {
     policy_settings(&owner.settings())
 }
+/// Connection-accounting mode for a verified Sports candidate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SportsViewingKind {
+    /// A live input may share an existing provider stream.
+    Live,
+    /// Start-over and replay reserve an independent archive input.
+    Archive,
+}
+
 impl Runtime {
     /// Refresh public policy metadata without returning any credential verifier.
     pub async fn parental_refresh(&self) -> Result<(), Error> {
@@ -398,6 +407,34 @@ impl Runtime {
             self.parental_unblocked_channel_played();
         }
         ViewingAdmission::Admitted
+    }
+
+    /// Reserves transport for a Sports candidate without activating its PIN
+    /// grant or retiring the previous content's authorization. The caller
+    /// commits the verified grant after final airing validation.
+    pub fn reserve_sports_viewing(
+        &self,
+        surface: usize,
+        source: iptv_library::SourceId,
+        key: &str,
+        kind: SportsViewingKind,
+        grant: Option<&VerifiedGrant>,
+    ) -> ViewingAdmission {
+        let target = Target::live(source.0, key);
+        if !grant.is_some_and(|grant| grant.target() == &target && self.grant_is_current(grant))
+            && !self.parental_allowed(&target)
+        {
+            return ViewingAdmission::ParentalRequired(target);
+        }
+        let reserved = match kind {
+            SportsViewingKind::Live => self.reserve_live_viewing(surface, source, key),
+            SportsViewingKind::Archive => self.reserve_viewing(surface, source),
+        };
+        if reserved {
+            ViewingAdmission::Admitted
+        } else {
+            ViewingAdmission::CapacityFull
+        }
     }
 
     fn grant_is_current(&self, grant: &VerifiedGrant) -> bool {
@@ -1880,11 +1917,29 @@ mod source_tests {
         );
         drop(cast_lease);
 
-        // Admitted tune to chan_b with valid VerifiedGrant activates chan_b and leaves chan_a.
+        // Preparing transport for a new Sports airing leaves the previous
+        // authorization in place and only borrows the new game's PIN grant.
         let grant_b = owner
             .parental_verify_pin(chan_b.clone(), Pin::parse("2468").unwrap())
             .await
             .unwrap();
+        assert_eq!(
+            owner.reserve_sports_viewing(
+                0,
+                source_id,
+                "chan-b",
+                SportsViewingKind::Live,
+                Some(&grant_b)
+            ),
+            ViewingAdmission::Admitted
+        );
+        assert!(owner.parental_allowed(&chan_a));
+        assert!(!owner.parental_allowed(&chan_b));
+        let staged = owner.viewing_reservation_revision(0).unwrap();
+        assert!(owner.release_viewing_revision(0, staged));
+        assert!(owner.parental_allowed(&chan_a));
+
+        // The ordinary terminal handover can now consume that same grant.
         assert_eq!(
             owner.admit_and_reserve_viewing(
                 0,
@@ -1897,6 +1952,8 @@ mod source_tests {
             ViewingAdmission::Admitted
         );
         assert!(owner.parental_allowed(&chan_b));
+        assert!(!owner.release_viewing_revision(0, staged));
+        assert!(owner.viewing_reservation_revision(0).is_some());
         assert!(
             !owner.parental_allowed(&chan_a),
             "admitted tune must release the prior channel's until_closed unlock"
