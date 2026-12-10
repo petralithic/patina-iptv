@@ -452,8 +452,6 @@ iptv-runtime/src/sports/fixtures/artwork.rs	ArtworkCache
 iptv-runtime/src/sports/fixtures/artwork.rs	Patina-Sports-Artwork
 iptv-runtime/src/sports/fixtures/artwork.rs	VettedArtwork
 iptv-runtime/src/sports/fixtures/scoreboard.rs	Accept
-iptv-runtime/src/sports/fixtures/scoreboard.rs	Patina-Fixture-Evaluation
-iptv-runtime/src/sports/fixtures/scoreboard.rs	ScoreboardMock
 iptv-runtime/src/sports/fixtures/scoreboard.rs	abbreviation
 iptv-runtime/src/sports/fixtures/scoreboard.rs	affiliate
 iptv-runtime/src/sports/fixtures/scoreboard.rs	displayName
@@ -465,7 +463,6 @@ iptv-runtime/src/sports/fixtures/scoreboard.rs	shortDisplayName
 iptv-runtime/src/sports/fixtures/scoreboard.rs	shortName
 iptv-runtime/src/sports/fixtures/scoreboard.rs	slug
 iptv-runtime/src/sports/fixtures/scoreboard.rs	type
-iptv-runtime/src/sports/local.rs	invalid local sports airing
 iptv-runtime/src/sports/reminders.rs	could not assign Sports reminder identity
 
 # Sports wire declarations and diagnostics.
