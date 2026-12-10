@@ -14,7 +14,7 @@ const KICKOFF_TOLERANCE_SECS: i64 = 15 * 60;
 type Pair<'a> = [&'a TeamKey; 2];
 type Kickoffs<'a> = Vec<(i64, &'a EventKey)>;
 
-/// The runtime's coherent fixture observations and source-specific broadcaster hints.
+/// The runtime's coherent fixture observations and their schedule coverage.
 #[derive(Clone, Copy, Debug)]
 pub struct BacktestSchedule<'a> {
     /// Window reported to the user. Provide coverage beyond its edges to score
@@ -24,8 +24,6 @@ pub struct BacktestSchedule<'a> {
     pub covered: &'a BTreeMap<LeagueKey, Interval>,
     /// Independently normalized fixtures from the same fresh schedule as `covered`.
     pub fixtures: &'a [Event],
-    /// Fixture keys with a broadcaster hint for the profile's selected source.
-    pub broadcaster_hints: &'a BTreeSet<EventKey>,
 }
 
 /// One fresh, eligible listing interpreted by a profile and resolved by the runtime.
@@ -46,13 +44,13 @@ pub struct BacktestClaim<'a> {
 /// Local diagnostics for a single source and snapshot. Recompute after either input refreshes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceBacktest {
-    /// Playlist whose profile and broadcaster hints were evaluated.
+    /// Playlist whose guide listings and profile were evaluated.
     pub source: SourceId,
     /// Scope to check before publishing if the source was recreated during evaluation.
     pub source_incarnation: String,
     /// One row for each profile rule in document order.
     pub report: BacktestReport,
-    /// Union of explained fixtures across rules, within the hinted population.
+    /// Distinct eligible fixtures explained by any rule.
     pub coverage: FixtureCoverage,
     /// Eligible fixture keys without an explained claim, sorted by identity.
     pub unresolved: Vec<EventKey>,
@@ -88,11 +86,12 @@ impl<'a> RuleCounts<'a> {
     }
 }
 
-/// Score a profile against one runtime publication. Supply each eligible listing once
-/// and only the broadcaster hints for the bound source. Missing fixture coverage
-/// produces no rule support. Explicit replays and filler are outside this first-run
-/// backtest. An unmarked claim is contradicted if the covered schedule has no
-/// matching fixture within kickoff tolerance. These diagnostics carry no playback authority.
+/// Score a profile against one runtime publication, with each eligible listing supplied once.
+/// The coverage denominator includes every evaluable two-team fixture in the window.
+/// Missing fixture coverage produces no rule support. Explicit replays and filler are
+/// outside this first-run backtest. An unmarked claim is contradicted if the covered
+/// schedule has no matching fixture within kickoff tolerance. These diagnostics carry
+/// no playback authority.
 pub fn evaluate<'a>(
     profile: &BoundProfile,
     schedule: BacktestSchedule<'_>,
@@ -114,10 +113,7 @@ pub fn evaluate<'a>(
         if !covered.contains(kickoff) {
             continue;
         }
-        if schedule.window.contains(kickoff)
-            && schedule.broadcaster_hints.contains(&fixture.key)
-            && covered_tolerance(*covered, kickoff).is_some()
-        {
+        if schedule.window.contains(kickoff) && covered_tolerance(*covered, kickoff).is_some() {
             eligible.insert(&fixture.key);
         }
         index

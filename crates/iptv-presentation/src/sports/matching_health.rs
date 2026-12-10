@@ -17,11 +17,11 @@ pub struct SourceMatchingHealth {
 pub enum MatchingCoverage {
     /// No usable fixture denominator.
     Unknown,
-    /// Counts of distinct fixtures with a broadcaster hint for this playlist.
+    /// Counts of distinct evaluable fixtures for the selected window.
     Measured {
         /// Fixtures with an explained airing.
         found: u32,
-        /// Total fresh, schedule-covered fixtures with a hint.
+        /// Total fresh, schedule-covered two-team fixtures the backtest can score.
         eligible: u32,
         /// Fixtures available for the unresolved-games view.
         unresolved: u32,
@@ -49,7 +49,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn distinguishes_unknown_coverage_from_zero_games_found() {
+    fn distinguishes_unknown_coverage_from_measured_matches() {
         let source = SourceId(42);
         let health = |explained, eligible| {
             SourceMatchingHealth::from_coverage(
@@ -63,14 +63,6 @@ mod tests {
         assert_eq!(health(0, 0).coverage, MatchingCoverage::Unknown);
         assert_eq!(health(4, 3).coverage, MatchingCoverage::Unknown);
         assert_eq!(
-            health(0, 3).coverage,
-            MatchingCoverage::Measured {
-                found: 0,
-                eligible: 3,
-                unresolved: 3,
-            }
-        );
-        assert_eq!(
             health(2, 3),
             SourceMatchingHealth {
                 source,
@@ -78,6 +70,30 @@ mod tests {
                     found: 2,
                     eligible: 3,
                     unresolved: 1
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn guide_format_break_leaves_measured_zero_with_known_fixtures() {
+        let source = SourceId(42);
+        let health = SourceMatchingHealth::from_coverage(
+            source,
+            FixtureCoverage {
+                explained: 0,
+                eligible: 4,
+            },
+        );
+
+        assert_eq!(
+            health,
+            SourceMatchingHealth {
+                source,
+                coverage: MatchingCoverage::Measured {
+                    found: 0,
+                    eligible: 4,
+                    unresolved: 4,
                 },
             }
         );

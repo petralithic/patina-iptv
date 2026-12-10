@@ -66,7 +66,7 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
     let first = fixture(&league, "demo-1", 5_000, [&north, &lake]);
     let second = fixture(&league, "demo-2", 10_000, [&bay, &red]);
     let third = fixture(&league, "demo-3", 10_900, [&bay, &red]);
-    let unhinted = fixture(&league, "demo-4", 14_000, [&north, &red]);
+    let fourth = fixture(&league, "demo-4", 14_000, [&north, &red]);
     let canceled = Event {
         status: EventStatus::Canceled,
         ..fixture(&league, "demo-cancelled", 5_000, [&north, &lake])
@@ -77,22 +77,12 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
     };
     let clipped_fixture = fixture(&league, "demo-edge", 899, [&north, &red]);
     let covered = BTreeMap::from([(league.clone(), Interval::new(0, 25_000).unwrap())]);
-    let hints = [
-        first.key.clone(),
-        second.key.clone(),
-        third.key.clone(),
-        canceled.key.clone(),
-        not_a_match.key.clone(),
-        clipped_fixture.key.clone(),
-    ]
-    .into_iter()
-    .collect();
     let fixtures = [
         first.clone(),
         first,
         second,
         third,
-        unhinted,
+        fourth,
         canceled,
         not_a_match,
         clipped_fixture,
@@ -101,12 +91,11 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
         window: Interval::new(0, 20_000).unwrap(),
         covered: &covered,
         fixtures: &fixtures,
-        broadcaster_hints: &hints,
     };
     let explained = claim(5_900, &["title", "class", "title", "not-local"]);
     let simulcast = claim(5_000, &["title"]);
     let ambiguity = claim(10_900, &["title"]);
-    let unhinted = claim(14_000, &["title"]);
+    let fourth_claim = claim(14_000, &["title"]);
     let no_fixture = claim(6_000, &["title"]);
     let live_far = AiringClaim {
         flags: AiringFlags {
@@ -154,7 +143,7 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
                 ..listing(&simulcast, [&north, &lake])
             },
             listing(&ambiguity, [&bay, &red]),
-            listing(&unhinted, [&north, &red]),
+            listing(&fourth_claim, [&north, &red]),
             listing(&no_fixture, [&north, &bay]),
             listing(&live_far, [&north, &lake]),
             BacktestClaim {
@@ -180,8 +169,8 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
         ],
     );
     let coverage = FixtureCoverage {
-        explained: 1,
-        eligible: 3,
+        explained: 2,
+        eligible: 4,
     };
     assert_eq!(
         result,
@@ -195,14 +184,17 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
                         explained: 3,
                         contradicted: 3,
                         ambiguous: 1,
-                        coverage
+                        coverage,
                     },
                     RuleBacktest {
                         rule_id: "class".into(),
                         explained: 1,
                         contradicted: 1,
                         ambiguous: 0,
-                        coverage
+                        coverage: FixtureCoverage {
+                            explained: 1,
+                            eligible: 4,
+                        },
                     },
                     RuleBacktest {
                         rule_id: "unused".into(),
@@ -211,8 +203,8 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
                         ambiguous: 0,
                         coverage: FixtureCoverage {
                             explained: 0,
-                            eligible: 3
-                        }
+                            eligible: 4,
+                        },
                     },
                 ]
             },
@@ -220,6 +212,26 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
             unresolved: vec![EventKey("demo-2".into()), EventKey("demo-3".into())],
         }
     );
+
+    // A changed title format can leave every rule without a comparable claim.
+    let format_break = evaluate(&profile, schedule, []);
+    assert_eq!(
+        format_break.coverage,
+        FixtureCoverage {
+            explained: 0,
+            eligible: 4,
+        }
+    );
+    assert_eq!(
+        format_break.unresolved,
+        ["demo-1", "demo-2", "demo-3", "demo-4"].map(|key| EventKey(key.into())),
+    );
+    assert!(format_break.report.rules.iter().all(|row| {
+        row.explained == 0
+            && row.contradicted == 0
+            && row.ambiguous == 0
+            && row.coverage == format_break.coverage
+    }));
 
     let stale = evaluate(
         &profile,
