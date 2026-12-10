@@ -15,6 +15,7 @@ use crate::stores::sports::{Choice, Hooks, PlaybackIntent, Snapshot, SportsStore
 
 const HOURS: i64 = 3600;
 const DAYS: i64 = 24 * HOURS;
+const QUERY_PERIOD_SECONDS: i64 = 5 * 60;
 
 #[derive(Clone, Copy)]
 struct SearchIndex(Signal<Option<Rc<SportsSnapshot>>>);
@@ -23,20 +24,26 @@ pub(crate) fn store(ui: Owner) -> Option<SportsStore> {
     ui.run(use_context::<SportsStore>)
 }
 
-pub(crate) fn offered(ui: Owner) -> bool {
-    store(ui).is_some()
-        && crate::root::player::surface(ui) == Some(0)
+fn offered_store(ui: Owner) -> Option<SportsStore> {
+    let store = store(ui)?;
+    let viewport = ui.run(crate::kit::viewport::size);
+    (crate::root::player::surface(ui) == Some(0)
         && crate::root::shared::library_catalog_shown(ui)
-        && crate::kit::viewport::size().width.0 >= crate::kit::viewport::size().height.0
+        && viewport.width.0 >= viewport.height.0)
+        .then_some(store)
+}
+
+pub(crate) fn offered(ui: Owner) -> bool {
+    offered_store(ui).is_some()
 }
 
 pub(crate) fn visible(ui: Owner) -> bool {
-    store(ui).is_some_and(|store| store.is_open())
+    offered_store(ui).is_some_and(SportsStore::is_open)
         && crate::root::chrome::mode(ui) == crate::ViewMode::Guide
 }
 
 pub(crate) fn restore_preview(ui: Owner) -> bool {
-    if !store(ui).is_some_and(|store| store.is_open()) {
+    if !offered_store(ui).is_some_and(SportsStore::is_open) {
         return false;
     }
     restore_preview_mode(ui);
@@ -44,24 +51,32 @@ pub(crate) fn restore_preview(ui: Owner) -> bool {
 }
 
 pub(crate) fn open(ui: Owner) {
-    if offered(ui)
-        && let Some(store) = store(ui)
-    {
-        crate::guide::lists::forgo_preview(ui);
-        restore_preview_mode(ui);
-        store.show();
+    if let Some(store) = offered_store(ui) {
+        show_route(ui, store);
     }
 }
 
 pub(crate) fn open_event(ui: Owner, event: &EventKey) -> bool {
-    if !offered(ui) {
+    let Some(store) = offered_store(ui) else {
+        return false;
+    };
+    if !store.open_event(event) {
         return false;
     }
-    open(ui);
-    store(ui).is_some_and(|store| store.open_event(event))
+    show_route(ui, store);
+    true
+}
+
+fn show_route(ui: Owner, store: SportsStore) {
+    crate::guide::lists::forgo_preview(ui);
+    restore_preview_mode(ui);
+    store.show();
 }
 
 pub(crate) fn search_matches(ui: Owner, query: &str) -> Vec<SportsHit> {
+    if !offered(ui) {
+        return Vec::new();
+    }
     let Some(SearchIndex(index)) = ui.run(use_context::<SearchIndex>) else {
         return Vec::new();
     };
@@ -106,6 +121,7 @@ fn restore_preview_mode(ui: Owner) {
 fn enabled() -> bool {
     let host = crate::wiring::device::host();
     (cfg!(feature = "sports-hub")
+        || crate::sports_ui::has_slot()
         || std::env::var_os("PATINA_SPORTS_HUB").is_some_and(|value| value == "1"))
         && !crate::host::is_tui_mode()
         && (crate::host::DESKTOP || crate::host::ANDROID && host.form_factor == FormFactor::Tv)
@@ -213,15 +229,17 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
             }
         }
     });
-    let query_bucket = computed(move || {
+    let clock = computed(move || {
         crate::root::guide::focus_now(ui);
-        now_unix().div_euclid(300)
+        crate::root::shared::data_version(ui);
+        now_unix()
     });
     let active = computed(move || {
         let browsing =
             visible(ui) || crate::root::search::is_open(ui) && !crate::root::search::picking(ui);
         browsing && offered(ui)
     });
+    let query_bucket = bind_clock(store, active, clock);
     effect(move || {
         let is_active = active.get();
         if let Some(token) = cancel.borrow_mut().take() {
@@ -235,17 +253,14 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
             crate::root::shared::data_version(ui),
             store.refresh_id(),
         );
-        let now = now_unix();
-        let Some((today, window)) = limits(now) else {
+        let now = clock.get_untracked();
+        let Some((_, window)) = limits(now) else {
             return;
         };
         let token = CancelToken::new();
         *cancel.borrow_mut() = Some(token.clone());
         let follow_revision = store.follow_revision();
-        untracked(|| {
-            store.set_time(now, today, window);
-            store.querying();
-        });
+        untracked(|| store.querying());
         let runtime = Rc::clone(&runtime);
         crate::wiring::tasks::spawn_in_app(async move {
             let result = runtime
@@ -300,6 +315,20 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     Some(store)
 }
 
+fn bind_clock(store: SportsStore, active: Memo<bool>, clock: Memo<i64>) -> Memo<i64> {
+    effect(move || {
+        if active.get() {
+            let now = clock.get();
+            if let Some((today, window)) = limits(now) {
+                store.set_time(now, today, window);
+            }
+        }
+    });
+    // Update the marker each minute while keeping periodic queries on the
+    // five-minute key.
+    computed(move || clock.get().div_euclid(QUERY_PERIOD_SECONDS))
+}
+
 fn find_choice(
     index: Signal<Option<Rc<SportsSnapshot>>>,
     option: &WatchOption,
@@ -331,4 +360,94 @@ fn limits(now: i64) -> Option<(Interval, Interval)> {
     let today = Interval::new(midnight(local_midnight), midnight(local_midnight + DAYS))?;
     let browsable = Interval::new(today.start() - DAYS, midnight(local_midnight + 7 * DAYS))?;
     Some((today, browsable))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+    use crate::stores::{shared::SharedCommand, window::FixtureStores};
+
+    #[test]
+    fn an_open_sports_route_is_visible_only_in_landscape_with_a_catalog() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, ()) = nsh_core::element::create_root(|| {
+            let owner = Owner::current();
+            let (player, _) = crate::root::player::build_player_store();
+            FixtureStores::default()
+                .with(player)
+                .with(crate::root::shared::build_shared_store())
+                .provide();
+            let viewport = crate::kit::viewport::provide(Size::new(px(1280.0), px(720.0)));
+            let window = Interval::new(0, 300).unwrap();
+            let sports = SportsStore::new(Hooks::default(), 120, window, window);
+            provide_context(sports);
+            crate::root::shared::apply(owner, SharedCommand::SetLibraryCatalogShown(true));
+            let event = EventKey("generated-fixture".into());
+            sports.publish(Some(Snapshot {
+                events: vec![iptv_core::sports::Event {
+                    key: event.clone(),
+                    league: iptv_core::sports::LeagueKey("generated-league".into()),
+                    participants: Vec::new(),
+                    interval: Some(window),
+                    status: iptv_core::sports::EventStatus::Live,
+                    scores: None,
+                }],
+                ..Snapshot::default()
+            }));
+            sports.show();
+            assert!(offered(owner) && visible(owner));
+
+            viewport.set(Size::new(px(720.0), px(1280.0)));
+            assert!(!offered(owner));
+            assert!(!open_event(owner, &event));
+            assert!(search_matches(owner, "generated").is_empty());
+            assert!(!visible(owner));
+            assert!(!restore_preview(owner));
+
+            viewport.set(Size::new(px(1280.0), px(720.0)));
+            assert!(visible(owner));
+            crate::root::shared::apply(owner, SharedCommand::SetLibraryCatalogShown(false));
+            assert!(!offered(owner));
+            assert!(!open_event(owner, &event));
+            assert!(search_matches(owner, "generated").is_empty());
+            assert!(!visible(owner));
+            assert!(!restore_preview(owner));
+        });
+        owner.dispose();
+    }
+
+    #[test]
+    fn the_marker_advances_each_minute_and_the_query_key_every_five() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let queries = Rc::new(Cell::new(0));
+        let observed = Rc::clone(&queries);
+        let (owner, (store, clock)) = nsh_core::element::create_root(|| {
+            let (today, window) = limits(120).unwrap();
+            let store = SportsStore::new(Hooks::default(), 120, today, window);
+            let clock = signal(120);
+            let minute = computed(move || clock.get());
+            let active = computed(|| true);
+            let query = bind_clock(store, active, minute);
+            effect(move || {
+                query.get();
+                observed.set(observed.get() + 1);
+            });
+            (store, clock)
+        });
+
+        assert_eq!(queries.get(), 1);
+        clock.set(180);
+        assert_eq!(store.now(), 180);
+        clock.set(240);
+        assert_eq!(store.now(), 240);
+        assert_eq!(queries.get(), 1);
+        clock.set(300);
+        assert_eq!(store.now(), 300);
+        assert_eq!(queries.get(), 2);
+        owner.dispose();
+    }
 }

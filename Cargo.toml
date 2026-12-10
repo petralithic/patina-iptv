@@ -53,6 +53,7 @@ iptv-search = { path = "crates/iptv-search" }
 iptv-test-headless = { path = "crates/iptv-test-headless" }
 # The pinned upstream NSH checkout at the commit in nsh.rev.
 nsh-core = { path = "../nsh-patina/crates/nsh-core" }
+nsh-bundler = { path = "../nsh-patina/crates/nsh-bundler" }
 nsh-extra = { path = "../nsh-patina/crates/nsh-extra", default-features = false }
 # No editor, highlighting, charts or terminal: an IPTV app shows none
 # (nsh.json "features" keeps them out of the runners too).

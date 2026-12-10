@@ -6,16 +6,55 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(target_os = "linux")]
+use nsh_platform_linux as platform;
+#[cfg(target_os = "macos")]
+use nsh_platform_macos as platform;
+#[cfg(windows)]
+use nsh_platform_windows as platform;
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+const APP_ID: &str = "com.hantekllc.iptvrs";
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+fn register_components() {
+    platform::set_components(iptv_app::components);
+    #[cfg(feature = "sports-hub-tsx")]
+    platform::set_ui_sets(vec![
+        nsh_base::registry_of([nsh_base::parts::core as nsh_base::parts::Part]),
+        iptv_app::registry(),
+    ]);
+}
+
+#[cfg(all(
+    feature = "sports-hub-tsx",
+    any(target_os = "linux", target_os = "macos", windows)
+))]
+fn app_source() -> platform::AppSource {
+    let source = include_str!(concat!(env!("OUT_DIR"), "/patina.js"));
+    let bundle = platform::Bundle::source(source.to_owned())
+        .with_app_id(Some(APP_ID))
+        .with_url_schemes(["patina"]);
+    platform::AppSource::Bundle(bundle)
+}
+
+#[cfg(all(
+    not(feature = "sports-hub-tsx"),
+    any(target_os = "linux", target_os = "macos", windows)
+))]
+fn app_source() -> platform::AppSource {
+    platform::AppSource::Rust(platform::Root::of::<iptv_app::App>())
+}
+
+#[cfg(target_os = "linux")]
 fn main() -> impl std::process::Termination {
     iptv_app::install_diagnostics();
     iptv_app::exit_background_recorder_launch();
-    use nsh_platform_linux as platform;
-    platform::set_components(iptv_app::components);
+    register_components();
     let code = platform::run_app(
-        platform::AppSource::Rust(platform::Root::of::<iptv_app::App>()),
+        app_source(),
         platform::AppOptions {
             title: "Patina".to_owned(),
-            app_id: "com.hantekllc.iptvrs".to_owned(),
+            app_id: APP_ID.to_owned(),
             size: (960, 540),
             schemes: vec!["patina".into()],
             ..Default::default()
@@ -29,13 +68,12 @@ fn main() -> impl std::process::Termination {
 fn main() -> impl std::process::Termination {
     iptv_app::install_diagnostics();
     iptv_app::exit_background_recorder_launch();
-    use nsh_platform_macos as platform;
-    platform::set_components(iptv_app::components);
+    register_components();
     let code = platform::run_app(
-        platform::AppSource::Rust(platform::Root::of::<iptv_app::App>()),
+        app_source(),
         platform::AppOptions {
             title: "Patina".to_owned(),
-            app_id: "com.hantekllc.iptvrs".to_owned(),
+            app_id: APP_ID.to_owned(),
             size: (1280, 720),
             ..Default::default()
         },
@@ -49,13 +87,12 @@ fn main() -> impl std::process::Termination {
     iptv_app::hold_install_mutex();
     iptv_app::install_diagnostics();
     iptv_app::exit_background_recorder_launch();
-    use nsh_platform_windows as platform;
-    platform::set_components(iptv_app::components);
+    register_components();
     let code = platform::run_app(
-        platform::AppSource::Rust(platform::Root::of::<iptv_app::App>()),
+        app_source(),
         platform::AppOptions {
             title: "Patina".to_owned(),
-            app_id: "com.hantekllc.iptvrs".to_owned(),
+            app_id: APP_ID.to_owned(),
             size: (1280, 720),
             schemes: vec!["patina".into()],
             ..Default::default()

@@ -21,6 +21,10 @@ mod playback;
 pub(crate) mod root;
 mod screens;
 mod shell;
+/// The native bridge for the optional Sports guide renderer.
+#[doc(hidden)]
+#[path = "screens/sports_view/tsx.rs"]
+pub mod sports_ui;
 mod stores;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) mod test_support;
@@ -97,7 +101,7 @@ use nsh_core::prelude::*;
 #[native_module("iptv-rs/native")]
 fn native_module(registry: &mut Registry) {
     host::diagnostics::install();
-    registry.register::<App>();
+    registry.register::<App>().module::<sports_ui::SportsUi>();
 }
 
 /// Whether a stored source has a guide timer or an in-flight guide read,

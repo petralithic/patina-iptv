@@ -1,7 +1,7 @@
 //! Portable values for source-explicit catalog and guide inspection.
 //! No view, database, network connection or player is part of this contract.
 use crate::{Choice, SourceId};
-use iptv_epg::{FeedId, MatchKind};
+use iptv_epg::{Broadcast, FeedId, MatchKind};
 use iptv_providers::ContentId;
 
 pub const MAX_PAGE: u32 = 200;
@@ -20,6 +20,51 @@ pub enum SourceScope {
 pub struct ChannelRef {
     pub source: SourceId,
     pub content: ContentId,
+}
+
+/// One admitted guide observation. Times include the effective group offset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SportsAiring {
+    pub channel: ChannelRef,
+    pub source_incarnation: String,
+    pub source_name: String,
+    pub channel_name: String,
+    pub station: Option<CandidateRef>,
+    pub station_verified: bool,
+    pub from: i64,
+    pub to: i64,
+    pub title: String,
+    pub category: String,
+    pub explicit_end: bool,
+    pub broadcast: Broadcast,
+    pub fresh_until: Option<i64>,
+    pub revision: String,
+}
+
+/// An explicit, exact rejection of one local option.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SportsDismissal {
+    pub channel: ChannelRef,
+    pub source_incarnation: String,
+    pub event: String,
+    pub revision: String,
+}
+
+/// Canonical profile follow, independent of the currently enabled sources.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SportsPreference {
+    League(String),
+    Team(String),
+}
+
+/// A coherent bounded read. A partial or truncated read cannot prove absence.
+#[derive(Debug)]
+pub struct SportsEvidence {
+    pub airings: Vec<SportsAiring>,
+    pub channels: Vec<(ChannelRef, String, String, String)>,
+    pub complete: bool,
+    pub stale: bool,
+    pub follows: Vec<SportsPreference>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

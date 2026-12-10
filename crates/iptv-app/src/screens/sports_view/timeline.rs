@@ -1,5 +1,7 @@
 //! All rows use the same timeline coordinates and common guide chrome.
 
+mod tsx_projection;
+
 use iptv_core::sports::{Event, EventKey, Interval};
 use iptv_presentation::sports::{RowKey, Timeline, rows};
 use nsh_core::prelude::*;
@@ -137,6 +139,7 @@ pub(super) fn grid(
     kit: Kit,
     touch: TouchHook,
     size: Scale,
+    covered: impl Fn() -> bool + Copy + 'static,
 ) -> impl IntoElement {
     let group = computed(move || store.focus().group);
     let events = computed(move || group.with(|group| store.group_events(group)));
@@ -151,6 +154,9 @@ pub(super) fn grid(
         })
     });
     let rows = computed(move || events.with(|events| TeamRow::build(events)));
+    if let Some(view) = tsx_projection::grid(store, kit, touch, size, rows, projection, covered) {
+        return view.into_element();
+    }
     let viewport = Viewport::new(projection);
     let list_ref = element_ref();
     let previous = stored(None);
@@ -224,7 +230,7 @@ pub(super) fn grid(
                     ),
             ),
         );
-    trackball(viewport, touch, drag(body, viewport, touch))
+    trackball(viewport, touch, drag(body, viewport, touch)).into_element()
 }
 
 fn ruler(

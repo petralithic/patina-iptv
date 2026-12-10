@@ -80,7 +80,7 @@ pub(crate) fn layer(
                                         move || {
                                             !store.group_events(&store.focus().group).is_empty()
                                         },
-                                        move || timeline::grid(store, kit, touch, size),
+                                        move || timeline::grid(store, kit, touch, size, covered),
                                     )
                                     .otherwise(move || empty(store, touch, size)),
                                 ),

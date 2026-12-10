@@ -187,8 +187,21 @@ fn main() {
     #[cfg(windows)]
     use nsh_platform_windows as platform;
     platform::set_components(iptv_app::components);
+    let source = platform::AppSource::Rust(platform::Root::of::<iptv_app::App>());
+    #[cfg(feature = "sports-hub-tsx")]
+    let source = if std::env::var_os("PATINA_SPORTS_PREVIEW").is_some() {
+        platform::set_ui_sets(vec![
+            nsh_base::registry_of([nsh_base::parts::core as nsh_base::parts::Part]),
+            iptv_app::registry(),
+        ]);
+        platform::AppSource::Bundle(platform::Bundle::source(
+            include_str!(concat!(env!("OUT_DIR"), "/patina.js")).to_owned(),
+        ))
+    } else {
+        source
+    };
     platform::run_app(
-        platform::AppSource::Rust(platform::Root::of::<iptv_app::App>()),
+        source,
         platform::AppOptions {
             title: "Patina · Guide window prototype".into(),
             app_id: "com.hantekllc.iptvrs.guidepreview".into(),
