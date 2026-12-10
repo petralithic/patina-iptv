@@ -3,10 +3,10 @@
 mod scene_projection;
 mod timeline;
 
-use iptv_core::sports::{Event, WatchOption};
+use iptv_core::sports::{
+    Event, FixtureCoverage, FollowState, GuideCoverage, SportsFollow, WatchOption,
+};
 use iptv_presentation::sports::{GroupKey, Scores};
-use iptv_runtime::sports::fixtures::FixtureCoverage;
-use iptv_runtime::sports::{FollowState, GuideCoverage, SportsFollow};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 

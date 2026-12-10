@@ -17,6 +17,7 @@ use iptv_core::guide::{Schedule, unix_of};
 use iptv_core::sports::{
     Event, EventKey, Interval, LeagueKey, TeamKey, WatchOption, WatchStatus, identity::EventLinks,
 };
+pub use iptv_core::sports::{FollowState, GuideCoverage, SportsFollow};
 use iptv_library::SourceId;
 use iptv_search::ChannelId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -29,18 +30,6 @@ pub(super) struct OwnerState {
     fixtures: fixtures::Cache,
     dismissals: fence::State,
     reminders: reminders::State,
-}
-
-/// Whether eligible local-channel listings establish coverage in the viewed interval.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum GuideCoverage {
-    /// No complete authority for this window, including partial coverage or no guide.
-    #[default]
-    Unknown,
-    /// The guide retained evidence past its freshness window or through an input failure.
-    Stale,
-    /// A fresh, coherent set of usable listings spans each eligible channel's window.
-    Complete,
 }
 
 /// Durable league and team follows for the profile.
@@ -67,24 +56,6 @@ impl From<Vec<SportsPreference>> for SportsFollows {
         }
         follows
     }
-}
-
-/// One profile preference keyed by locally canonical sports identity.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SportsFollow {
-    /// Follow a league.
-    League(LeagueKey),
-    /// Follow a team.
-    Team(TeamKey),
-}
-
-/// The desired follow state for a league or team.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FollowState {
-    /// Add this identity to Following.
-    Following,
-    /// Remove this identity from Following.
-    Unfollowed,
 }
 
 /// Discovery, matching and preferences from one accepted owner query.

@@ -16,6 +16,8 @@ pub use scoreboard::ProviderTeam;
 #[cfg(any(test, feature = "test-support"))]
 pub use scoreboard::{ScoreboardMock, parse_scoreboard, parse_teams};
 
+pub use iptv_core::sports::FixtureCoverage;
+
 use crate::Runtime;
 use crate::network::NetFuture;
 use iptv_core::sports::{BroadcastOffer, Event, FixtureRef, Interval, LeagueKey, TeamKey};
@@ -63,22 +65,6 @@ pub enum FixtureConsent {
     OptedIn,
     /// The source must not fetch and cached observations must be cleared.
     Disabled,
-}
-
-/// What this response can establish about the selected window.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FixtureCoverage {
-    /// No approved provider for the window and owner.
-    #[default]
-    Unsupported,
-    /// Approved provider present, with no usable response yet.
-    Unknown,
-    /// A response establishes individual records, with incomplete scope.
-    Partial,
-    /// Retained observations, too old or degraded to establish absence.
-    Stale,
-    /// Positive coverage of the entire requested window, including an empty slate.
-    Complete,
 }
 
 /// Which participant a fixture source marked home or away.

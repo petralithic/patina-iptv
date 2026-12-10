@@ -21,6 +21,52 @@ pub struct LeagueKey(pub String);
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TeamKey(pub String);
 
+/// One profile preference keyed by locally canonical sports identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SportsFollow {
+    /// Follow a league.
+    League(LeagueKey),
+    /// Follow a team.
+    Team(TeamKey),
+}
+
+/// The desired follow state for a league or team.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FollowState {
+    /// Add this identity to Following.
+    Following,
+    /// Remove this identity from Following.
+    Unfollowed,
+}
+
+/// Whether eligible local-channel listings establish coverage in the viewed interval.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GuideCoverage {
+    /// No complete authority for this window, including partial coverage or no guide.
+    #[default]
+    Unknown,
+    /// The guide retained evidence past its freshness window or through an input failure.
+    Stale,
+    /// A fresh, coherent set of usable listings spans each eligible channel's window.
+    Complete,
+}
+
+/// What this response can establish about the selected window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FixtureCoverage {
+    /// No approved provider for the window and owner.
+    #[default]
+    Unsupported,
+    /// Approved provider present, with no usable response yet.
+    Unknown,
+    /// A response establishes individual records, with incomplete scope.
+    Partial,
+    /// Retained observations, too old or degraded to establish absence.
+    Stale,
+    /// Positive coverage of the entire requested window, including an empty slate.
+    Complete,
+}
+
 /// A team's display data and its stable canonical key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Team {
