@@ -824,7 +824,6 @@ root/play_bar.rs	root::recordings::recording_active
 root/play_bar.rs	root::recordings::remember
 root/play_bar.rs	root::recordings::toggle_current
 root/play_bar.rs	root::search::open
-root/play_bar.rs	root::settings_screen::clear_watch_history
 root/play_bar.rs	root::shared::favorites_contains
 root/play_bar.rs	root::shared::guide_data
 root/play_bar.rs	root::shared::list_version

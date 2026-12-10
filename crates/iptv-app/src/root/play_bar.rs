@@ -162,7 +162,7 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                 }),
                 // A channel plays live, as from the recently watched
                 // list; TV Guide opens the guide over the video, as the
-                // Guide key; Clear empties the list, as Settings does.
+                // Guide key; Clear empties the list it shows, no more.
                 strip_picked: Rc::new(move |pick| match pick {
                     StripPick::Channel(channel) => {
                         log::info!("iptv recent strip: channel");
@@ -179,7 +179,7 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                     }
                     StripPick::Clear => {
                         log::info!("iptv recent strip: clear");
-                        crate::root::settings_screen::clear_watch_history(owner);
+                        crate::guide::favorites::clear_recent(owner);
                     }
                 }),
             },
@@ -689,9 +689,11 @@ pub(crate) fn key(
         return true;
     }
     // A TV's Long OK over live video: the recently watched strip in the
-    // bar's place. Elsewhere (a replay, video on demand) it falls through
-    // to the play bar, as OK (`player_keys`).
+    // bar's place. Elsewhere (a replay, video on demand, any device but a
+    // TV, where a key bound to it acts as OK) it falls through to the play
+    // bar (`player_keys`).
     if action == Action::ShowRecent
+        && nsh_core::prelude::idiom() == nsh_core::platform::Idiom::Tv
         && store(owner).is_some_and(PlayBarStore::strip_offered_untracked)
     {
         log::info!("iptv recent strip: open");

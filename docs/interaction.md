@@ -429,8 +429,10 @@ than a new meaning for it; Guide (`KEYCODE_GUIDE`) opens the guide, and the
 colour keys belong to viewers' own bindings. Settings → Remote control offers
 **Program details** as an action for any key over the video (player and play
 bar contexts), for example Green, as a tap or a hold. Pressed again over the
-details, that key closes them, whatever it does elsewhere in them. A key held
-down when it opens the details does nothing more until it is released.
+details over full-screen video, that key closes them, whatever it does
+elsewhere in them. Details the guide or search opened keep the key's own
+meaning there (bound Record still records). A key held down when it opens
+the details does nothing more until it is released.
 
 Info shows its details only over a card that Info itself showed, or over the
 play bar. The card a replay or a seek shows on its own takes one Info press
@@ -443,7 +445,9 @@ too. Hold OK keeps its meaning everywhere else: the compact menu in the guide
 and the channel list, the play bar over the info card or the play bar, the
 play bar in a replay or video on demand. Phones, tablets and desktops keep the
 shared map, where Hold OK opens the play bar. Settings → Remote control offers
-**Recently watched strip** as an action for any key over the video.
+**Recently watched strip** as an action for any key over the video; off a TV
+the strip never opens, and that key acts as OK there (the play bar or the
+controls).
 
 ### Info card and its action cards
 
@@ -523,14 +527,18 @@ the remote passes by. The strip hides after the play bar's delay without
 input, and with the bar. A replay, a recording, a movie or an episode has no
 strip: there Hold OK opens the play bar.
 
-Clear does what clearing the watch history in Settings → History does
-(`SettingsStore::clear_watch_history`), without that page's confirmation: the
-list is in view and what it clears is on screen. It removes every playlist's recently
-watched live channels (`watch_history`) and their watch time
-(`channel_watch_time`, which orders channels by most watched), so Right held
-and the guide's Recently watched group empty too. It also forgets this
-session's previous channel. It keeps on-demand progress (`vod_progress`), so
-Continue watching keeps its movies and episodes.
+Clear empties exactly the list on screen, in one press and without a
+confirmation: the recently watched live channels (`watch_history`, live
+rows) of the playlists the strip lists, the playlist shown or, in a
+combined guide, every playlist it combines (`Runtime::clear_recent_channels`,
+`Store::clear_live_history`). Right held and the guide's Recently watched
+group show that same list, so they empty too. It keeps everything else: the
+watch time behind the Most and Least watched sorts (`channel_watch_time`),
+other playlists' history, on-demand history and progress (Continue
+watching), and this session's previous channel, which Right still returns
+to. Settings → History → Clear watch history still clears all of it. When
+**Require PIN for** is **Blocked content and settings**, Clear asks for the
+parental PIN first, as that Settings action does.
 
 ### Choosers, menus and dialogs
 

@@ -84,6 +84,16 @@ fn tv_with(
     adjust: impl FnOnce(&mut Settings),
     prepare: impl FnOnce(&Path, iptv_store_sqlite::SourceId),
 ) -> (Fixture, Arc<Mutex<Lifetime>>, NodeId) {
+    remote_with(home, Idiom::Tv, adjust, prepare)
+}
+
+/// [`tv_with`] on another `idiom` (a tablet with a remote, say).
+fn remote_with(
+    home: crate::isolated::Home,
+    idiom: Idiom,
+    adjust: impl FnOnce(&mut Settings),
+    prepare: impl FnOnce(&Path, iptv_store_sqlite::SourceId),
+) -> (Fixture, Arc<Mutex<Lifetime>>, NodeId) {
     iptv_app::use_remote_key_phases();
     log::set_logger(&LOG).expect("this process's only logger");
     log::set_max_level(log::LevelFilter::Info);
@@ -105,7 +115,7 @@ fn tv_with(
         true,
         prepare,
         |config| {
-            config.environment.idiom = Idiom::Tv;
+            config.environment.idiom = idiom;
             config.environment.os = Os::Android;
             config.viewport = Size::new(px(960.0), px(540.0));
         },
@@ -622,6 +632,17 @@ fn a_key_bound_to_program_details_toggles_them_and_its_hold_does_nothing_else() 
     step(app.wait_for_gone(DETAILS, Duration::from_secs(2)));
     assert_eq!(logged("action=Some(Record)"), records);
     persistent(app, &lifetime, player);
+
+    // Details the guide opened keep Record's meaning there: it records,
+    // and the details stay.
+    back_to_guide(app);
+    // OK on the next, upcoming program: its details over the guide.
+    step(app.remote_tap(RemoteKey::Right));
+    step(app.remote_tap(RemoteKey::Ok));
+    step(app.wait_for(DETAILS));
+    step(app.remote_tap(RemoteKey::Record));
+    assert_eq!(logged("action=Some(Record)"), records + 1);
+    assert!(shows(app, DETAILS), "Record closed the guide's details");
 }
 
 #[test]
@@ -1159,6 +1180,10 @@ fn long_ok_opens_the_recently_watched_strip_over_live_video() {
     hold(app, RemoteKey::Right, 700, true);
     assert_eq!(logged("long press by timer: ShowHistory"), 2);
     assert!(!shows(app, "text:Recently watched"));
+    // This session's previous channel stays: Right goes back to A.
+    let opens = iptv_app::player_opens(0);
+    step(app.remote_tap(RemoteKey::Right));
+    plays(app, &lifetime, "http://example.test/a", opens + 1);
     // Ch+ under the strip changes channel; the strip stays.
     hold(app, RemoteKey::Ok, 700, true);
     let opens = iptv_app::player_opens(0);
@@ -1208,6 +1233,114 @@ fn the_recently_watched_strip_follows_channel_numbers() {
         2,
         "a plain block instead"
     );
+}
+
+/// The strip's Clear is behind the parental PIN when the PIN guards
+/// settings, as Settings' Clear watch history is: cancelled, the list
+/// stays; with the PIN, it empties (#770).
+#[test]
+fn the_strips_clear_asks_for_the_settings_pin() {
+    use iptv_store_sqlite::parental::ParentalCredential;
+    const CHANNEL: &str = "id:recent-strip-channel";
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, _) = tv_with(
+        home,
+        |s| {
+            s.set(
+                "parental.require_pin_for",
+                Value::choice("blocked_content_and_settings"),
+            )
+            .unwrap();
+        },
+        |path, source| {
+            watched_c_then_b(path, source);
+            // The PIN 2468 (`parental::aggregate_playlist_reorder_requires_the_settings_pin`).
+            crate::isolated::open_database(path)
+                .unwrap()
+                .set_parental_credential(&ParentalCredential {
+                    salt: [0x63; 16],
+                    verifier: [
+                        108, 253, 222, 238, 40, 38, 77, 8, 100, 135, 138, 42, 133, 48, 171, 236,
+                        123, 169, 134, 85, 199, 28, 212, 46, 152, 192, 13, 230, 58, 195, 156, 119,
+                    ],
+                    recovery_verifier: [0; 32],
+                    failures: 0,
+                    retry_after: 0,
+                })
+                .unwrap();
+        },
+    );
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+    let clear = |app: &mut crate::Headless| {
+        hold(app, RemoteKey::Ok, 700, true);
+        assert_eq!(app.screen().count(CHANNEL).unwrap(), 2);
+        for _ in 0..3 {
+            step(app.remote_tap(RemoteKey::Right));
+        }
+        assert!(selected(app, "recent-strip-clear"));
+        step(app.remote_tap(RemoteKey::Ok));
+        step(app.wait_for_within(PIN, Duration::from_secs(5)));
+    };
+    let closed = |app: &mut crate::Headless| {
+        step(app.run_for(Duration::from_millis(500)));
+        step(app.wait_for_gone(PIN, Duration::from_secs(20)));
+        if shows(app, "id:recent-strip") {
+            step(app.back());
+            step(app.wait_for_gone("id:recent-strip", Duration::from_secs(2)));
+        }
+    };
+    clear(app);
+    assert_eq!(logged("recent strip: clear"), 1);
+    // Back cancels the PIN.
+    step(app.back());
+    closed(app);
+    // Cancelled, nothing was cleared: the strip lists both again.
+    clear(app);
+    for digit in [2, 4, 6, 8] {
+        step(app.remote_tap(RemoteKey::Digit(digit)));
+    }
+    step(app.remote_tap(RemoteKey::Ok));
+    closed(app);
+    hold(app, RemoteKey::Ok, 700, true);
+    assert!(shows(app, "id:recent-strip"));
+    assert_eq!(
+        app.screen().count(CHANNEL).unwrap(),
+        0,
+        "cleared with the PIN"
+    );
+}
+
+/// "Recently watched strip" bound to a key on a device that is not a TV
+/// (the action is offered everywhere) acts as OK there: a tablet's
+/// controls, no strip.
+#[test]
+fn the_strip_action_shows_the_controls_off_a_tv() {
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, _) = remote_with(
+        home,
+        Idiom::Pad,
+        |s| {
+            s.set(
+                keys::KEY_OVERRIDES.as_str(),
+                Value::KeyBindings(vec![KeyBinding::new(
+                    Some("player"),
+                    "green",
+                    PressKind::Short,
+                    "show_recent",
+                )]),
+            )
+            .unwrap();
+        },
+        watched_c_then_b,
+    );
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+    step(app.remote_tap(RemoteKey::Green));
+    step(app.run_for(Duration::from_millis(500)));
+    assert!(shows(app, "id:player-controls"), "the tablet's controls");
+    assert!(!shows(app, "id:recent-strip"), "no strip off a TV");
+    assert_eq!(logged("recent strip: open"), 0);
 }
 
 /// Info over full-screen video shows the info card alone; again, or over

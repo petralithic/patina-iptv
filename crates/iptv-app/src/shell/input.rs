@@ -914,12 +914,13 @@ fn resolve(
                 crate::playback::player_keys::remap(&ui, ctx, key, action)
             };
             // A key bound to the program's details over the video closes
-            // them as it opened them, whatever it does in the details (it
-            // means nothing else wherever they open: their context is the
-            // menus').
+            // them as it opened them, whatever it does in the details. Only
+            // over full-screen video: details the guide or search opened
+            // keep the key's meaning there (Record records).
             if ctx == Context::Menu
                 && untracked(|| crate::wiring::navigation::top_overlay(ui))
                     == Some(Overlay::Description)
+                && untracked(|| crate::root::chrome::mode(ui)) == ViewMode::Fullscreen
                 && [Context::Player, Context::Controls]
                     .into_iter()
                     .any(|over| keymap.resolve(over, key, press) == Some(Action::ShowDetails))

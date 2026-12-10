@@ -389,7 +389,6 @@ root/search.rs	refresh_sports	forwarder	-
 root/search.rs	return_from_sports	forwarder	-
 root/settings_screen.rs	back	entry-point	-
 root/settings_screen.rs	build_settings_store	builder-or-workflow	-
-root/settings_screen.rs	clear_watch_history	forwarder	-
 root/settings_screen.rs	close	entry-point	Both-window organization hooks and the main wizard callback use this; the wizard can complete asynchronously.
 root/settings_screen.rs	focused_playlist	entry-point	The input scope and dispatch handles are used by both windows, and pre-ready and retired scopes may be absent.
 root/settings_screen.rs	is_open	entry-point	-
