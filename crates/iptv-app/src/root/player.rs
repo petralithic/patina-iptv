@@ -347,7 +347,11 @@ impl VideoCoord {
         let kind = event.kind();
         let status = match event {
             PlayerEvent::Reauthorize { allowed, .. } => {
-                crate::playback::player::reauthorize(ui, surface, allowed);
+                crate::playback::player::reauthorize(
+                    ui,
+                    surface,
+                    crate::playback::player::Reauthorization::PermissionChanged(allowed),
+                );
                 return;
             }
             PlayerEvent::Position { ms } => {

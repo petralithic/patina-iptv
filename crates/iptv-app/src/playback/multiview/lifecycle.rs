@@ -236,12 +236,14 @@ mod tests {
                 crate::kit::mode::Action::EnterFullscreen,
             ));
             multiview.command(MultiviewCommand::Open {
-                channel: 0,
-                limits: Limits {
-                    decoders: 4,
-                    connections: None,
-                },
-                windows: Vec::new(),
+                state: iptv_presentation::multiview::Multiview::open(
+                    0,
+                    Limits {
+                        decoders: 4,
+                        connections: None,
+                    },
+                ),
+                cancel_pending_pick: true,
             });
             let step = multiview
                 .step(

@@ -13,7 +13,7 @@ use iptv_core::playback::ErrorKind;
 use iptv_guide::combined::CombinedSchedule;
 use iptv_presentation::channel_picker::ChannelPicker;
 use iptv_presentation::lists::{Entry, ListId, VisibleEntries};
-use iptv_presentation::multiview::{Key, Layout, Limits, Multiview, Outcome, Pick};
+use iptv_presentation::multiview::{Key, Layout, Multiview, Outcome, Pick};
 use iptv_presentation::playback_health::Waiting;
 use nsh_core::prelude::*;
 
@@ -37,9 +37,8 @@ impl PartialEq for PickerScreen {
 /// Typed state transitions for the multiview session.
 pub(crate) enum MultiviewCommand {
     Open {
-        channel: usize,
-        limits: Limits,
-        windows: Vec<usize>,
+        state: State,
+        cancel_pending_pick: bool,
     },
     Clear,
     Resume {
@@ -55,8 +54,6 @@ pub(crate) enum MultiviewCommand {
         surface: usize,
         previous: Option<usize>,
     },
-    /// Publishes a grid with a Sports tile admitted by the playback coordinator.
-    CommitSports(State),
 }
 
 /// Typed step inputs applied to an open multiview session.
@@ -333,21 +330,17 @@ impl MultiviewStore {
     pub(crate) fn command(&self, cmd: MultiviewCommand) {
         if matches!(
             cmd,
-            MultiviewCommand::Open { .. } | MultiviewCommand::Clear | MultiviewCommand::CancelPick
+            MultiviewCommand::Open {
+                cancel_pending_pick: true,
+                ..
+            } | MultiviewCommand::Clear
+                | MultiviewCommand::CancelPick
         ) {
             self.cancel_pending_pick();
         }
         match cmd {
-            MultiviewCommand::Open {
-                channel,
-                limits,
-                windows,
-            } => {
-                self.session
-                    .set(Some(Multiview::open(channel, limits).beside(windows)));
-            }
+            MultiviewCommand::Open { state, .. } => self.session.set(Some(state)),
             MultiviewCommand::Clear => self.session.set(None),
-            MultiviewCommand::CommitSports(state) => self.session.set(Some(state)),
             MultiviewCommand::Resume { paused } => {
                 self.session.update(|m| {
                     if let Some(m) = m.as_mut() {
@@ -703,12 +696,14 @@ mod tests {
             assert!(!store.is_open());
 
             store.command(MultiviewCommand::Open {
-                channel: 1,
-                limits: Limits {
-                    decoders: 4,
-                    connections: Some(4),
-                },
-                windows: vec![],
+                state: State::open(
+                    1,
+                    iptv_presentation::multiview::Limits {
+                        decoders: 4,
+                        connections: Some(4),
+                    },
+                ),
+                cancel_pending_pick: true,
             });
             assert!(store.session());
             assert!(store.is_open());

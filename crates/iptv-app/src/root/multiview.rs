@@ -134,14 +134,6 @@ pub(crate) fn state_untracked(owner: Owner) -> Option<State> {
     store(owner).and_then(|s| s.state_untracked())
 }
 
-pub(crate) fn commit_sports_state(owner: Owner, state: State) -> bool {
-    let Some(store) = store(owner) else {
-        return false;
-    };
-    store.command(MultiviewCommand::CommitSports(state));
-    true
-}
-
 #[cfg(test)]
 mod sports_tests {
     use iptv_presentation::multiview::Limits;
@@ -169,7 +161,10 @@ mod sports_tests {
             .beside([1]);
             first.set_paused(0, true);
             assert_eq!(first.add_verified(11), Some(2));
-            assert!(commit_sports_state(owner, first));
+            store.command(MultiviewCommand::Open {
+                state: first,
+                cancel_pending_pick: false,
+            });
             assert!(is_open(owner));
             assert!(!picking(owner));
             assert!(!picker_is_open(owner));
@@ -180,7 +175,10 @@ mod sports_tests {
             next.set_sound_follows_focus(true);
             let existing = next.tiles().to_vec();
             assert_eq!(next.add_verified(12), Some(3));
-            assert!(commit_sports_state(owner, next));
+            store.command(MultiviewCommand::Open {
+                state: next,
+                cancel_pending_pick: false,
+            });
 
             let committed = state_untracked(owner).expect("updated grid");
             assert_eq!(&committed.tiles()[..2], existing.as_slice());

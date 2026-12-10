@@ -3,10 +3,9 @@
 use iptv_core::{playback::PlaySource, sports::WatchOption};
 use iptv_guide::playback::{Resolution, ResolutionAuthority};
 use iptv_presentation::playback_health::Phase;
-use iptv_runtime::sports::SportsOption;
-use nsh_core::prelude::*;
+use iptv_runtime::{Runtime, sports::SportsOption};
 
-use super::{Stream, clock, target};
+use super::{Stream, clock};
 use crate::Playback;
 
 /// The effective provider descriptor used before the relay rewrites a source.
@@ -72,7 +71,8 @@ impl AiringPlayback {
 }
 
 pub(super) fn attempt(stream: Stream, session: u64) -> Option<SportsAttempt> {
-    stream.airing.with(|state| {
+    stream.viewing.with(|viewing| {
+        let state = &viewing.airing;
         state
             .event
             .as_ref()
@@ -104,11 +104,14 @@ fn supports_direct_reuse(
     }
 }
 
-pub(crate) fn sports_event_playing(ui: Owner, option: &WatchOption) -> Option<Playback> {
-    let stream = crate::root::player::try_player(ui)?.main();
+pub(crate) fn sports_event_playing(
+    stream: Stream,
+    mode: Playback,
+    option: &WatchOption,
+) -> Option<Playback> {
     let session = ready_session(stream)?;
-    let (_, mode) = target(ui, 0)?;
-    stream.airing.with(|state| {
+    stream.viewing.with(|viewing| {
+        let state = &viewing.airing;
         let event = state.event.as_ref()?;
         (state.session == session
             && same_event(&event.choice.option, option)
@@ -117,39 +120,30 @@ pub(crate) fn sports_event_playing(ui: Owner, option: &WatchOption) -> Option<Pl
     })
 }
 
-pub(crate) fn mark_sports_event(ui: Owner, choice: SportsOption, playback: Playback) {
-    if let Some(player) = crate::root::player::try_player(ui) {
-        let stream = player.main();
-        if let Some(session) = ready_session(stream) {
-            stream.airing.with(|state| {
-                if state.session == session {
-                    state.set_event(SportsAttempt::new(choice, playback));
-                }
-            });
-        }
+pub(crate) fn mark_sports_event(stream: Stream, choice: SportsOption, playback: Playback) {
+    if let Some(session) = ready_session(stream) {
+        stream.viewing.with(|viewing| {
+            let airing = &mut viewing.airing;
+            if airing.session == session {
+                airing.set_event(SportsAttempt::new(choice, playback));
+            }
+        });
     }
 }
 
 /// Reuse requires the same effective stream and evidence that the current
 /// session was opened for this airing. A recycled slot can keep its locator.
 pub(crate) fn can_reuse_sports(
-    ui: Owner,
+    owner: &Runtime,
+    stream: Stream,
     channel: usize,
     playback: Playback,
     authority: &ResolutionAuthority,
     option: &WatchOption,
 ) -> bool {
-    if target(ui, 0) != Some((channel, playback)) {
-        return false;
-    }
-    let Some(player) = crate::root::player::try_player(ui) else {
-        return false;
-    };
-    let stream = player.main();
     let Some(session) = ready_session(stream) else {
         return false;
     };
-    let owner = crate::wiring::runtime_owner::runtime();
     let schedule = owner.schedule();
     let resolution = if playback == Playback::Live {
         let Some((epg, local)) = iptv_guide::combined::epg_channel(&*schedule, channel) else {
@@ -159,7 +153,8 @@ pub(crate) fn can_reuse_sports(
     } else {
         None
     };
-    stream.airing.with(|state| {
+    stream.viewing.with(|viewing| {
+        let state = &viewing.airing;
         let Some(open) = state.identity.as_ref().filter(|_| state.session == session) else {
             return false;
         };

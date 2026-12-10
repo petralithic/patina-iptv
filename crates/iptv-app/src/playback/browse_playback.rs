@@ -11,7 +11,9 @@ use nsh_core::prelude::*;
 use std::time::Duration;
 
 fn current(ui: nsh_core::prelude::Owner) -> Option<Target> {
-    if crate::root::sports::visible(ui) {
+    if crate::wiring::navigation::overlay_open(ui, |overlay| {
+        overlay == crate::kit::overlay::Overlay::Sports
+    }) {
         return None;
     }
     crate::root::shared::guide_data(ui);

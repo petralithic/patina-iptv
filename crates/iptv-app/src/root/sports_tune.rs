@@ -17,9 +17,9 @@ use nsh_core::prelude::{
 
 use crate::{
     Playback,
-    playback::player::{self, PreparedSports},
+    playback::player::{self, Player, PreparedSports, TuneGroup},
     root::live_tune::{LiveTuneEpoch, live_target},
-    stores::window::WindowSet,
+    stores::window::{MainStores, WindowSet},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,15 +36,130 @@ enum Destination {
 }
 
 impl Destination {
-    fn surface(self, ui: Owner, channel: usize) -> Option<usize> {
+    fn surface(
+        self,
+        ui: Owner,
+        owner: &Rc<Runtime>,
+        player: Player,
+        channel: usize,
+    ) -> Option<usize> {
         match self {
             Self::Main => Some(0),
-            Self::NewTile => crate::playback::multiview::sports_surface(ui, channel),
+            Self::NewTile => {
+                let WindowSet::Main(stores) = WindowSet::of(ui)? else {
+                    return None;
+                };
+                ui.run(|| sports_tiles(owner, player, &stores))?
+                    .verified_surface(&channel)
+                    .filter(|&surface| surface > 0)
+            }
             Self::ExistingTile(surface) => (crate::root::multiview::tile_on(ui, surface).is_some()
                 && player::target(ui, surface) == Some((channel, Playback::Live)))
             .then_some(surface),
         }
     }
+}
+
+fn sports_tiles(
+    owner: &Rc<Runtime>,
+    player: Player,
+    stores: &MainStores,
+) -> Option<crate::stores::multiview::State> {
+    use iptv_presentation::{
+        capabilities::{MultiviewOffer, multiview_offer},
+        multiview::{Limits, Multiview},
+    };
+
+    let main = player.main();
+    if stores.player.playback() != Playback::Live
+        || stores.cast.is_remote()
+        || stores.cast.is_busy()
+        || stores.cast.local_blocked()
+        || player.vod.with(Option::is_some)
+        || player.recorded.with(Option::is_some)
+        || !main.native_published()
+        || !main.health.with(|health| {
+            matches!(
+                health.phase(),
+                iptv_presentation::playback_health::Phase::Playing
+            )
+        })
+    {
+        return None;
+    }
+    let current = stores.player.playing()?;
+    let area = crate::kit::viewport::size();
+    // A Combined guide can add a game from a different account. Let the
+    // runtime check the selected provider's capacity after device preflight.
+    let MultiviewOffer::Tiles(decoders) = multiview_offer(
+        crate::wiring::device::current(),
+        area.width.0 > area.height.0,
+        None,
+        crate::wiring::capture_limits::now().metered,
+    ) else {
+        return None;
+    };
+    let windows = stores
+        .player_windows
+        .sessions()
+        .into_iter()
+        .map(|s| s.surface);
+    if let Some(state) = stores.multiview.state() {
+        if state.limits().decoders > decoders
+            || state
+                .tile_on(0)
+                .is_none_or(|at| state.tiles()[at].channel != current)
+        {
+            return None;
+        }
+        return Some(state.beside(windows));
+    }
+
+    stores.shared.settings_version();
+    let connections = crate::playback::multiview::account_streams_for(
+        owner,
+        stores.shared.account_streams(),
+        || Some(current),
+    );
+    let mut state = Multiview::open(
+        current,
+        Limits {
+            decoders,
+            connections,
+        },
+    )
+    .beside(windows);
+    state.set_paused(0, stores.player.paused());
+    Some(state)
+}
+
+fn commit_tile(
+    stores: &MainStores,
+    mut state: crate::stores::multiview::State,
+    channel: usize,
+    surface: usize,
+) -> bool {
+    if surface == 0 || state.add_verified(channel) != Some(surface) {
+        return false;
+    }
+    nsh_core::prelude::batch(|| {
+        stores
+            .multiview
+            .command(crate::stores::multiview::MultiviewCommand::Open {
+                state,
+                cancel_pending_pick: false,
+            });
+        stores
+            .panels
+            .command(crate::stores::panels::PanelCommand::Hide);
+        stores.play_bar.hide();
+        stores
+            .chrome
+            .apply(crate::stores::chrome::ChromeCommand::ApplyMode(
+                crate::kit::mode::Action::EnterFullscreen,
+            ));
+    });
+    true
 }
 
 /// A window-local marker lets Back cancel Sports work without disturbing
@@ -54,6 +169,7 @@ struct Pending(Stored<Option<PendingWork>>);
 
 struct PendingWork {
     ticket: u64,
+    owner: Rc<Runtime>,
     control: InspectionControl,
     stage: Option<Stage>,
 }
@@ -75,7 +191,11 @@ impl Stage {
             && self.surface == 0
             && ui.is_live()
         {
-            player::restore_after_sports_stage(ui, self.prior_session);
+            player::reauthorize(
+                ui,
+                0,
+                player::Reauthorization::AbandonedSportsStage(self.prior_session),
+            );
         }
     }
 }
@@ -102,10 +222,11 @@ pub(crate) fn cancel(ui: Owner) {
         && epoch.is_current(ticket.ticket)
     {
         epoch.advance();
-        crate::wiring::runtime_owner::runtime()
+        ticket
+            .owner
             .cancel_stream_resolution(StreamPurpose::SportsPreview);
         if let Some(stage) = ticket.stage {
-            stage.abandon(ui, &crate::wiring::runtime_owner::runtime());
+            stage.abandon(ui, &ticket.owner);
         }
     }
 }
@@ -122,7 +243,13 @@ pub(crate) fn staged_on_main(ui: Owner) -> bool {
 }
 
 /// Retry the same selection through fresh airing, access and capacity checks.
-pub(crate) fn retry(ui: Owner, surface: usize, choice: SportsOption, playback: Playback) {
+pub(crate) fn retry(
+    ui: Owner,
+    owner: &Rc<Runtime>,
+    surface: usize,
+    choice: SportsOption,
+    playback: Playback,
+) {
     let action = match playback {
         Playback::Live => SportsPlaybackAction::WatchLive,
         Playback::CatchUp { .. } => SportsPlaybackAction::StartOver,
@@ -133,7 +260,7 @@ pub(crate) fn retry(ui: Owner, surface: usize, choice: SportsOption, playback: P
     } else {
         Destination::ExistingTile(surface)
     };
-    choose(ui, choice, action, destination, move || {
+    choose(ui, owner, choice, action, destination, move || {
         if let Some(store) = crate::root::sports::store(ui) {
             store.show_details(event, true);
             store.reload();
@@ -144,6 +271,7 @@ pub(crate) fn retry(ui: Owner, surface: usize, choice: SportsOption, playback: P
 struct Request {
     ui: Owner,
     owner: Rc<Runtime>,
+    player: Player,
     epoch: LiveTuneEpoch,
     ticket: u64,
     pending: Pending,
@@ -157,7 +285,6 @@ struct Request {
 impl Request {
     fn current(&self) -> bool {
         self.epoch.is_current(self.ticket)
-            && Rc::ptr_eq(&self.owner, &crate::wiring::runtime_owner::runtime())
     }
 
     fn staged(&self, stage: Stage) {
@@ -219,9 +346,13 @@ impl Request {
 /// Whether the current session already previewed this event. UI uses this
 /// only to suppress the first-OK chooser. Selection revalidates all authority.
 pub(crate) fn playing_action(ui: Owner, choice: &SportsOption) -> Option<SportsPlaybackAction> {
-    player::sports_event_playing(ui, &choice.option).map(|playback| match playback {
-        Playback::Live => SportsPlaybackAction::WatchLive,
-        Playback::CatchUp { .. } => SportsPlaybackAction::StartOver,
+    let player = ui.run(use_context::<Player>)?;
+    let (_, playback) = player::target(ui, 0)?;
+    player::sports_event_playing(player.main(), playback, &choice.option).map(|playback| {
+        match playback {
+            Playback::Live => SportsPlaybackAction::WatchLive,
+            Playback::CatchUp { .. } => SportsPlaybackAction::StartOver,
+        }
     })
 }
 
@@ -229,30 +360,41 @@ pub(crate) fn playing_action(ui: Owner, choice: &SportsOption) -> Option<SportsP
 /// autoplay never enter this path.
 pub(crate) fn select(
     ui: Owner,
+    owner: &Rc<Runtime>,
     choice: SportsOption,
     action: SportsPlaybackAction,
     rejected: impl FnOnce() + 'static,
 ) {
-    choose(ui, choice, action, Destination::Main, rejected);
+    choose(ui, owner, choice, action, Destination::Main, rejected);
 }
 
 /// Whether this choice can be offered as another tile. Admission still
 /// revalidates the game and account capacity before mounting its stream.
-pub(crate) fn can_add_to_multiview(ui: Owner, choice: &SportsOption) -> bool {
-    let owner = crate::wiring::runtime_owner::runtime();
+pub(crate) fn can_add_to_multiview(ui: Owner, owner: &Rc<Runtime>, choice: &SportsOption) -> bool {
+    let Some(player) = ui.run(use_context::<Player>) else {
+        return false;
+    };
     let Some(row) = owner.sports_option_current_row(choice) else {
         return false;
     };
     choice
         .option
         .confirms_live(&choice.option.event, crate::kit::clock::schedule_now_unix())
-        && Destination::NewTile.surface(ui, row).is_some()
+        && Destination::NewTile
+            .surface(ui, owner, player, row)
+            .is_some()
 }
 
 /// Adds a newly verified game while preserving the existing active stream.
-pub(crate) fn select_multiview(ui: Owner, choice: SportsOption, rejected: impl FnOnce() + 'static) {
+pub(crate) fn select_multiview(
+    ui: Owner,
+    owner: &Rc<Runtime>,
+    choice: SportsOption,
+    rejected: impl FnOnce() + 'static,
+) {
     choose(
         ui,
+        owner,
         choice,
         SportsPlaybackAction::WatchLive,
         Destination::NewTile,
@@ -262,6 +404,7 @@ pub(crate) fn select_multiview(ui: Owner, choice: SportsOption, rejected: impl F
 
 fn choose(
     ui: Owner,
+    owner: &Rc<Runtime>,
     choice: SportsOption,
     action: SportsPlaybackAction,
     destination: Destination,
@@ -273,21 +416,25 @@ fn choose(
     let Some(pending) = ui.run(use_context::<Pending>) else {
         return;
     };
+    let Some(player) = ui.run(use_context::<Player>) else {
+        return;
+    };
     cancel(ui);
     let ticket = epoch.advance();
-    let owner = crate::wiring::runtime_owner::runtime();
     owner.cancel_stream_resolution(StreamPurpose::SportsPreview);
     let control = InspectionControl::default();
     pending.0.try_with(|pending| {
         *pending = Some(PendingWork {
             ticket,
+            owner: Rc::clone(owner),
             control: control.clone(),
             stage: None,
         });
     });
     let request = Rc::new(Request {
         ui,
-        owner,
+        owner: Rc::clone(owner),
+        player,
         epoch,
         ticket,
         pending,
@@ -300,8 +447,8 @@ fn choose(
 
     crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
     crate::playback::external_player::cancel_pending(ui);
-    let settings = crate::wiring::settings_wiring::read(ui);
-    let delay_ms = settings
+    let delay_ms = owner
+        .settings()
         .duration_ms(
             iptv_settings::keys::SWITCH_DELAY,
             &iptv_settings::Target::Global,
@@ -382,7 +529,10 @@ fn admit(
         return;
     }
 
-    let Some(surface) = request.destination.surface(ui, channel) else {
+    let Some(surface) = request
+        .destination
+        .surface(ui, owner, request.player, channel)
+    else {
         request.reject();
         return;
     };
@@ -400,10 +550,20 @@ fn admit(
     };
     if surface == 0
         && owner.parental_allowed(&target)
-        && player::can_reuse_sports(ui, channel, playback, &authority, option)
+        && player::target(ui, 0) == Some((channel, playback))
+        && player::can_reuse_sports(
+            owner,
+            request.player.main(),
+            channel,
+            playback,
+            &authority,
+            option,
+        )
     {
-        let already_previewed = player::sports_event_playing(ui, option) == Some(playback);
-        player::mark_sports_event(ui, request.choice.clone(), playback);
+        let stream = request.player.main();
+        let already_previewed =
+            player::sports_event_playing(stream, playback, option) == Some(playback);
+        player::mark_sports_event(stream, request.choice.clone(), playback);
         request.finish();
         if already_previewed {
             fullscreen(ui);
@@ -474,7 +634,7 @@ fn admit(
         },
     };
 
-    let Some(prior_session) = player::main_session(ui) else {
+    let Some(prior_session) = request.player.main_session() else {
         request.reject();
         return;
     };
@@ -601,9 +761,12 @@ fn prepare(
         let ready = source.ok().filter(|_| {
             let owner = &request.owner;
             stage.active(owner)
-                && player::main_session(ui) == Some(stage.prior_session)
+                && request.player.main_session() == Some(stage.prior_session)
                 && request.selection(&admission) == Some(selected)
-                && request.destination.surface(ui, selected.0) == Some(stage.surface)
+                && request
+                    .destination
+                    .surface(ui, owner, request.player, selected.0)
+                    == Some(stage.surface)
                 && Runtime::playback_authority(&*owner.schedule(), selected.0).as_ref()
                     == Some(&prepared.authority)
         });
@@ -621,6 +784,7 @@ fn prepare(
             return;
         }
         let prepared = PreparedSports {
+            owner: Rc::clone(&request.owner),
             choice: request.choice.clone(),
             source,
             input,
@@ -628,7 +792,11 @@ fn prepare(
         };
         if request.destination == Destination::NewTile
             && !ui.run(|| {
-                crate::playback::multiview::commit_sports_tile(ui, selected.0, stage.surface)
+                let Some(WindowSet::Main(stores)) = WindowSet::of(ui) else {
+                    return false;
+                };
+                sports_tiles(&request.owner, request.player, &stores)
+                    .is_some_and(|state| commit_tile(&stores, state, selected.0, stage.surface))
             })
         {
             request.reject();
@@ -649,9 +817,22 @@ fn prepare(
         crate::test_support::playback::record_tune_request(stage.surface);
         ui.run(|| {
             if stage.surface == 0 {
-                player::start_sports_admitted(ui, selected.0, selected.1, prepared);
+                player::start_main_admitted(
+                    ui,
+                    selected.0,
+                    selected.1,
+                    TuneGroup::Current,
+                    Some(prepared),
+                    || {
+                        if let Some(WindowSet::Main(stores)) = WindowSet::of(ui) {
+                            stores
+                                .guide
+                                .command(crate::stores::guide::GuideCommand::ResetBrowsePlayback);
+                        }
+                    },
+                );
             } else {
-                player::start_sports_tile(ui, stage.surface, selected.0, prepared);
+                player::start_surface_admitted(ui, stage.surface, selected.0, Some(prepared));
             }
         });
     };

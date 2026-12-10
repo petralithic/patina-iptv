@@ -187,7 +187,7 @@ pub(crate) fn tune_with_grant(
         crate::playback::player::start_secondary_admitted(ui, channel);
         return;
     }
-    crate::playback::player::start_main_admitted(ui, channel, playback, group, || {
+    crate::playback::player::start_main_admitted(ui, channel, playback, group, None, || {
         crate::root::guide::command(ui, crate::root::guide::GuideCommand::ResetBrowsePlayback);
     });
 }

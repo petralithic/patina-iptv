@@ -233,12 +233,14 @@ mod tests {
             player.command(crate::root::player::PlayerCommand::SetPlaying(Some(0)));
             let multiview = crate::root::multiview::build_multiview_store(ui);
             multiview.command(MultiviewCommand::Open {
-                channel: 0,
-                limits: Limits {
-                    decoders: 4,
-                    connections: None,
-                },
-                windows: Vec::new(),
+                state: iptv_presentation::multiview::Multiview::open(
+                    0,
+                    Limits {
+                        decoders: 4,
+                        connections: None,
+                    },
+                ),
+                cancel_pending_pick: true,
             });
             let pip = crate::root::pip::build_pip_store(ui, true);
             pip.configure_desktop();

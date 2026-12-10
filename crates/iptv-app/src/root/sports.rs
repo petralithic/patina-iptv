@@ -187,6 +187,9 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     let index_request = Rc::new(RefCell::new(None::<CancelToken>));
     let now = crate::kit::clock::schedule_now_unix();
     let (today, window) = limits(now)?;
+    let runtime_play = Rc::clone(&runtime);
+    let runtime_can_add = Rc::clone(&runtime);
+    let runtime_add = Rc::clone(&runtime);
     let follows_runtime = Rc::clone(&runtime);
     let guide_runtime = Rc::clone(&runtime);
     let switch_runtime = Rc::clone(&runtime);
@@ -211,6 +214,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
             if watch_enabled && let Some(choice) = choice {
                 select(
                     ui,
+                    &runtime_play,
                     choice,
                     match action {
                         PlaybackIntent::Live => SportsPlaybackAction::WatchLive,
@@ -225,7 +229,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         can_add_to_multiview: Rc::new(move |option| {
             watch_enabled
                 && find_choice(index, option)
-                    .is_some_and(|choice| can_add_to_multiview(ui, &choice))
+                    .is_some_and(|choice| can_add_to_multiview(ui, &runtime_can_add, &choice))
         }),
         add_to_multiview: Rc::new(move |option| {
             let event = option.event.clone();
@@ -235,7 +239,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                 }
             };
             if watch_enabled && let Some(choice) = find_choice(index, &option) {
-                select_multiview(ui, choice, rejected);
+                select_multiview(ui, &runtime_add, choice, rejected);
             } else {
                 rejected();
             }

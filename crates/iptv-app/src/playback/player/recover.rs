@@ -213,12 +213,10 @@ pub fn on_state(ui: nsh_core::prelude::Owner, surface: usize, state: PlayerState
 /// HTTP status.
 pub fn on_error(ui: nsh_core::prelude::Owner, surface: usize, code: &str, http: Option<u16>) {
     let stream = crate::root::player::player(ui).stream(surface);
-    let (code, http) = match stream.viewing_owner.with(|owner| {
-        owner
-            .borrow()
-            .as_ref()
-            .and_then(|o| o.take_viewing_error_code(surface))
-    }) {
+    let (code, http) = match stream
+        .viewing_owner()
+        .and_then(|owner| owner.take_viewing_error_code(surface))
+    {
         Some(transport_code) => (transport_code, None),
         None => (code, http),
     };
@@ -269,21 +267,20 @@ pub fn retry_surface(ui: nsh_core::prelude::Owner, surface: usize) {
     if surface == 0
         && let Some(attempt) =
             super::airing::attempt(stream, stream.health.get_untracked().session())
+        && let Some(owner) = stream.viewing_owner()
     {
-        crate::root::sports_tune::retry(ui, surface, attempt.choice, attempt.playback);
+        crate::root::sports_tune::retry(ui, &owner, surface, attempt.choice, attempt.playback);
         return;
     }
     if stream.health.with_untracked(|h| {
         h.failure()
             .is_some_and(|f| f.kind == ErrorKind::HttpsDowngrade)
     }) {
-        let saved = stream.viewing_owner.with(|owner| {
-            owner.borrow().as_ref().map(|o| {
-                o.set_setting(
-                    iptv_settings::keys::PLAYLISTS_ALLOW_HTTPS_DOWNGRADE.as_str(),
-                    iptv_settings::Value::Bool(true),
-                )
-            })
+        let saved = stream.viewing_owner().map(|owner| {
+            owner.set_setting(
+                iptv_settings::keys::PLAYLISTS_ALLOW_HTTPS_DOWNGRADE.as_str(),
+                iptv_settings::Value::Bool(true),
+            )
         });
         if let Some(Err(err)) = saved {
             log::warn!("iptv playback: failed to allow HTTPS downgrade: {err:?}");

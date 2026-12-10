@@ -47,11 +47,11 @@ use crate::playback::player::TuneGroup;
 use iptv_core::multiview::MAX_SURFACES;
 use iptv_nav::Action;
 use iptv_presentation::capabilities::{Availability, Device, MultiviewOffer};
-use iptv_presentation::multiview::{Key, Limits, Outcome};
+use iptv_presentation::multiview::{Key, Limits, Multiview, Outcome};
 use iptv_runtime::model::LiveViewingCapacity;
 use nsh_core::prelude::*;
 
-use crate::root::multiview::{MultiviewCommand, MultiviewStep, State};
+use crate::root::multiview::{MultiviewCommand, MultiviewStep};
 use crate::{Playback, ViewMode};
 
 pub use lifecycle::{bind, follow};
@@ -82,27 +82,38 @@ pub fn offer_on(ui: nsh_core::prelude::Owner, device: Device) -> MultiviewOffer 
 fn account_streams(ui: nsh_core::prelude::Owner) -> Option<u32> {
     // Follows Settings' streams at once and the provider's report.
     crate::root::shared::settings_version(ui);
-    let chosen = crate::wiring::settings::get().int(
+    let owner = crate::wiring::runtime_owner::runtime();
+    account_streams_for(&owner, crate::root::shared::account_streams(ui), || {
+        crate::root::player::playing(ui)
+    })
+}
+
+/// Effective account limit for the current player and any newly verified tile.
+pub(crate) fn account_streams_for(
+    owner: &std::rc::Rc<iptv_runtime::Runtime>,
+    reported: Option<u32>,
+    channel: impl FnOnce() -> Option<usize>,
+) -> Option<u32> {
+    let chosen = owner.settings().int(
         iptv_settings::keys::PLAYLISTS_MAX_CONNECTIONS,
         &iptv_settings::Target::Global,
     );
-    let reported = crate::root::shared::account_streams(ui).filter(|n| *n > 0);
+    let reported = reported.filter(|n| *n > 0);
     if chosen > 0 {
         // A number caps every playlist; a provider's lower allowance still
         // holds, as admission keeps it.
         let chosen = chosen.clamp(1, 20) as u32;
         return Some(reported.map_or(chosen, |reported| reported.min(chosen)));
     }
-    reported.or_else(|| streams_for(crate::root::player::playing(ui)?))
+    reported.or_else(|| streams_for(owner, channel()?))
 }
 
 /// The streams at once `channel`'s playlist allows now (#482): Settings'
 /// number, or with Automatic its provider's reported allowance, else 2;
 /// the count admission uses.
-fn streams_for(channel: usize) -> Option<u32> {
-    let owner = crate::wiring::runtime_owner::runtime();
-    let key = crate::wiring::runtime_owner::schedule().channel_key(channel)?;
-    let (source, _) = crate::wiring::data::combined::owner(&owner, &key)?;
+fn streams_for(owner: &std::rc::Rc<iptv_runtime::Runtime>, channel: usize) -> Option<u32> {
+    let key = owner.schedule().channel_key(channel)?;
+    let (source, _) = crate::wiring::data::combined::owner(owner, &key)?;
     Some(owner.streams_at_once(source))
 }
 
@@ -231,99 +242,6 @@ pub fn surface_rect(owner: Owner, surface: usize) -> Option<(f32, f32, f32, f32)
     tile_rect(owner, tile)
 }
 
-/// Preflights a secondary surface for the selected Sports airing. The runtime
-/// still has to admit viewing and prepare the exact airing on this surface.
-pub(crate) fn sports_surface(ui: Owner, channel: usize) -> Option<usize> {
-    sports_state(ui)?
-        .verified_surface(&channel)
-        .filter(|&surface| surface > 0)
-}
-
-/// Installs an admitted Sports tile without starting any player. Verify that the
-/// preflight surface is still free after the runtime's asynchronous preparation.
-pub(crate) fn commit_sports_tile(ui: Owner, channel: usize, surface: usize) -> bool {
-    let Some(mut state) = sports_state(ui) else {
-        return false;
-    };
-    if surface == 0 || state.add_verified(channel) != Some(surface) {
-        return false;
-    }
-    batch(|| {
-        if !crate::root::multiview::commit_sports_state(ui, state) {
-            return false;
-        }
-        crate::root::panels::command(ui, crate::root::panels::PanelCommand::Hide);
-        crate::root::play_bar::hide(ui);
-        crate::root::chrome::apply(
-            ui,
-            crate::root::chrome::ChromeCommand::ApplyMode(
-                crate::kit::mode::Action::EnterFullscreen,
-            ),
-        );
-        true
-    })
-}
-
-fn sports_state(ui: Owner) -> Option<State> {
-    if !ui.is_live()
-        || crate::root::player::surface(ui) != Some(0)
-        || crate::root::player::playback(ui) != Playback::Live
-        || crate::root::cast::is_remote(ui)
-        || crate::root::cast::is_busy(ui)
-        || crate::root::cast::local_blocked(ui)
-    {
-        return None;
-    }
-    let player = crate::root::player::try_player(ui)?;
-    let main = player.main();
-    if player.vod.with(Option::is_some)
-        || player.recorded.with(Option::is_some)
-        || !main.native_published()
-        || !main.health.with(|health| {
-            matches!(
-                health.phase(),
-                iptv_presentation::playback_health::Phase::Playing
-            )
-        })
-    {
-        return None;
-    }
-    let current = crate::root::player::playing(ui)?;
-    let area = ui.run(crate::kit::viewport::size);
-    // The prospective tile can belong to a different account in Combined.
-    // Apply device constraints here and leave source limits to final admission.
-    let MultiviewOffer::Tiles(decoders) = iptv_presentation::capabilities::multiview_offer(
-        ui.run(crate::wiring::device::current),
-        area.width.0 > area.height.0,
-        None,
-        crate::wiring::capture_limits::now().metered,
-    ) else {
-        return None;
-    };
-    let windows = window_surfaces(ui);
-    if let Some(state) = crate::root::multiview::state(ui) {
-        if state.limits().decoders > decoders
-            || state
-                .tile_on(0)
-                .is_none_or(|at| state.tiles()[at].channel != current)
-        {
-            return None;
-        }
-        return Some(state.beside(windows));
-    }
-
-    let mut state = State::open(
-        current,
-        Limits {
-            decoders,
-            connections: account_streams(ui),
-        },
-    )
-    .beside(windows);
-    state.set_paused(0, crate::root::player::paused(ui));
-    Some(state)
-}
-
 /// The play bar's or the control row's Multiview: the playing channel
 /// becomes the first tile (live), and adding the next one starts at once.
 /// On a detour it goes back to the grid.
@@ -351,7 +269,8 @@ pub fn open(ui: nsh_core::prelude::Owner) {
     let limits = Limits {
         decoders: untracked(|| tiles(ui)),
         // The limit multiview is offered by (`account_streams`).
-        connections: untracked(|| account_streams(ui)).or_else(|| streams_for(channel)),
+        connections: untracked(|| account_streams(ui))
+            .or_else(|| streams_for(&crate::wiring::runtime_owner::runtime(), channel)),
     };
     log::info!(
         "iptv multiview: open (device {} streams, account {:?})",
@@ -364,9 +283,8 @@ pub fn open(ui: nsh_core::prelude::Owner) {
     crate::root::multiview::command(
         ui,
         MultiviewCommand::Open {
-            channel,
-            limits,
-            windows,
+            state: Multiview::open(channel, limits).beside(windows),
+            cancel_pending_pick: true,
         },
     );
     apply_step(ui, MultiviewStep::Add);
