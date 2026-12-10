@@ -9,6 +9,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.hls.playlist.DefaultHlsPlaylistParserFactory
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
@@ -36,16 +37,22 @@ import java.io.InputStream
  * to both), so HLS loads as the default factory would load it. The
  * default factory's own extras for an item (side-loaded subtitles,
  * clipping, ads, factory-wide live offsets) are not used by this player.
+ *
+ * Both read MPEG-TS and HLS for closed captions nothing declares
+ * ([ClosedCaptions]), reporting the channels they find to [captions].
  */
 @OptIn(UnstableApi::class, ExperimentalApi::class)
 internal class PlayerMediaSources(
     context: Context,
     dataSource: DataSource.Factory,
+    captions: CaptionChannels,
 ) : MediaSource.Factory {
-    private val other = DefaultMediaSourceFactory(context).setDataSourceFactory(dataSource)
+    private val other =
+        DefaultMediaSourceFactory(context, CaptionExtractorsFactory(captions)).setDataSourceFactory(dataSource)
     private val hls =
         HlsMediaSource
             .Factory(dataSource)
+            .setExtractorFactory(CaptionHlsExtractorFactory(captions, DefaultHlsExtractorFactory()))
             .setPlaylistParserFactory(SteeringFreePlaylistParserFactory())
     private val both: List<MediaSource.Factory> = listOf(other, hls)
 

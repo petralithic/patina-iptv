@@ -953,6 +953,45 @@ fn a_live_stream_plays_on_across_a_closed_connection() {
     assert!(red(p.draw(&gpu)));
 }
 
+/// A stream's North American closed captions (CEA-608 in the H.264
+/// pictures, as US channels carry them) are a subtitle track from the
+/// start, named for what it is, and show once chosen (#768). The clip is
+/// `tools/make-cc-fixture.py`'s: CC1 and CC3, every two seconds.
+#[test]
+fn closed_captions_in_the_video_are_a_subtitle_track() {
+    let _serial = serial();
+    let Some((_dir, gpu)) = rig() else { return };
+    let clip = include_bytes!("../../fixtures/cc608.ts").to_vec();
+    let server = Server::start(vec![("/cc.ts", Answer::Body(clip))]);
+    let mut p = Player::new();
+    assert!(p.inner.create_render());
+    p.set(
+        "source",
+        json!({ "url": server.url("/cc.ts"), "live": true, "token": 1 }),
+    );
+    p.wait(Some(&gpu), "a subtitle track", |p| {
+        p.events("tracks")
+            .last()
+            .is_some_and(|t| !t["text"].as_array().unwrap().is_empty())
+    });
+    let tracks = p.events("tracks").pop().unwrap();
+    let text = tracks["text"].as_array().unwrap();
+    assert_eq!(text.len(), 1, "{tracks}");
+    assert_eq!(text[0]["label"], "CC1", "{tracks}");
+    assert_eq!(
+        tracks["selected"]["text"], "off",
+        "until the viewer picks it"
+    );
+    let id = text[0]["id"].as_str().unwrap().to_owned();
+    p.set("textTrack", json!(id));
+    p.wait_prop(c"sid", &id);
+    // The next caption whole (one may show as it loads: the decoder
+    // joined after it began).
+    p.wait(Some(&gpu), "the caption", |p| {
+        p.prop(c"sub-text").as_deref().map(str::trim) == Some("SYNTHETIC CC1 CAPTION")
+    });
+}
+
 /// A live stream the server drops keeps its last picture, and so does the
 /// app's retry of it, until the new stream's first frame: never black in
 /// between, in the view or at the picture-in-picture window's size.
