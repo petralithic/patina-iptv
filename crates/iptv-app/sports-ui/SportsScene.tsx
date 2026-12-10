@@ -1,6 +1,6 @@
 import { computed, effect, Image, Scroll, signal, Text, View, type TextStyle, type ViewRef, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
-import { Guide, type GuideAction, type GuidePalette, type GuideSnapshot } from "./Guide";
+import { Guide, resolvePalette, type GuideAction, type GuidePalette, type GuideSnapshot, type PaletteOverrides } from "./Guide";
 
 type Maybe<T> = T | null;
 
@@ -54,7 +54,7 @@ export type SportsSceneSnapshot = Readonly<{
   /** Effective font multiplier, independent of the UI geometry scale. */
   textFactor: number;
   covered?: Maybe<boolean>;
-  palette?: Maybe<Partial<SportsScenePalette>>;
+  palette?: Maybe<PaletteOverrides<SportsScenePalette>>;
   fonts?: Maybe<Readonly<{ sans?: Maybe<string>; medium?: Maybe<string> }>>;
   header: SceneHeader;
   groups: readonly SceneGroup[];
@@ -91,11 +91,9 @@ export function SportsScene(props: {
 }) {
   const snapshot = () => props.snapshot;
   const header = () => snapshot().header;
-  const palette = computed(() => ({
-    ...defaultPalette,
-    ...snapshot().guide?.palette,
-    ...snapshot().palette,
-  }));
+  const palette = computed(() => resolvePalette<SportsScenePalette>(
+    defaultPalette, snapshot().guide?.palette, snapshot().palette,
+  ));
   const dp = (value: number) => value * snapshot().scale;
   const sans = () => snapshot().fonts?.sans ?? snapshot().guide?.fonts?.sans ?? "Roboto, sans-serif";
   const medium = () => snapshot().fonts?.medium ?? snapshot().guide?.fonts?.medium ?? sans();

@@ -16,6 +16,20 @@ export type GuidePalette = Readonly<{
 }>;
 
 type Maybe<T> = T | null;
+export type PaletteOverrides<P> = { [K in keyof P]?: Maybe<P[K]> };
+
+export function resolvePalette<P extends GuidePalette>(
+  defaults: P,
+  ...layers: (PaletteOverrides<P> | null | undefined)[]
+): P {
+  const palette = { ...defaults };
+  for (const key in defaults) {
+    for (const layer of layers) {
+      palette[key] = layer?.[key] ?? palette[key];
+    }
+  }
+  return palette;
+}
 type GuideFonts = Readonly<{ sans?: Maybe<string>; condensed?: Maybe<string>; medium?: Maybe<string> }>;
 type GuideProjection = Readonly<{ id: string; left: number; width: number }>;
 type GuideSegment = GuideProjection & Readonly<{ resumesLabel?: Maybe<string> }>;
@@ -57,7 +71,7 @@ export type GuideSnapshot = Readonly<{
   emptyLabel?: Maybe<string>;
   /** A new identity lets the host request the same offset twice. Coordinates are DIPs. */
   scrollTo?: Maybe<Readonly<{ id: string; left: number; top: number }>>;
-  palette?: Maybe<Partial<GuidePalette>>;
+  palette?: Maybe<PaletteOverrides<GuidePalette>>;
   fonts?: Maybe<GuideFonts>;
 }>;
 
@@ -81,7 +95,7 @@ const defaultCondensed = "'Roboto Condensed', Roboto, sans-serif";
 const singleLine = { numberOfLines: 1, textOverflow: "ellipsis" } as const;
 
 export function Guide(props: { snapshot: GuideSnapshot; onAction: (action: GuideAction) => void }) {
-  const palette = () => props.snapshot.palette ? { ...defaultPalette, ...props.snapshot.palette } : defaultPalette;
+  const palette = computed(() => resolvePalette(defaultPalette, props.snapshot.palette));
   const dp = (value: number) => Math.round(value * props.snapshot.scale);
   const rulerHeight = () => dp(36) + 1;
   const laneHeight = () => dp(50);
