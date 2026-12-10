@@ -45,11 +45,14 @@ async fn settings(
         Err(AssistantError::InvalidKey | AssistantError::CredentialStore) => (false, true),
         Err(error) => return Err(error),
     };
+    let description = if tv && has_key {
+        tr("Voice requests use your TV’s speech service, which may process audio online.")
+    } else {
+        tr("Use your OpenAI API key to propose Sports matching rules.")
+    };
     let mut options = alert_dialog()
         .title(tr("Matching assistant"))
-        .description(tr(
-            "Use your OpenAI API key to propose Sports matching rules.",
-        ))
+        .description(description)
         .action_sheet();
     if tv {
         options = options.action("receive", tr("Receive API key"));
@@ -113,6 +116,15 @@ async fn send_key(owner: &Runtime) -> Result<(), AssistantError> {
         Some("paste") => clipboard_text().await,
         _ => return Ok(()),
     };
+    let destination = assistant::key_destination(code)?;
+    let question = trf(
+        "Send your OpenAI API key to {device}?",
+        &[("device", (&destination.name).into())],
+    );
+    if !confirm(tr("Send API key to TV"), &question, tr("Send")).await {
+        return Ok(());
+    }
+    let device_name = pairing_name(tr("Patina device"));
     let cancel = CancelTransfer(CancelToken::new());
     let waiting = alert_dialog()
         .title(tr("Waiting for TV approval"))
@@ -121,7 +133,12 @@ async fn send_key(owner: &Runtime) -> Result<(), AssistantError> {
         .show();
     let closer = waiting.closer();
     match select(
-        Box::pin(assistant::send(owner, code, cancel.0.clone())),
+        Box::pin(assistant::send(
+            owner,
+            destination,
+            device_name,
+            cancel.0.clone(),
+        )),
         Box::pin(waiting),
     )
     .await
@@ -138,14 +155,21 @@ async fn send_key(owner: &Runtime) -> Result<(), AssistantError> {
     Ok(())
 }
 
+fn pairing_name(fallback: &str) -> String {
+    crate::wiring::device::name()
+        .or_else(crate::host::device_name)
+        .unwrap_or_else(|| fallback.to_owned())
+}
+
 fn receive_key(panel: AssistantPanel, owner: Rc<Runtime>) {
+    let device_name = pairing_name(tr("Patina TV"));
     let stop = panel.prepare();
     let cancel = CancelTransfer(stop.clone());
     let (qr, qr_ready) = oneshot::channel();
     let (request, request_ready) = oneshot::channel();
     drop(spawn(async move {
         let _cancel = cancel;
-        let transfer = assistant::receive(&owner, stop.clone(), qr, request);
+        let transfer = assistant::receive(&owner, device_name, stop.clone(), qr, request);
         let dialog = async {
             let Ok(qr) = qr_ready.await else {
                 return;

@@ -173,17 +173,20 @@ Patina provides a local developer/power-user bridge (invoked from desktop CLI or
 
 An explicit assistant request sends a redacted guide and fixture sample to
 the configured model service. Voice capture on Android TV uses NSH's platform
-speech recognition and asks the viewer to approve the redacted request before
-sending. The model proposes deterministic profile rules and aliases. Patina
-validates proposals locally and the backtest determines whether they can be used.
+speech recognition. The TV's speech service may process the audio online.
+Patina asks the viewer to approve the redacted transcript before sending it
+and the sample to OpenAI. The model proposes deterministic profile rules and
+aliases. Patina validates proposals locally and the backtest determines whether
+they can be used.
 The assistant has no playback authority.
 
 The API key lives separately from the library, backups and regular library sync.
-The TV shows a one-time pairing code and asks the viewer to accept an incoming
-key. The code contains a session credential and endpoint reference. The model
-key travels over the authenticated, encrypted session after acceptance. Profiles
-stay within the viewer's devices and the structural fingerprint stays on the
-device that computed it.
+The TV shows a one-time pairing code. The sender confirms the TV named in the
+code, and the TV asks the viewer to accept the incoming key. The code contains
+a session credential and endpoint reference. The model key travels over the
+authenticated, encrypted session after acceptance. Profiles stay within the
+viewer's devices and the structural fingerprint stays on the device that
+computed it.
 
 ## 4. Security & Privacy Model
 

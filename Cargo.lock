@@ -3103,6 +3103,7 @@ dependencies = [
  "log",
  "minisign-verify",
  "pbkdf2",
+ "percent-encoding",
  "rusqlite",
  "rustix",
  "semver",

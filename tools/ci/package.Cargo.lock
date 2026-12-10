@@ -3377,6 +3377,7 @@ dependencies = [
  "log",
  "minisign-verify",
  "pbkdf2 0.12.2",
+ "percent-encoding",
  "rustix",
  "semver",
  "serde",

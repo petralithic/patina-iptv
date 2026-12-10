@@ -81,17 +81,17 @@ pub(crate) async fn propose(
 ) -> Result<SourceProfile, AssistantError> {
     #[cfg(not(target_family = "wasm"))]
     {
-        let authority = owner.assistant_authority();
+        let authority = owner.assistant_admin_authority().await?;
         owner
             .run_assistant_task(async move {
                 let key = credential::load()
                     .await?
                     .ok_or(AssistantError::InvalidKey)?;
                 if !authority() {
-                    return Err(AssistantError::Library);
+                    return Err(AssistantError::Locked);
                 }
                 iptv_runtime::assistant::ModelClient::new()?
-                    .propose(&key, &prepared)
+                    .propose(&key, &prepared, authority)
                     .await
             })
             .await
@@ -103,9 +103,36 @@ pub(crate) async fn propose(
     }
 }
 
+pub(crate) struct KeyDestination {
+    pub(crate) name: String,
+    #[cfg(not(target_family = "wasm"))]
+    ticket: SyncTicket,
+}
+
+pub(crate) fn key_destination(code: String) -> Result<KeyDestination, AssistantError> {
+    let code = Zeroizing::new(code);
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let ticket = SyncTicket::decode(&code)
+            .ok()
+            .filter(|ticket| ticket.purpose == TicketPurpose::AssistantKey)
+            .ok_or(AssistantError::Library)?;
+        Ok(KeyDestination {
+            name: ticket.device_name.clone(),
+            ticket,
+        })
+    }
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = code;
+        Err(AssistantError::CredentialStore)
+    }
+}
+
 pub(crate) async fn send(
     owner: &Runtime,
-    code: String,
+    destination: KeyDestination,
+    device_name: String,
     stop: CancelToken,
 ) -> Result<(), AssistantError> {
     #[cfg(not(target_family = "wasm"))]
@@ -113,11 +140,6 @@ pub(crate) async fn send(
         let authority = owner.assistant_admin_authority().await?;
         owner
             .run_assistant_task(async move {
-                let code = Zeroizing::new(code);
-                let ticket = SyncTicket::decode(&code)
-                    .ok()
-                    .filter(|ticket| ticket.purpose == TicketPurpose::AssistantKey)
-                    .ok_or(AssistantError::Library)?;
                 let key = credential::load()
                     .await?
                     .ok_or(AssistantError::InvalidKey)?;
@@ -128,8 +150,8 @@ pub(crate) async fn send(
                 let (cancel, watch) = relay_cancellation(stop, authority.clone());
                 let result = send_key(
                     TransportMode::Network,
-                    &ticket,
-                    "Patina",
+                    &destination.ticket,
+                    &device_name,
                     &key,
                     Duration::from_secs(15),
                     cancel,
@@ -143,7 +165,7 @@ pub(crate) async fn send(
     }
     #[cfg(target_family = "wasm")]
     {
-        let _ = (owner, code, stop);
+        let _ = (owner, destination, device_name, stop);
         Err(AssistantError::CredentialStore)
     }
 }
@@ -175,6 +197,7 @@ pub(crate) struct KeyRequest {
 
 pub(crate) async fn receive(
     owner: &Runtime,
+    device_name: String,
     stop: CancelToken,
     qr: oneshot::Sender<String>,
     approval: oneshot::Sender<KeyRequest>,
@@ -187,7 +210,7 @@ pub(crate) async fn receive(
                 let receiver = tokio::select! {
                     biased;
                     () = stop.canceled() => return Ok(()),
-                    receiver = KeyReceiver::start(TransportMode::Network, "Patina") => receiver,
+                    receiver = KeyReceiver::start(TransportMode::Network, &device_name) => receiver,
                 }
                 .map_err(|_| AssistantError::Library)?;
 
@@ -226,7 +249,7 @@ pub(crate) async fn receive(
     }
     #[cfg(target_family = "wasm")]
     {
-        let _ = (owner, stop, qr, approval);
+        let _ = (owner, device_name, stop, qr, approval);
         Err(AssistantError::CredentialStore)
     }
 }

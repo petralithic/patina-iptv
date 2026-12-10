@@ -1,5 +1,7 @@
 //! Local inspection for the Sports matching authoring tools.
 
+use std::collections::BTreeSet;
+
 use iptv_core::sports::{Interval, WatchStatus, profile::BacktestReport};
 use iptv_library::inspection::{ChannelRef, SportsEvidence, TimeWindow};
 use iptv_store_sqlite::Store;
@@ -133,11 +135,11 @@ impl Runtime {
         now: i64,
     ) -> Result<PreparedRequest, AssistantError> {
         let window = assistant_window(now)?;
+        let authorization = self.parental_snapshot();
         let snapshot = self
             .query_sports(window, now, InspectionControl::default())
             .await
             .map_err(|_| AssistantError::Library)?;
-        let authorization = self.parental_snapshot();
         let dependencies = authorization.clone();
         let owner = self.assistant_authority();
         authorized_query(
@@ -154,7 +156,20 @@ impl Runtime {
                     .iter()
                     .take(MAX_SAMPLES)
                     .map(|airing| airing.channel.clone())
-                    .collect::<Vec<_>>();
+                    .chain(
+                        snapshot
+                            .options
+                            .iter()
+                            .filter(|option| {
+                                option.option.status == WatchStatus::Confirmed
+                                    && snapshot.fixture_event_keys().contains(&option.option.event)
+                            })
+                            .filter_map(|option| {
+                                let proof = option.proof().ok()?;
+                                Some(proof.dismissal.channel.clone())
+                            }),
+                    )
+                    .collect::<BTreeSet<_>>();
                 let result = Redactor::from_catalog(store).and_then(|redactor| {
                     Ok((
                         samples(&redactor, &evidence, &snapshot),
@@ -171,7 +186,7 @@ impl Runtime {
                 }
                 Ok(Ok((result, channels, grants)))
             },
-            |(_, channels, _): &(_, Vec<ChannelRef>, _)| channels.clone(),
+            |(_, channels, _): &(_, BTreeSet<ChannelRef>, _)| channels.iter().cloned().collect(),
         )
         .await
         .map_err(|_| AssistantError::Library)

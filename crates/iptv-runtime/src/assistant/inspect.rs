@@ -253,31 +253,41 @@ impl Redactor {
 
     fn address(&mut self, value: &str) {
         self.secret(value);
-        #[cfg(all(
-            feature = "native",
-            any(
-                target_os = "android",
-                target_os = "linux",
-                target_os = "macos",
-                windows
-            )
-        ))]
+        #[cfg(feature = "native")]
         if let Ok(url) = url::Url::parse(value) {
             if let Some(host) = url.host_str() {
                 self.secret(host);
             }
-            self.secret(url.username());
+            self.url_component(url.username());
             if let Some(password) = url.password() {
-                self.secret(password);
+                self.url_component(password);
             }
             if let Some(segments) = url.path_segments() {
-                for segment in segments {
-                    self.secret(segment);
+                let mut segments = segments.enumerate().peekable();
+                while let Some((position, segment)) = segments.next() {
+                    if (position == 0 && ordinary_route(segment))
+                        || (segments.peek().is_none() && ordinary_stream_filename(segment))
+                    {
+                        continue;
+                    }
+                    self.url_component(segment);
                 }
             }
             for (_, value) in url.query_pairs() {
                 self.secret(&value);
             }
+        }
+    }
+
+    #[cfg(feature = "native")]
+    fn url_component(&mut self, value: &str) {
+        if value.as_bytes().contains(&b'%') {
+            match percent_encoding::percent_decode_str(value).decode_utf8() {
+                Ok(decoded) => self.secret(&Zeroizing::new(decoded.into_owned())),
+                Err(_) => self.incomplete = true,
+            }
+        } else {
+            self.secret(value);
         }
     }
 
@@ -320,6 +330,36 @@ impl Redactor {
             kickoff: event.interval.map(|interval| interval.start()),
         })
     }
+}
+
+#[cfg(feature = "native")]
+fn ordinary_route(segment: &str) -> bool {
+    // Only the first path component has this special meaning. A later
+    // username or password can use exactly the same word as a route.
+    matches!(
+        segment,
+        "archive"
+            | "catchup"
+            | "channel"
+            | "hls"
+            | "iptv"
+            | "live"
+            | "movie"
+            | "series"
+            | "stream"
+            | "vod"
+    )
+}
+
+#[cfg(feature = "native")]
+fn ordinary_stream_filename(segment: &str) -> bool {
+    let name = segment
+        .split_once('.')
+        .filter(|(_, extension)| matches!(*extension, "m3u8" | "ts" | "mp4" | "mpd"))
+        .map_or(segment, |(name, _)| name);
+    // A small terminal stream ID is navigation metadata. Explicit secrets
+    // and query parameters remain redacted even if they look like this ID.
+    !name.is_empty() && name.len() <= 9 && name.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn sensitive_token(token: &str) -> bool {
@@ -431,7 +471,7 @@ mod tests {
                 }),
             })
             .unwrap();
-        let channel = |name: &str, headers| Channel {
+        let channel = |name: &str, path: &str, headers| Channel {
             name: name.into(),
             id: ContentId::from_stored(name),
             provider_id: None,
@@ -439,7 +479,7 @@ mod tests {
             logo: None,
             groups: Vec::new(),
             stream: StreamLocator::Url {
-                url: "https://example.test/live/generated-stream".into(),
+                url: format!("https://example.test/{path}"),
                 headers,
                 properties: Vec::new(),
             },
@@ -451,9 +491,10 @@ mod tests {
         };
         let private = channel(
             "Foxes",
+            "live/encoded%20phrase/1.ts",
             vec![("Authorization".into(), "Bearer synthetic passphrase".into())],
         );
-        let other = channel("Rooks", vec![]);
+        let other = channel("Rooks", "live/2.ts", vec![]);
         store
             .replace_catalog(source, &[], &[private, other.clone()], &[], &[])
             .unwrap();
@@ -480,7 +521,8 @@ mod tests {
         let evidence = SportsEvidence {
             airings: vec![
                 fixture("Show synthetic passphrase at 18:00"),
-                fixture("Rooks vs Owls"),
+                fixture("Show encoded phrase at 18:00"),
+                fixture("Rooks vs Owls live at 18:00"),
             ],
             channels: Vec::new(),
             complete: true,
@@ -488,12 +530,15 @@ mod tests {
             follows: Vec::new(),
         };
         let redactor = Redactor::from_catalog(&store).unwrap();
-        assert!(matches!(
-            redactor.prompt("Use synthetic passphrase"),
-            Err(AssistantError::Redacted)
-        ));
+        for prompt in ["Use synthetic passphrase", "Use encoded phrase"] {
+            assert!(matches!(
+                redactor.prompt(prompt),
+                Err(AssistantError::Redacted)
+            ));
+        }
+        assert!(redactor.prompt("Show live games at 17:00").is_ok());
         let sample = redactor.inspection(&evidence, std::iter::empty(), &BacktestReport::default());
         assert_eq!(sample.samples.len(), 1);
-        assert_eq!(sample.samples[0].title, "Rooks vs Owls");
+        assert_eq!(sample.samples[0].title, "Rooks vs Owls live at 18:00");
     }
 }

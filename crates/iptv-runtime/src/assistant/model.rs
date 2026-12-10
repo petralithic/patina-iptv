@@ -64,6 +64,7 @@ impl ModelClient {
         &self,
         key: &AssistantKey,
         prepared: &PreparedRequest,
+        administrative_access: impl FnOnce() -> bool,
     ) -> Result<SourceProfile, AssistantError> {
         let input = serde_json::to_string(&json!({
             "request": prepared.prompt(),
@@ -94,7 +95,7 @@ impl ModelClient {
             }))
             .map_err(|_| AssistantError::Redacted)?,
         );
-        if !prepared.is_current() {
+        if !prepared.is_current() || !administrative_access() {
             return Err(AssistantError::Locked);
         }
         let response = self
@@ -201,7 +202,18 @@ mod tests {
         let key =
             AssistantKey::new(Zeroizing::new(b"generated-model-credential".to_vec())).unwrap();
         assert_eq!(
-            ModelClient::new().unwrap().propose(&key, &request).await,
+            ModelClient::new()
+                .unwrap()
+                .propose(&key, &request, || true)
+                .await,
+            Err(AssistantError::Locked)
+        );
+        open.store(true, Ordering::SeqCst);
+        assert_eq!(
+            ModelClient::new()
+                .unwrap()
+                .propose(&key, &request, || false)
+                .await,
             Err(AssistantError::Locked)
         );
     }
