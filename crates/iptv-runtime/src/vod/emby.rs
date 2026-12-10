@@ -204,62 +204,170 @@ pub(super) struct Reporter {
     check_in: CheckIn,
 }
 
-impl Reporter {
-    async fn report(&self, event: PlaybackEvent, position: u64) -> bool {
-        self.send(
-            self.api
-                .check_in(&self.token, &self.check_in, event, position),
-            event == PlaybackEvent::Stopped,
-        )
-        .await
+enum Delivery {
+    Accepted,
+    Rejected,
+    Retry,
+}
+
+enum TerminalResult {
+    Synced,
+    Rejected,
+    Retry(TerminalReport),
+}
+
+#[derive(PartialEq, Eq)]
+enum PlayedReport {
+    Pending,
+    /// Accepted before the stop. Reassert it once the stop reaches Emby.
+    AfterStop,
+    Settled,
+}
+
+/// The unfinished portion of a stop and its independent played marker.
+struct TerminalReport {
+    check_in: CheckIn,
+    stop: Option<u64>,
+    played: PlayedReport,
+    rejected: bool,
+}
+
+#[derive(Default)]
+struct Completion {
+    synced: AtomicBool,
+    pending: Mutex<Option<TerminalReport>>,
+}
+
+impl Completion {
+    fn pending(&self) -> std::sync::MutexGuard<'_, Option<TerminalReport>> {
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    async fn send(&self, mut request: HttpRequest, terminal: bool) -> bool {
+    fn record(&self, result: TerminalResult) {
+        match result {
+            TerminalResult::Synced => self.synced.store(true, Ordering::Release),
+            TerminalResult::Rejected => {}
+            TerminalResult::Retry(report) => *self.pending() = Some(report),
+        }
+    }
+}
+
+impl Reporter {
+    async fn report(&self, event: PlaybackEvent, position: u64) {
+        Self::send(
+            &self.network,
+            self.api
+                .check_in(&self.token, &self.check_in, event, position),
+            &[0],
+        )
+        .await;
+    }
+
+    async fn send(net: &network::Client, mut request: HttpRequest, delays_ms: &[u64]) -> Delivery {
         request.timeout = Some(CHECK_IN_TIMEOUT);
-        for delay_ms in [0, 250, 500] {
-            if delay_ms > 0 {
-                self.network.sleep(Duration::from_millis(delay_ms)).await;
+        for &delay in delays_ms {
+            if delay > 0 {
+                net.sleep(Duration::from_millis(delay)).await;
             }
-            match self.network.fetch(request.clone()).await {
-                Ok(response) if response.is_success() => return true,
-                Ok(response) if !terminal || !matches!(response.status, 429 | 500..=599) => {
-                    return false;
+            match net.fetch(request.clone()).await {
+                Ok(response) if response.is_success() => return Delivery::Accepted,
+                Ok(response) if !matches!(response.status, 408 | 429 | 500..=599) => {
+                    return Delivery::Rejected;
                 }
-                Err(_) if !terminal => return false,
                 _ => {}
             }
         }
-        false
+        Delivery::Retry
     }
 
-    async fn run(self, mut samples: watch::Receiver<Sample>, start: u64, synced: Arc<AtomicBool>) {
-        self.report(PlaybackEvent::Started, start).await;
-        while samples.changed().await.is_ok() {
-            let sample = *samples.borrow_and_update();
-            let event = if sample.stopped {
-                PlaybackEvent::Stopped
-            } else {
-                PlaybackEvent::Progress
-            };
-            let saved = self.report(event, sample.position).await;
-            if sample.stopped {
-                let marked = if sample.ended {
-                    self.send(
-                        self.api
-                            .mark_played(&self.user, &self.token, &self.check_in),
-                        true,
-                    )
-                    .await
-                } else {
-                    true
-                };
-                synced.store(saved && marked, Ordering::Release);
-                self.stop_encoding().await;
-                return;
+    async fn finish(
+        account: &Account<'_>,
+        net: &network::Client,
+        mut report: TerminalReport,
+        delays_ms: &[u64],
+    ) -> TerminalResult {
+        let mut stopped = false;
+        if let Some(position) = report.stop {
+            let request = account.api.check_in(
+                account.token,
+                &report.check_in,
+                PlaybackEvent::Stopped,
+                position,
+            );
+            match Self::send(net, request, delays_ms).await {
+                Delivery::Accepted => {
+                    report.stop = None;
+                    stopped = true;
+                }
+                Delivery::Rejected => {
+                    report.stop = None;
+                    report.rejected = true;
+                }
+                Delivery::Retry => {}
             }
         }
-        let position = samples.borrow().position;
-        self.report(PlaybackEvent::Stopped, position).await;
+        if report.played == PlayedReport::Pending
+            || (report.played == PlayedReport::AfterStop && stopped)
+        {
+            let request = account
+                .api
+                .mark_played(account.user, account.token, &report.check_in);
+            report.played = match Self::send(net, request, delays_ms).await {
+                Delivery::Accepted if report.stop.is_some() => PlayedReport::AfterStop,
+                Delivery::Accepted => PlayedReport::Settled,
+                Delivery::Rejected => {
+                    report.rejected = true;
+                    PlayedReport::Settled
+                }
+                Delivery::Retry => PlayedReport::Pending,
+            };
+        }
+        if report.stop.is_some() || report.played == PlayedReport::Pending {
+            return TerminalResult::Retry(report);
+        }
+        if report.rejected {
+            TerminalResult::Rejected
+        } else {
+            TerminalResult::Synced
+        }
+    }
+
+    async fn run(
+        self,
+        mut samples: watch::Receiver<Sample>,
+        start: u64,
+        completion: Arc<Completion>,
+    ) {
+        self.report(PlaybackEvent::Started, start).await;
+        let (position, ended) = loop {
+            if samples.changed().await.is_err() {
+                break (samples.borrow().position, false);
+            }
+            let sample = *samples.borrow_and_update();
+            if sample.stopped {
+                break (sample.position, sample.ended);
+            }
+            self.report(PlaybackEvent::Progress, sample.position).await;
+        };
+        let account = Account {
+            api: self.api.clone(),
+            user: &self.user,
+            token: &self.token,
+        };
+        let report = TerminalReport {
+            check_in: self.check_in.clone(),
+            stop: Some(position),
+            played: if ended {
+                PlayedReport::Pending
+            } else {
+                PlayedReport::Settled
+            },
+            rejected: false,
+        };
+        let pending = Self::finish(&account, &self.network, report, &[0, 250, 500]).await;
+        completion.record(pending);
         self.stop_encoding().await;
     }
 
@@ -293,6 +401,7 @@ struct Pending {
 struct SessionState {
     pending: VecDeque<Pending>,
     stopping: VecDeque<Checkpoint>,
+    replay_number: u64,
     active: Option<Active>,
     tail: Option<tokio::sync::oneshot::Receiver<()>>,
     drained: Option<mpsc::Receiver<()>>,
@@ -301,13 +410,14 @@ struct SessionState {
 struct Checkpoint {
     title: Identity,
     progress: Progress,
-    synced: Arc<AtomicBool>,
+    completion: Arc<Completion>,
+    last_replay: u64,
     updated_at: crate::time::Instant,
 }
 
 impl Checkpoint {
     fn visible_since(&self, since: crate::time::Instant) -> bool {
-        self.updated_at >= since || !self.synced.load(Ordering::Acquire)
+        self.updated_at >= since || !self.completion.synced.load(Ordering::Acquire)
     }
 }
 
@@ -382,6 +492,79 @@ impl Sessions {
         {
             state.schedule(services, async move { item.reporter.stop_encoding().await });
         }
+    }
+
+    /// A successful Emby read is a chance to replay one failed terminal
+    /// report for this account. Serialize it with starts and stops so an
+    /// older position cannot arrive after a newer session starts.
+    pub(super) fn retry_terminal(
+        &self,
+        services: &Services,
+        account: &Account<'_>,
+        net: &network::Client,
+        source: i64,
+        incarnation: &str,
+    ) {
+        let mut state = self.lock();
+        if state.active.is_some() {
+            return;
+        }
+        // Give other failed titles their turn even if the first report
+        // continues to receive a transient error.
+        let Some(index) = state
+            .stopping
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| {
+                item.title.0.source == source
+                    && item.title.1 == incarnation
+                    && item.completion.pending().is_some()
+            })
+            .min_by_key(|(_, item)| item.last_replay)
+            .map(|(index, _)| index)
+        else {
+            return;
+        };
+        state.replay_number += 1;
+        let replay_number = state.replay_number;
+        let item = &mut state.stopping[index];
+        item.last_replay = replay_number;
+        let completion = item.completion.clone();
+        let Some(report) = completion.pending().take() else {
+            return;
+        };
+        let api = account.api.clone();
+        let user = account.user.to_owned();
+        let token = account.token.clone();
+        let net = net.clone();
+        let work = services.clone();
+        let incarnation = incarnation.to_owned();
+        state.schedule(services, async move {
+            let source = iptv_library::SourceId(source);
+            let current = work
+                .read(move |store| {
+                    let current = match store.source_incarnation(source) {
+                        Ok(current) => current == incarnation,
+                        Err(iptv_store_sqlite::StoreError::SourceNotFound(_)) => false,
+                        Err(error) => return Err(error),
+                    };
+                    Ok((current, current && store.source_policy(source)?.enabled))
+                })
+                .await;
+            let pending = match current {
+                Ok((true, true)) => {
+                    let account = Account {
+                        api,
+                        user: &user,
+                        token: &token,
+                    };
+                    Reporter::finish(&account, &net, report, &[0]).await
+                }
+                Ok((false, _)) => TerminalResult::Rejected,
+                Ok((true, false)) | Err(_) => TerminalResult::Retry(report),
+            };
+            completion.record(pending);
+        });
     }
 
     /// A server read can race a check-in. While the local sample is newer,
@@ -468,18 +651,19 @@ impl Sessions {
             stopped: false,
             ended: false,
         });
-        let synced = Arc::new(AtomicBool::new(false));
+        let completion = Arc::new(Completion::default());
         state.active = Some(Active {
             url,
             samples,
             checkpoint: Checkpoint {
                 title,
                 progress,
-                synced: synced.clone(),
+                completion: completion.clone(),
+                last_replay: 0,
                 updated_at: crate::time::Instant::now(),
             },
         });
-        state.schedule(services, reporter.run(changes, position, synced));
+        state.schedule(services, reporter.run(changes, position, completion));
     }
 
     pub fn stop(&self, services: &Services, source: &PlaySource, progress: Progress, ended: bool) {
