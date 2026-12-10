@@ -171,6 +171,11 @@ pub(crate) struct SportsStore {
 }
 
 impl SportsStore {
+    /// The Sports store installed on this window, if the host offers it.
+    pub(crate) fn current() -> Option<Self> {
+        use_context()
+    }
+
     pub(crate) fn new(hooks: Hooks, now: i64, today: Interval, window: Interval) -> Self {
         Self {
             hooks: stored(hooks),

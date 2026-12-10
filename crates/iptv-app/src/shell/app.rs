@@ -1064,12 +1064,13 @@ fn ui_layers(
         remote_editor,
         search,
         settings,
+        shared,
         updates,
         vod,
         wizard,
         ..
     } = *stores;
-    let kit = crate::root::chrome::kit(ui);
+    let kit = crate::kit::facts::Kit::new(shared.theme_facts(), chrome.input_facts());
     let playback = player.facts();
     let bar_bottom = move |pad: f32| {
         if crate::root::play_bar::shows(ui) {
@@ -1095,30 +1096,37 @@ fn ui_layers(
             }
         })
         .child(guide_layer(ui))
-        .child(crate::root::sports::store(ui).map(|store| {
-            when(
-                move || crate::root::sports::visible(ui),
-                move || {
-                    crate::screens::sports_view::layer(
-                        store,
-                        kit,
-                        touch,
-                        crate::screens::sports_view::Preview {
-                            layout: move || (guide.hooks().guide_header)(),
-                            playing: move || playback.has_active_playback() || cast.interrupted(),
-                            label: move || {
-                                playback
-                                    .playing_channel()
-                                    .map(|channel| (guide.hooks().catalog)().channel_name(channel))
-                                    .unwrap_or_default()
-                            },
-                            fixture: None,
+        .child(
+            ui.run(crate::stores::sports::SportsStore::current)
+                .map(|store| {
+                    when(
+                        move || Overlay::Sports.is_open(ui),
+                        move || {
+                            crate::screens::sports_view::layer(
+                                store,
+                                kit,
+                                touch,
+                                crate::screens::sports_view::Preview {
+                                    layout: move || (guide.hooks().guide_header)(),
+                                    playing: move || {
+                                        playback.has_active_playback() || cast.interrupted()
+                                    },
+                                    label: move || {
+                                        playback
+                                            .playing_channel()
+                                            .map(|channel| {
+                                                (guide.hooks().catalog)().channel_name(channel)
+                                            })
+                                            .unwrap_or_default()
+                                    },
+                                    fixture: None,
+                                },
+                                move || Overlay::Sports.accessibility_covered(ui),
+                            )
                         },
-                        move || Overlay::Sports.accessibility_covered(ui),
                     )
-                },
-            )
-        }))
+                }),
+        )
         .child(
             // Made again when live video turns into a replay or back: only
             // live video has the channel actions (`touch_zap.rs`).
@@ -1301,8 +1309,8 @@ pub(crate) fn guide_layer(ui: nsh_core::prelude::Owner) -> View {
     let rows = element_ref();
     let groups = element_ref();
     // The focused channel's row and the selected group stay in view.
-    let channel = computed(move || crate::root::guide::focus_channel(ui));
-    let group = computed(move || crate::root::guide::focus(ui).group);
+    let channel = computed(move || guide_store.focus_channel());
+    let group = computed(move || guide_store.focus().group);
     let shown = computed(move || lists::columns_shown(ui));
     // Keys scroll only when the focus comes within EDGE rows of the
     // viewport's edge (touch scrolls on its own).
@@ -1336,7 +1344,7 @@ pub(crate) fn guide_layer(ui: nsh_core::prelude::Owner) -> View {
             groups.scroll_to_index(position as u32, percentage(0.5), px(0.0), false);
         }
     });
-    let hidden = move || chrome.mode() == ViewMode::Fullscreen || crate::root::sports::visible(ui);
+    let hidden = move || chrome.mode() == ViewMode::Fullscreen || Overlay::Sports.is_open(ui);
     view()
         .test_id("guide-ui")
         .flex_1()

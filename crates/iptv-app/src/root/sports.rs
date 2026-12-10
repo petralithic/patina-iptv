@@ -29,7 +29,7 @@ const QUERY_PERIOD_SECONDS: i64 = 5 * 60;
 struct SearchIndex(Signal<Option<Rc<SportsSnapshot>>>);
 
 pub(crate) fn store(ui: Owner) -> Option<SportsStore> {
-    ui.run(use_context::<SportsStore>)
+    ui.run(SportsStore::current)
 }
 
 fn offered_store(ui: Owner) -> Option<SportsStore> {
