@@ -122,6 +122,14 @@ pub(crate) fn build_settings_store(
     store
 }
 
+/// Clears the live watch history as Settings' Clear does (the main
+/// window's store owns it).
+pub(crate) fn clear_watch_history(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.clear_watch_history();
+    }
+}
+
 pub(crate) fn is_open(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.is_open())
 }

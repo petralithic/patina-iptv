@@ -54,7 +54,7 @@ enum State {
     SettingsClearHistory,
     SyncImport,
     SyncShare,
-    PlayBarRecent,
+    RecentStrip,
 }
 
 /// Every page state by name, in the order [`page_state_names`] lists them.
@@ -74,7 +74,7 @@ const STATES: [(&str, State); 16] = [
     ("settings-clear-history", State::SettingsClearHistory),
     ("sync-import", State::SyncImport),
     ("sync-share", State::SyncShare),
-    ("play-bar-recent", State::PlayBarRecent),
+    ("recent-strip", State::RecentStrip),
 ];
 
 impl State {
@@ -180,7 +180,7 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
                 State::SyncImport | State::SyncShare => {
                     mount_sync(state, tasks, kit, touch).into_element()
                 }
-                State::PlayBarRecent => mount_play_bar(kit, touch).into_element(),
+                State::RecentStrip => mount_recent_strip(kit, touch).into_element(),
             };
             view()
                 .flex_1()
@@ -399,58 +399,45 @@ fn mount_sync(state: State, tasks: FixtureTasks, kit: Kit, touch: TouchHook) -> 
     device_sync_view::layer(store, kit, touch, || false)
 }
 
-/// The play bar over a live channel (its video is the page's background),
-/// with the channels watched before it in the row under the controls. A
-/// press on one plays it: it leaves the row, and the one it replaced
-/// comes first.
-fn mount_play_bar(kit: Kit, touch: TouchHook) -> impl IntoElement {
+/// A TV's recently watched strip over a live channel (its video is the
+/// page's background): TV Guide, the channels watched before it, Clear.
+/// OK on a channel plays it: it leaves the strip, and the one it replaced
+/// comes first. Clear empties the list. The strip opens again whenever it
+/// closes, for its picture.
+fn mount_recent_strip(kit: Kit, touch: TouchHook) -> impl IntoElement {
     use crate::stores::fakes::play_bar::{FakePlayBarPort, FakePlayBarState, hooks};
-    use crate::stores::play_bar::{PlayBarCommand, PlayBarHooks, PlayBarStore};
+    use crate::stores::play_bar::{PlayBarCommand, PlayBarHooks, PlayBarStore, StripPick};
     use iptv_core::guide::{Schedule, SyntheticSchedule};
-    use iptv_presentation::play_bar::Control;
-    use iptv_presentation::play_bar::layout::Arrangement;
 
     // Newest first; the first is the one on screen.
     let watched = signal(vec![
         3_usize, 12, 7, 1, 20, 5, 16, 9, 14, 2, 11, 18, 4, 8, 6, 10, 13,
     ]);
     let state = Rc::new(FakePlayBarState::default());
-    // The bar stays up for its picture.
     state.drop_timeouts.set(true);
-    let row = vec![
-        Control::Mute,
-        Control::Picture,
-        Control::Tracks,
-        Control::Channels,
-        Control::Guide,
-        Control::PlayPause,
-        Control::Favorite,
-        Control::Details,
-        Control::Record,
-        Control::Multiview,
-        Control::Fullscreen,
-    ];
     let store = PlayBarStore::new(
         FakePlayBarPort { state },
         PlayBarHooks {
-            layout: Rc::new(move || Arrangement {
-                row: row.clone(),
-                more: Vec::new(),
-            }),
-            control_label: Rc::new(crate::playback::play_bar::control_label_tr),
             playing_channel: Rc::new(move || watched.with(|w| w.first().copied())),
             channel_name: Rc::new(|channel| SyntheticSchedule.channel_name(channel)),
             recent_channels: Rc::new(move || watched.get()),
-            play_recent: Rc::new(move |channel| {
-                watched.update(|w| {
+            strip_picked: Rc::new(move |pick| match pick {
+                StripPick::Channel(channel) => watched.update(|w| {
                     w.retain(|&c| c != channel);
                     w.insert(0, channel);
-                });
+                }),
+                StripPick::Clear => watched.update(|w| w.truncate(1)),
+                StripPick::Guide => {}
             }),
             ..hooks()
         },
     );
-    store.command(PlayBarCommand::PointerMoved);
+    store.bind_strip();
+    effect(move || {
+        if !store.strip_open() {
+            untracked(|| store.command(PlayBarCommand::OpenStrip));
+        }
+    });
     view()
         .flex_1()
         .child(crate::playback::play_bar::layer(store, kit, touch, || {

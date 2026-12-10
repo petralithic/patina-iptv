@@ -310,7 +310,7 @@ pub fn arrange(
         offered
             .iter()
             .copied()
-            .filter(|c| !matches!(c, Control::More | Control::Timeline | Control::Recent))
+            .filter(|c| *c != Control::More && *c != Control::Timeline)
             .collect(),
     );
     if measures.row(&offered) <= available {

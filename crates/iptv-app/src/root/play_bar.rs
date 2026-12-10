@@ -22,7 +22,7 @@ use crate::playback::play_bar::{
 };
 use crate::shell::ports::play_bar::LivePlayBarPort;
 pub(crate) use crate::stores::play_bar::{
-    BackDestination, PlayBarCommand, PlayBarHooks, PlayBarStore,
+    BackDestination, PlayBarCommand, PlayBarHooks, PlayBarStore, StripPick,
 };
 use crate::stores::window::WindowSet;
 use crate::{Playback, ViewMode};
@@ -158,21 +158,27 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                     crate::root::shared::list_version(owner);
                     crate::guide::favorites::recent_channels()
                 }),
-                // As the previous channel: live, the bar staying up on it.
-                // What the bar opened for the channel it leaves (a chooser,
-                // its details) closes, as a swipe to another channel does.
-                play_recent: Rc::new(move |channel| {
-                    log::info!("iptv play bar: recently watched channel");
-                    crate::wiring::navigation::close_chooser(owner);
-                    crate::root::menu::close_description(owner);
-                    crate::guide::lists::show_channel(owner, channel);
-                    crate::playback::player::play(
-                        owner,
-                        channel,
-                        Playback::Live,
-                        crate::playback::player::TuneGroup::Current,
-                    );
-                    used(owner);
+                // A channel plays live, as from the recently watched
+                // list; TV Guide opens the guide over the video, as the
+                // Guide key; Clear empties the list, as Settings does.
+                strip_picked: Rc::new(move |pick| match pick {
+                    StripPick::Channel(channel) => {
+                        log::info!("iptv recent strip: channel");
+                        crate::root::live_tune::play_recent(owner, channel);
+                    }
+                    StripPick::Guide => {
+                        log::info!("iptv recent strip: guide");
+                        crate::root::chrome::apply(
+                            owner,
+                            crate::root::chrome::ChromeCommand::ApplyMode(
+                                crate::kit::mode::Action::ShowGuide,
+                            ),
+                        );
+                    }
+                    StripPick::Clear => {
+                        log::info!("iptv recent strip: clear");
+                        crate::root::settings_screen::clear_watch_history(owner);
+                    }
                 }),
             },
         )
@@ -400,7 +406,7 @@ pub(crate) fn shows(owner: Owner) -> bool {
 pub(crate) fn bind(owner: Owner) {
     let coord = PlayBarCoord(owner);
     if let Some(bar) = store(owner) {
-        bar.bind_recent();
+        bar.bind_strip();
     }
     effect(move || {
         let away = crate::root::chrome::mode(owner) != ViewMode::Fullscreen
@@ -630,8 +636,6 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
                 nsh_core::desktop::WindowMode::FullScreen
             });
         }
-        // The row's channels play through `play_recent`.
-        Control::Recent => {}
         Control::Timeline => {
             if crate::playback::seek::pending(owner) {
                 crate::playback::seek::commit_now(owner);
@@ -665,6 +669,16 @@ pub(crate) fn key(
         activate(owner, Control::Details, None);
         return true;
     }
+    // A TV's Long OK over live video: the recently watched strip in the
+    // bar's place. Elsewhere (a replay, video on demand) it falls through
+    // to the play bar, as OK (`player_keys`).
+    if action == Action::ShowRecent
+        && store(owner).is_some_and(PlayBarStore::strip_offered_untracked)
+    {
+        log::info!("iptv recent strip: open");
+        coord.show(PlayBarCommand::OpenStrip);
+        return true;
+    }
     if !captures(owner) {
         return false;
     }
@@ -685,14 +699,18 @@ pub(crate) fn key(
         coord.command(PlayBarCommand::Used);
         return true;
     }
-    let in_recent = store(owner).and_then(PlayBarStore::focus_untracked) == Some(Control::Recent);
+    let strip = store(owner).is_some_and(PlayBarStore::strip_open_untracked);
     match action {
-        Action::MoveLeft | Action::MoveRight if in_recent => {
-            coord.command(PlayBarCommand::MoveRecent(if action == Action::MoveRight {
+        Action::MoveLeft | Action::MoveRight if strip => {
+            coord.command(PlayBarCommand::MoveStrip(if action == Action::MoveRight {
                 1
             } else {
                 -1
             }));
+        }
+        Action::MoveUp | Action::MoveDown if strip => coord.command(PlayBarCommand::Used),
+        Action::Select | Action::ShowPanels if strip => {
+            coord.command(PlayBarCommand::PickStrip(None));
         }
         Action::MoveLeft | Action::MoveRight => {
             let forward = action == Action::MoveRight;
@@ -714,19 +732,12 @@ pub(crate) fn key(
         Action::MoveDown => {
             if coord.enabled(Control::Timeline) {
                 coord.command(PlayBarCommand::FocusControl(Control::Timeline));
-            } else if in_recent {
-                coord.command(PlayBarCommand::Used);
             } else {
-                // Live: below the controls, the channels watched before
-                // (with none, focus stays).
-                coord.command(PlayBarCommand::EnterRecent);
+                coord.command(PlayBarCommand::Used);
             }
         }
         Action::MoveUp => {
             coord.command(PlayBarCommand::FocusControl(Control::PlayPause));
-        }
-        Action::Select | Action::ShowPanels if in_recent => {
-            coord.command(PlayBarCommand::PlayRecent);
         }
         Action::Select | Action::ShowPanels => {
             if let Some(control) = store(owner).and_then(PlayBarStore::focus_untracked) {

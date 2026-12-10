@@ -231,6 +231,31 @@ fn epg_override_survives_refresh_and_clears() {
     assert!(s.orphaned_overlays(Some(src)).unwrap().is_empty());
 }
 
+/// Clearing watch history (Settings, a TV's recently watched strip)
+/// empties every source's live plays; on-demand progress, which Continue
+/// watching lists, stays (#770).
+#[test]
+fn clearing_history_keeps_on_demand_progress() {
+    let (mut s, src, cat) = setup(2, 1);
+    let other = s.add_source(&xtream_source("Xt")).unwrap();
+    s.record_watch(src, &cat.channels[0].id, ContentKind::Live, 100, None)
+        .unwrap();
+    s.record_watch(other, &cat.channels[1].id, ContentKind::Live, 200, None)
+        .unwrap();
+    s.add_channel_watch_time(src, &cat.channels[0].id, 60_000)
+        .unwrap();
+    let movie = iptv_core::vod::Key {
+        source: src.0,
+        kind: iptv_core::vod::Kind::Movie,
+        id: "xt:movie:9".into(),
+    };
+    let progress = iptv_core::vod::Progress::observed(37_000, Some(120_000), false);
+    s.save_vod_progress(&movie, None, progress).unwrap();
+    assert_eq!(s.clear_history(None).unwrap(), 2);
+    assert!(s.recent(None, None, 10).unwrap().is_empty());
+    assert_eq!(s.vod_progress(&movie).unwrap(), progress);
+}
+
 #[test]
 fn history_lists_recent_items_once_and_survives_refresh() {
     let (mut s, src, cat) = setup(3, 1);

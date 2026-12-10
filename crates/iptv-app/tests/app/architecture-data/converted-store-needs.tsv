@@ -311,7 +311,6 @@ play_bar	PlayBarHooks::on_demand_seekable	playback
 play_bar	PlayBarHooks::on_demand_title	playback
 play_bar	PlayBarHooks::pending_channel	playback
 play_bar	PlayBarHooks::play_again	playback
-play_bar	PlayBarHooks::play_recent	playback
 play_bar	PlayBarHooks::playback_kind	playback
 play_bar	PlayBarHooks::playing_channel	playback
 play_bar	PlayBarHooks::recent_channels	guide
@@ -324,6 +323,7 @@ play_bar	PlayBarHooks::set_volume	media
 play_bar	PlayBarHooks::show_timeline	playback
 play_bar	PlayBarHooks::shows	playback
 play_bar	PlayBarHooks::stream_fps	playback
+play_bar	PlayBarHooks::strip_picked	playback
 play_bar	PlayBarHooks::touch_zap_touched	playback
 play_bar	PlayBarHooks::video_size	playback
 play_bar	PlayBarHooks::volume_level	media

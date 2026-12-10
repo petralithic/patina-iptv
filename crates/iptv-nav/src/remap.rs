@@ -46,6 +46,7 @@ impl Action {
             Self::ShowControls => "show_controls",
             Self::ShowHistory => "show_history",
             Self::ShowDetails => "show_details",
+            Self::ShowRecent => "show_recent",
             Self::ChannelUp => "channel_up",
             Self::ChannelDown => "channel_down",
             // Keep the serialized token `"previous_channel"` for backward
@@ -96,6 +97,7 @@ impl Action {
             "show_controls" => Self::ShowControls,
             "show_history" => Self::ShowHistory,
             "show_details" => Self::ShowDetails,
+            "show_recent" => Self::ShowRecent,
             "channel_up" => Self::ChannelUp,
             "channel_down" => Self::ChannelDown,
             "previous_channel" | "last_channel" => Self::LastChannel,
@@ -186,6 +188,7 @@ pub fn allowed(context: Context, key: RemoteKey, press: Press, action: Action) -
                 | Action::ShowChannelsPreview
                 | Action::ShowHistory
                 | Action::ShowDetails
+                | Action::ShowRecent
                 | Action::PlayPause
                 | Action::Stop
                 | Action::GoLive
@@ -238,6 +241,16 @@ mod tests {
         assert!(checked_binding("player", "unknown", false, "stop").is_none());
     }
 
+    /// The recently watched strip is a TV's Long OK by default and any
+    /// key's over the video once assigned (#770).
+    #[test]
+    fn the_recent_strip_is_assignable_over_the_video_only() {
+        let binding = checked_binding("player", "green", true, "show_recent").unwrap();
+        assert_eq!(binding.action, Action::ShowRecent);
+        assert!(checked_binding("guide", "green", false, "show_recent").is_none());
+        assert_eq!(Action::ShowRecent.token(), "show_recent");
+    }
+
     /// Any key, tapped or held, can open the playing program's details
     /// over the video (#770); the guide keeps its own keys.
     #[test]
@@ -277,6 +290,7 @@ pub const ACTIONS: &[Action] = &[
     Action::ShowControls,
     Action::ShowHistory,
     Action::ShowDetails,
+    Action::ShowRecent,
     Action::ChannelUp,
     Action::ChannelDown,
     Action::LastChannel,

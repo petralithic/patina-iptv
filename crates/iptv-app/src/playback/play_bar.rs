@@ -7,7 +7,7 @@
 
 mod info;
 mod progress;
-mod recent;
+mod strip;
 
 use iptv_presentation::play_bar::Control;
 use iptv_presentation::play_bar::layout::{self as order, Arrangement as Layout, Measures};
@@ -88,8 +88,6 @@ pub(crate) fn panel_padding() -> f32 {
     PANEL_PADDING
 }
 
-/// Before the bar is measured (its first layout): the recently watched
-/// row, which only that layout has, is not counted.
 pub(crate) fn estimated_height(timeline: bool) -> f32 {
     let row = target();
     let extra = if timeline {
@@ -150,7 +148,6 @@ pub(crate) fn control_label(control: Control) -> &'static str {
         Control::Search => crate::kit::i18n::key("Search"),
         Control::Fullscreen => crate::kit::i18n::key("Full screen"),
         Control::Timeline => crate::kit::i18n::key("Playback position"),
-        Control::Recent => crate::kit::i18n::key("Recently watched"),
     }
 }
 
@@ -184,7 +181,6 @@ fn control_id(control: Control) -> &'static str {
         Control::Search => "play-bar-search",
         Control::Fullscreen => "play-bar-fullscreen",
         Control::Timeline => "play-bar-seek",
-        Control::Recent => "play-bar-recent",
     }
 }
 
@@ -272,8 +268,14 @@ fn back(
 /// tablet's or back (a foldable phone, unfolded): its buttons' side and
 /// margins are read as it is made.
 fn bar(store: PlayBarStore, kit: Kit, touch: TouchHook) -> impl IntoElement {
-    when(crate::kit::scale::phone, move || bar_now(store, kit, touch))
-        .otherwise(move || bar_now(store, kit, touch))
+    when(
+        move || store.strip_open(),
+        move || strip::strip(store, kit, touch),
+    )
+    .otherwise(move || {
+        when(crate::kit::scale::phone, move || bar_now(store, kit, touch))
+            .otherwise(move || bar_now(store, kit, touch))
+    })
 }
 
 fn bar_now(store: PlayBarStore, kit: Kit, touch: TouchHook) -> impl IntoElement {
@@ -292,8 +294,6 @@ fn bar_now(store: PlayBarStore, kit: Kit, touch: TouchHook) -> impl IntoElement 
         let invalid = focus.is_some_and(|c| {
             if c == Control::Timeline {
                 !show_timeline_fx() || !control_enabled_fx(Control::Timeline)
-            } else if c == Control::Recent {
-                !recent::shown(store)
             } else {
                 !controls.with(|l| l.row.contains(&c))
             }
@@ -368,8 +368,7 @@ fn bar_now(store: PlayBarStore, kit: Kit, touch: TouchHook) -> impl IntoElement 
                 .child(when(
                     move || show_timeline(),
                     move || progress::line(store, kit),
-                ))
-                .child(recent::row(store, kit, touch)),
+                )),
         )
 }
 

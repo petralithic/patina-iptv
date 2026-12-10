@@ -13,7 +13,7 @@
 //! clock access here).
 
 pub mod layout;
-pub mod recent;
+pub mod strip;
 
 /// How long the bar stays after the last pointer input.
 pub const HIDE_AFTER_MS: u64 = 3_000;
@@ -52,9 +52,6 @@ pub enum Control {
     Search,
     Fullscreen,
     Timeline,
-    /// The row of recently watched live channels under the controls
-    /// ([`recent`]): which of them is focused is the row's own, by key.
-    Recent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

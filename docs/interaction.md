@@ -394,7 +394,7 @@ Press Up from Search in the navigation rail to focus the playing video.
 
 | Key | Tap | Hold |
 |---|---|---|
-| OK | Opens the play bar with Play/pause focused. Over a failed stream, retries. | Same as tap |
+| OK | Opens the play bar with Play/pause focused. Over a failed stream, retries. | The [recently watched strip](#recently-watched-strip) (TV) |
 | Menu | The play bar (again: hide it) | – |
 | Up / Down | Channel up / down (`remote.player_up_down` can make them open the channel list) | Repeats |
 | Ch+ / Ch− and Page Up / Down | Channel up / down | Repeats |
@@ -422,6 +422,15 @@ down when it opens the details does nothing more until it is released.
 Info shows its details only over a card that Info itself showed, or over the
 play bar. The card a replay or a seek shows on its own takes one Info press
 first.
+
+Hold OK opens the recently watched strip on a TV (`Keymap::tv`), where it was
+the play bar, as a tap is. The strip is a second way to the channels Right
+held lists, not their only one. A tap still opens the play bar, and Menu does
+too. Hold OK keeps its meaning everywhere else: the compact menu in the guide
+and the channel list, the play bar over the info card or the play bar, the
+play bar in a replay or video on demand. Phones, tablets and desktops keep the
+shared map, where Hold OK opens the play bar. Settings → Remote control offers
+**Recently watched strip** as an action for any key over the video.
 
 ### Info card and its action cards
 
@@ -458,29 +467,54 @@ captures the arrows and OK while it shows, so they never zap or seek behind it.
 
 | Key | Tap | Hold |
 |---|---|---|
-| Left / Right | Move between the enabled controls (live skips Rewind and Fast-forward); on the timeline, seek; on the recently watched row, the previous or next channel, stopping at the ends | Repeats |
-| Down | The timeline (replay or seekable video on demand); live, the recently watched row; elsewhere stays | – |
+| Left / Right | Move between the enabled controls (live skips Rewind and Fast-forward); on the timeline, seek | Repeats |
+| Down | The timeline (replay or seekable video on demand); elsewhere stays | – |
 | Up | Back to Play/pause | – |
-| OK | Presses the focused control; on the timeline, starts the seek and returns to Play/pause; on the recently watched row, plays that channel, the bar staying up | Focus back on Play/pause; the repeats press nothing |
+| OK | Presses the focused control; on the timeline, starts the seek and returns to Play/pause | Focus back on Play/pause; the repeats press nothing |
 | Menu | Hides the bar | – |
 | Back | Closes a chooser the bar opened, then the bar | Stops playback |
 
 The remote skips unavailable controls; the advanced strip names the reason where
 one applies (for example "Picture in picture · Play a channel first").
 
-While a live channel plays, on a screen at least 480 points tall, the bar ends
-with a row of recently watched live channels: the runtime's watch history
-(`guide::favorites::recent_channels`, the list Right held opens), newest first,
-up to 15, without the channel playing or blocked channels. It follows the
-history as any window plays a channel or the history is cleared. A zap that
-is still waiting to tune does not change the row. Each tile shows the logo (or the
-number) and the name; a tap or click plays the channel. The row's focus follows
-the channel, not the position: after a channel plays, the row reorders and
-focus stays on the same channel while it is still there. When the focused
-channel leaves the row, focus moves to the first channel, and OK plays only
-the highlighted channel. Playing a channel from the row closes a chooser or
-program details that the bar opened. Replays, recordings, movies and episodes
-have no row. Each tile's name line grows with the text size.
+### Recently watched strip
+
+On a TV, Hold OK over full-screen live video opens a strip where the play bar
+shows (#770). From left to right it holds **TV guide**, the live channels
+watched before, and **Clear**. The channels are the runtime's watch history
+(`guide::favorites::recent_channels`, the list Right held opens), newest
+first, at most 15. The channel playing and blocked channels are left out. Each
+channel shows its logo (or its number) over its name. Clear is an icon whose
+accessible name is "Clear recently watched". There is no History item, because
+Right held is that list.
+
+| Key | Tap | Hold |
+|---|---|---|
+| Left / Right | The previous or next item, stopping at TV guide and at Clear | Repeats |
+| OK | On a channel, plays it live and closes the strip; on TV guide, the guide over the video; on Clear, empties the list | The play bar |
+| Up / Down | – (the strip stays) | – |
+| Ch+ / Ch− | Channel up / down; the strip stays and follows the new channel | Repeats |
+| Menu | Hides the strip | – |
+| Back | Hides the strip | Stops playback |
+
+Focus opens on the first channel, the one watched just before the channel
+playing. With no channel, it opens on TV guide. Focus follows the item, not
+the place: when the focused channel leaves the strip, because another window
+played it, focus moves to the first channel, and OK acts only on the item
+that is highlighted. A zap still waiting to tune does not change the strip.
+Once the list is cleared, the strip keeps TV guide and a dimmed Clear, which
+the remote passes by. The strip hides after the play bar's delay without
+input, and with the bar. A replay, a recording, a movie or an episode has no
+strip: there Hold OK opens the play bar.
+
+Clear does what clearing the watch history in Settings → History does
+(`SettingsStore::clear_watch_history`), without that page's confirmation: the
+list is in view and what it clears is on screen. It removes every playlist's recently
+watched live channels (`watch_history`) and their watch time
+(`channel_watch_time`, which orders channels by most watched), so Right held
+and the guide's Recently watched group empty too. It also forgets this
+session's previous channel. It keeps on-demand progress (`vod_progress`), so
+Continue watching keeps its movies and episodes.
 
 ### Choosers, menus and dialogs
 

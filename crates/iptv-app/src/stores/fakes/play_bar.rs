@@ -98,15 +98,16 @@ pub(crate) fn hooks() -> PlayBarHooks {
         channel_number: Rc::new(|i| (i + 1) as u32),
         channel_name: Rc::new(|i| format!("Channel {i}")),
         recent_channels: Rc::new(Vec::new),
-        play_recent: Rc::new(|_| {}),
+        strip_picked: Rc::new(|_| {}),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stores::play_bar::{PlayBarCommand, PlayBarStore};
+    use crate::stores::play_bar::{PlayBarCommand, PlayBarStore, StripPick};
     use iptv_presentation::play_bar::Control;
+    use iptv_presentation::play_bar::strip::Item;
     use nsh_core::element::batch;
     use nsh_core::element::{Runtime, create_root};
     use nsh_core::prelude::signal;
@@ -187,22 +188,18 @@ mod tests {
         owner.dispose();
     }
 
-    /// The remote enters the recently watched row on the channel watched
-    /// last, moves along it by channel, and a hidden bar forgets where it
-    /// was (#770).
+    /// The recently watched strip opens on the channel watched before,
+    /// moves along TV Guide, the channels and Clear by item, acts only on
+    /// the item it highlights, and goes with the bar (#770).
     #[test]
-    fn the_recent_row_keeps_its_focus_by_channel_until_the_bar_hides() {
+    fn the_strip_keeps_its_focus_by_item_and_goes_with_the_bar() {
         use std::cell::RefCell;
         let rt = Runtime::default();
         let _entered = rt.enter();
         let state = Rc::new(FakePlayBarState::default());
-        let played = Rc::new(RefCell::new(Vec::new()));
-        let plays = Rc::clone(&played);
+        let picked = Rc::new(RefCell::new(Vec::new()));
+        let picks = Rc::clone(&picked);
         let (owner, (store, row, playing, pending)) = create_root(|| {
-            crate::kit::viewport::provide(nsh_core::Size::new(
-                nsh_core::prelude::px(960.0),
-                nsh_core::prelude::px(540.0),
-            ));
             // The runtime's list, newest first; channel 0 plays.
             let row = signal(vec![0_usize, 5, 9, 2]);
             let playing = signal(0_usize);
@@ -215,93 +212,100 @@ mod tests {
                     recent_channels: Rc::new(move || row.get()),
                     playing_channel: Rc::new(move || Some(playing.get())),
                     pending_channel: Rc::new(move || pending.get()),
-                    play_recent: Rc::new(move |channel| plays.borrow_mut().push(channel)),
+                    strip_picked: Rc::new(move |pick| picks.borrow_mut().push(pick)),
                     ..hooks()
                 },
             );
-            store.bind_recent();
+            store.bind_strip();
             (store, row, playing, pending)
         });
-        // The row reads the window's size, which the root provides.
+        let at = move || {
+            let keys: Vec<String> = store
+                .strip_entries()
+                .into_iter()
+                .map(|(_, key)| key)
+                .collect();
+            store.strip_index(&keys)
+        };
         owner.run(|| {
-            store.command(PlayBarCommand::Remote);
-            assert_eq!(store.recent_focused_untracked(), None, "not in the row yet");
-            store.command(PlayBarCommand::EnterRecent);
-            assert_eq!(store.focus(), Some(Control::Recent));
-            assert_eq!(store.recent_focused_untracked(), Some(5));
-            store.command(PlayBarCommand::MoveRecent(1));
-            assert_eq!(store.recent_focused_untracked(), Some(9));
-            // A zap waiting to tune to 9 changes nothing in the row: the
-            // key that cancels it must find 9 where the focus shows it.
+            assert_eq!(at(), None, "closed");
+            store.command(PlayBarCommand::OpenStrip);
+            assert!(store.shown() && store.strip_open());
+            assert_eq!(at(), Some(1), "on 5, the channel watched before");
+            store.command(PlayBarCommand::MoveStrip(1));
+            assert_eq!(at(), Some(2));
         });
-        // Effects run once the change is done, outside the owner's run.
+        // A zap waiting to tune to 9 changes nothing in the strip: the key
+        // that cancels it must find 9 where the focus shows it. Effects run
+        // once the change is done, outside the owner's run.
         pending.set(Some(9));
-        owner.run(|| assert_eq!(store.recent_focused_untracked(), Some(9)));
+        owner.run(|| assert_eq!(at(), Some(2)));
         pending.set(None);
         // 9 started playing (another window played 7 meanwhile): it left
-        // the row, and focus takes its first channel, where it shows, the
-        // one just left.
+        // the strip, and focus takes its first channel, where it shows.
         batch(|| {
             playing.set(9);
             row.set(vec![9, 7, 0, 5, 2]);
         });
         owner.run(|| {
-            assert_eq!(store.recent_focused_untracked(), Some(7));
-            assert_eq!(
-                store.recent_index(&store.recent_keys()),
-                Some(0),
-                "highlighted where OK acts"
-            );
-            store.command(PlayBarCommand::PlayRecent);
-            assert_eq!(*played.borrow(), [7]);
+            assert_eq!(at(), Some(1));
+            store.command(PlayBarCommand::PickStrip(None));
+            assert_eq!(*picked.borrow(), [StripPick::Channel(7)]);
+            assert!(!store.shown() && !store.strip_open(), "a channel closes it");
+            // TV Guide first; the ends hold.
+            store.command(PlayBarCommand::OpenStrip);
+            store.command(PlayBarCommand::MoveStrip(-1));
+            store.command(PlayBarCommand::MoveStrip(-1));
+            assert_eq!(at(), Some(0));
+            store.command(PlayBarCommand::PickStrip(None));
+            assert_eq!(picked.borrow().last(), Some(&StripPick::Guide));
+            assert!(!store.shown(), "the guide closes it");
+            // Clear last; the strip stays.
+            store.command(PlayBarCommand::OpenStrip);
+            store.command(PlayBarCommand::MoveStrip(10));
+            assert_eq!(at(), Some(5), "TV Guide, four channels, Clear");
+            store.command(PlayBarCommand::PickStrip(None));
+            assert_eq!(picked.borrow().last(), Some(&StripPick::Clear));
+            assert!(store.strip_open());
         });
-        batch(|| {
-            playing.set(0);
-            row.set(vec![0, 7, 5, 2]);
-        });
+        // Cleared: only TV Guide and a Clear with nothing to clear.
+        row.set(Vec::new());
         owner.run(|| {
-            assert_eq!(store.recent_focused_untracked(), Some(7));
-            store.command(PlayBarCommand::MoveRecent(5));
-            assert_eq!(
-                store.recent_focused_untracked(),
-                Some(2),
-                "stops at the end"
-            );
-            store.command(PlayBarCommand::PlayRecent);
-            assert_eq!(*played.borrow(), [7, 2]);
-            // Up to the controls and back: the same channel.
-            store.command(PlayBarCommand::FocusControl(Control::PlayPause));
-            assert_eq!(store.recent_focused_untracked(), None);
-            store.command(PlayBarCommand::EnterRecent);
-            assert_eq!(store.recent_focused_untracked(), Some(2));
-            // Hidden and shown again: the channel watched last.
-            store.hide();
+            assert_eq!(at(), Some(0), "focus leaves Clear for TV Guide");
+            store.command(PlayBarCommand::MoveStrip(1));
+            assert_eq!(at(), Some(0));
+            store.command(PlayBarCommand::PickStrip(Some(Item::Clear)));
+            assert_eq!(picked.borrow().len(), 3, "Clear does nothing now");
+            // The bar's own controls take its place.
             store.command(PlayBarCommand::Remote);
-            store.command(PlayBarCommand::EnterRecent);
-            assert_eq!(store.recent_focused_untracked(), Some(7));
-        });
-        // No row, no way in: focus stays where it was.
-        row.set(vec![0]);
-        owner.run(|| {
-            store.command(PlayBarCommand::FocusControl(Control::PlayPause));
-            store.command(PlayBarCommand::EnterRecent);
+            assert!(store.shown() && !store.strip_open());
             assert_eq!(store.focus(), Some(Control::PlayPause));
+        });
+        // It hides as the bar does.
+        row.set(vec![9, 7]);
+        owner.run(|| {
+            store.command(PlayBarCommand::OpenStrip);
+            assert_eq!(at(), Some(1));
+        });
+        state.now_ms.set(state.now_ms.get() + 60_000);
+        let pending_timeouts: Vec<_> = state.timeouts.borrow_mut().drain(..).collect();
+        owner.run(|| {
+            for (_, fire) in pending_timeouts {
+                fire();
+            }
+            assert!(!store.shown() && !store.strip_open());
         });
         owner.dispose();
     }
 
-    /// The row is for live channels on a screen with room for it: not a
-    /// replay, a recording, a movie or an episode, nor a phone on its side.
+    /// The strip is for live channels: not a replay, a recording, a movie
+    /// or an episode; blocked channels are left out.
     #[test]
-    fn the_recent_row_is_for_live_channels_on_a_tall_enough_screen() {
+    fn the_strip_lists_live_channels_watched_before_but_not_blocked_ones() {
         let rt = Runtime::default();
         let _entered = rt.enter();
-        let row = |hooks: PlayBarHooks, height: f32| {
-            let (owner, entries) = create_root(|| {
-                crate::kit::viewport::provide(nsh_core::Size::new(
-                    nsh_core::prelude::px(800.0),
-                    nsh_core::prelude::px(height),
-                ));
+        let row = |hooks: PlayBarHooks| {
+            let (owner, (entries, offered)) = create_root(|| {
                 let store = PlayBarStore::new(
                     FakePlayBarPort {
                         state: Rc::new(FakePlayBarState::default()),
@@ -311,42 +315,32 @@ mod tests {
                         ..hooks
                     },
                 );
-                store.recent_entries()
+                (store.strip_entries(), store.strip_offered_untracked())
             });
             owner.dispose();
-            entries
+            let channels = entries
                 .into_iter()
                 .map(|(channel, _)| channel)
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (channels, offered)
         };
+        assert_eq!(row(hooks()), (vec![4, 6], true), "the playing one left out");
         assert_eq!(
-            row(hooks(), 540.0),
-            [4, 6],
-            "the playing channel is left out"
-        );
-        assert_eq!(
-            row(
-                PlayBarHooks {
-                    pending_channel: Rc::new(|| Some(4)),
-                    ..hooks()
-                },
-                540.0
-            ),
-            [4, 6],
+            row(PlayBarHooks {
+                pending_channel: Rc::new(|| Some(4)),
+                ..hooks()
+            }),
+            (vec![4, 6], true),
             "a zap waiting to tune changes nothing"
         );
         assert_eq!(
-            row(
-                PlayBarHooks {
-                    catalog: Rc::new(|| Rc::new(BlocksFour) as Rc<dyn iptv_core::guide::Schedule>),
-                    ..hooks()
-                },
-                540.0
-            ),
-            [6],
+            row(PlayBarHooks {
+                catalog: Rc::new(|| Rc::new(BlocksFour) as Rc<dyn iptv_core::guide::Schedule>),
+                ..hooks()
+            }),
+            (vec![6], true),
             "blocked channels are left out, as zapping skips them"
         );
-        assert!(row(hooks(), 360.0).is_empty(), "a phone on its side");
         for not_live in [
             PlayBarHooks {
                 playback_kind: Rc::new(|| Playback::CatchUp {
@@ -364,7 +358,7 @@ mod tests {
                 ..hooks()
             },
         ] {
-            assert!(row(not_live, 540.0).is_empty());
+            assert_eq!(row(not_live), (Vec::new(), false));
         }
     }
 

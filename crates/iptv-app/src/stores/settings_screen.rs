@@ -493,10 +493,6 @@ impl SettingsStore {
         self.screen.with(Option::is_some)
     }
 
-    pub(crate) fn is_open_untracked(&self) -> bool {
-        self.screen.with_untracked(Option::is_some)
-    }
-
     pub(crate) fn open(&self) {
         let port = self.port();
         if port
@@ -1103,6 +1099,26 @@ impl SettingsStore {
         }
     }
 
+    /// Clears the live watch history: the recently watched channels and
+    /// the watch time that orders channels by most watched, every
+    /// playlist's, with this session's previous channel. On-demand
+    /// progress (Continue watching) stays. Settings' Clear and the TV's
+    /// recently watched strip both clear through here.
+    pub(crate) fn clear_watch_history(&self) {
+        let port = self.port();
+        (self.hooks().reset_watch_history)();
+        let saved = port.clear_watch_history();
+        let port_done = Rc::clone(&port);
+        let notices = self.notices();
+        self.tasks().spawn(Box::pin(async move {
+            if saved.await {
+                port_done.refresh_watch_order();
+            } else {
+                notices.notify(StoreNotice::RecentChannelChangesSaveFailed);
+            }
+        }));
+    }
+
     fn run(&self, key: &'static str) {
         let port = self.port();
         let hooks = self.hooks();
@@ -1118,22 +1134,10 @@ impl SettingsStore {
             return;
         }
         match key {
-            "history.clear" => {
-                (hooks.reset_watch_history)();
-                let saved = port.clear_watch_history();
-                let port_done = Rc::clone(&port);
-                let notices = self.notices();
-                self.tasks().spawn(Box::pin(async move {
-                    if saved.await {
-                        port_done.refresh_watch_order();
-                    } else {
-                        notices.notify(StoreNotice::RecentChannelChangesSaveFailed);
-                    }
-                }));
-            }
+            "history.clear" => self.clear_watch_history(),
             "search.clear_history" => (hooks.clear_search_history)(),
             "parental.change_pin" => {
-                (hooks.change_pin)(Box::new(move || store.is_open_untracked()));
+                (hooks.change_pin)(Box::new(move || untracked(|| store.is_open())));
             }
             "general.check_updates" => (hooks.open_updates)(),
             "about.privacy_policy" => {

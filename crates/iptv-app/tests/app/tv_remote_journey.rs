@@ -721,19 +721,21 @@ fn long_ok_rapid_taps_and_a_surface_change_during_a_hold() {
     first_channel_fullscreen(app, &lifetime);
 
     // Long OK, with an Android remote's repeats and then an IR remote's
-    // single down and up: the controls open once, Play/pause focused; no
-    // info card, no press of Play/pause by the repeats or the release.
+    // single down and up: the recently watched strip opens once (#770),
+    // on TV Guide while nothing else was watched; no info card, and
+    // neither the repeats nor the release press TV Guide.
     for repeats in [true, false] {
         hold_open(app, RemoteKey::Ok, 700, repeats);
-        // The hold opened the bar while the key was still down.
-        assert!(shows(app, "id:play-bar-layer"), "repeats: {repeats}");
-        assert!(selected(app, "play-bar-play-pause"), "repeats: {repeats}");
+        // The hold opened the strip while the key was still down.
+        assert!(shows(app, "id:recent-strip"), "repeats: {repeats}");
+        assert!(selected(app, "recent-strip-guide"), "repeats: {repeats}");
         step(app.remote_phase(RemoteKey::Ok, KeyPhase::Up));
-        assert!(selected(app, "play-bar-play-pause"), "repeats: {repeats}");
+        assert!(selected(app, "recent-strip-guide"), "repeats: {repeats}");
         assert!(
             !shows(app, "id:player-card"),
             "no short OK after a long one"
         );
+        assert_eq!(logged("recent strip: guide"), 0, "repeats: {repeats}");
         assert!(iptv_app::player_has_source(0));
         step(app.back());
         step(app.wait_for_gone("id:play-bar-layer", Duration::from_secs(2)));
@@ -741,10 +743,10 @@ fn long_ok_rapid_taps_and_a_surface_change_during_a_hold() {
     // A repeat decides the hold before any timer: a press that focus
     // reached mid-hold (no down, so no timer) goes long on its repeat.
     repeat_hold(app, RemoteKey::Ok);
-    assert!(shows(app, "id:play-bar-layer"), "decided by the repeat");
-    assert!(selected(app, "play-bar-play-pause"));
+    assert!(shows(app, "id:recent-strip"), "decided by the repeat");
+    assert!(selected(app, "recent-strip-guide"));
     assert_eq!(
-        logged("key=ok phase=Repeat ctx=Player action=Some(ShowControls)"),
+        logged("key=ok phase=Repeat ctx=Player action=Some(ShowRecent)"),
         1
     );
     step(app.remote_phase(RemoteKey::Ok, KeyPhase::Up));
@@ -1006,6 +1008,189 @@ fn extra_large_text_keeps_every_focused_bar_control_on_screen() {
             && !app.screen().matches("id:play-bar-next-channel").unwrap(),
         "TV omits pointer channel transport buttons"
     );
+    assert_eq!(iptv_app::player_opens(0), 1);
+    persistent(app, &lifetime, player);
+}
+
+/// Watched before, newest last: Local C, then Local B.
+fn watched_c_then_b(path: &Path, source: iptv_store_sqlite::SourceId) {
+    let catalog = iptv_providers::m3u::parse_m3u(personalization::M3U);
+    let mut store = crate::isolated::open_database(path).unwrap();
+    for (name, at) in [("Local C", 1), ("Local B", 2)] {
+        let channel = catalog
+            .channels
+            .items
+            .iter()
+            .find(|channel| channel.name == name)
+            .unwrap();
+        store
+            .record_watch(
+                source,
+                &channel.id,
+                iptv_providers::model::ContentKind::Live,
+                at,
+                None,
+            )
+            .unwrap();
+    }
+}
+
+/// Over full-screen live video OK opens the play bar, with no channels in
+/// it, and Long OK the recently watched strip (#770): TV Guide, the live
+/// channels watched before (newest first, the one playing left out), then
+/// Clear. Left and Right move along it and stop at its ends; OK on a
+/// channel tunes it on the same player and closes the strip; on TV Guide,
+/// the guide over the video; on Clear, the list empties and the strip
+/// keeps TV Guide and Clear. Back closes it, and it hides on its own.
+#[test]
+fn long_ok_opens_the_recently_watched_strip_over_live_video() {
+    const STRIP: &str = "id:recent-strip";
+    const CHANNEL: &str = "id:recent-strip-channel";
+    const GUIDE: &str = "recent-strip-guide";
+    const CLEAR: &str = "recent-strip-clear";
+    let channel = |name: &str| format!("id:recent-strip >> label:/{name}$/");
+    let focused = |app: &crate::Headless, name: &str| {
+        app.screen()
+            .accessibility_state(&channel(name))
+            .is_ok_and(|state| state.selected)
+    };
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, player) = tv_with(home, |_| {}, watched_c_then_b);
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+
+    // A tap: the play bar on Play/pause, without the strip's channels.
+    step(app.remote_tap(RemoteKey::Ok));
+    assert!(shows(app, "id:play-bar-layer"));
+    assert!(selected(app, "play-bar-play-pause"));
+    assert!(!shows(app, STRIP));
+    assert_eq!(app.screen().count(CHANNEL).unwrap(), 0);
+    close_play_bar(app);
+
+    // A hold: the strip, on the channel watched before this one.
+    hold(app, RemoteKey::Ok, 700, true);
+    assert!(shows(app, STRIP));
+    assert!(focused(app, "Local B"), "the previous channel first");
+    assert!(shows(app, &format!("id:{GUIDE}")) && shows(app, &format!("id:{CLEAR}")));
+    assert_eq!(app.screen().count(CHANNEL).unwrap(), 2);
+    assert!(!shows(app, &channel("Local A")), "A is on screen");
+    assert!(
+        !shows(app, "id:play-bar-play-pause"),
+        "no play bar under it"
+    );
+    // TV Guide first, Clear last; the ends hold; moving plays nothing.
+    step(app.remote_tap(RemoteKey::Left));
+    assert!(selected(app, GUIDE));
+    step(app.remote_tap(RemoteKey::Left));
+    assert!(selected(app, GUIDE), "stops at TV Guide");
+    for _ in 0..4 {
+        step(app.remote_tap(RemoteKey::Right));
+    }
+    assert!(selected(app, CLEAR), "stops at Clear");
+    step(app.remote_tap(RemoteKey::Left));
+    assert!(focused(app, "Local C"));
+    assert_eq!(iptv_app::player_opens(0), 1, "moving plays nothing");
+    // OK on C: C plays on the same player, the strip closed.
+    step(app.remote_tap(RemoteKey::Ok));
+    step(app.wait_for_gone(STRIP, Duration::from_secs(2)));
+    plays(app, &lifetime, "http://example.test/c", 2);
+    persistent(app, &lifetime, player);
+
+    // A, just left, comes first now; Back closes the strip.
+    hold(app, RemoteKey::Ok, 700, false);
+    assert!(focused(app, "Local A"));
+    step(app.remote_tap(RemoteKey::Right));
+    assert!(focused(app, "Local B"));
+    step(app.back());
+    step(app.wait_for_gone("id:play-bar-layer", Duration::from_secs(2)));
+    // It hides on its own, as the play bar does.
+    hold(app, RemoteKey::Ok, 700, true);
+    assert!(shows(app, STRIP));
+    step(app.run_for(Duration::from_secs(10)));
+    step(app.wait_for_gone(STRIP, Duration::from_secs(2)));
+
+    // TV Guide: the guide over the video, which plays on.
+    hold(app, RemoteKey::Ok, 700, true);
+    step(app.remote_tap(RemoteKey::Left));
+    step(app.remote_tap(RemoteKey::Ok));
+    step(app.wait_for_gone(STRIP, Duration::from_secs(2)));
+    assert_eq!(logged("recent strip: guide"), 1);
+    step(app.wait_for("id:guide-ui >> label:Local B"));
+    assert_eq!(iptv_app::player_opens(0), 2);
+    persistent(app, &lifetime, player);
+    // OK on the playing channel: full screen again, as it plays.
+    step(app.remote_tap(RemoteKey::Ok));
+    step(app.wait_for("id:player-banner >> text:/Local C/"));
+    assert_eq!(iptv_app::player_opens(0), 2);
+
+    // Right held lists the same history the strip shows.
+    hold(app, RemoteKey::Right, 700, true);
+    step(app.wait_for("text:Recently watched"));
+    step(app.back());
+    step(app.wait_for_gone("text:Recently watched", Duration::from_secs(2)));
+
+    // Clear: the list empties; TV Guide and a Clear with nothing to clear
+    // stay, focus on TV Guide.
+    hold(app, RemoteKey::Ok, 700, true);
+    assert_eq!(app.screen().count(CHANNEL).unwrap(), 2);
+    for _ in 0..3 {
+        step(app.remote_tap(RemoteKey::Right));
+    }
+    assert!(selected(app, CLEAR));
+    step(app.remote_tap(RemoteKey::Ok));
+    step(app.wait_for_gone(CHANNEL, Duration::from_secs(2)));
+    assert!(shows(app, STRIP), "Clear leaves the strip open");
+    assert!(selected(app, GUIDE));
+    step(app.remote_tap(RemoteKey::Right));
+    assert!(selected(app, GUIDE), "nothing to clear: Clear is passed by");
+    assert_eq!(logged("recent strip: clear"), 1);
+    step(app.back());
+    step(app.wait_for_gone("id:play-bar-layer", Duration::from_secs(2)));
+    // Right held finds that history empty too: no list opens.
+    hold(app, RemoteKey::Right, 700, true);
+    assert_eq!(logged("long press by timer: ShowHistory"), 2);
+    assert!(!shows(app, "text:Recently watched"));
+    // Ch+ under the strip changes channel; the strip stays.
+    hold(app, RemoteKey::Ok, 700, true);
+    let opens = iptv_app::player_opens(0);
+    step(app.remote_tap(RemoteKey::ChannelUp));
+    step(app.run_for(Duration::from_millis(300)));
+    step(
+        app.wait_outside("the next channel opens", Duration::from_secs(5), || {
+            iptv_app::player_opens(0) > opens
+        }),
+    );
+    assert!(shows(app, STRIP));
+    persistent(app, &lifetime, player);
+}
+
+/// Info over full-screen video shows the info card alone; again, or over
+/// the play bar, the program's details, as the bar's Program details
+/// button; again, it closes them (#770).
+#[test]
+fn info_again_opens_the_programs_details_and_closes_them() {
+    // The layer stays mounted; its card has text only while it shows.
+    const DETAILS: &str = "id:description-scroll >> text:/\\S/";
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, player) = tv(home, |_| {});
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+    // Over the bar: the details, then Info closes them.
+    step(app.remote_tap(RemoteKey::Ok));
+    assert!(selected(app, "play-bar-play-pause"));
+    step(app.remote_tap(RemoteKey::Info));
+    step(app.wait_for(DETAILS));
+    step(app.remote_tap(RemoteKey::Info));
+    step(app.wait_for_gone(DETAILS, Duration::from_secs(2)));
+    close_play_bar(app);
+    // Info first shows the info card alone, as before; again, the details.
+    step(app.remote_tap(RemoteKey::Info));
+    step(app.wait_for("id:player-card"));
+    assert!(!shows(app, DETAILS));
+    step(app.remote_tap(RemoteKey::Info));
+    step(app.wait_for(DETAILS));
+    step(app.back());
+    step(app.wait_for_gone(DETAILS, Duration::from_secs(2)));
     assert_eq!(iptv_app::player_opens(0), 1);
     persistent(app, &lifetime, player);
 }
@@ -2270,7 +2455,7 @@ fn ok_decisions() -> (usize, usize, usize) {
     (
         logged("iptv key=ok phase=Up"),
         logged("iptv long press by timer:"),
-        logged("iptv key=ok phase=Repeat ctx=Player action=Some(ShowControls)"),
+        logged("iptv key=ok phase=Repeat ctx=Player action=Some(ShowRecent)"),
     )
 }
 
