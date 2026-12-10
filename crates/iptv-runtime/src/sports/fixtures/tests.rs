@@ -1,4 +1,5 @@
 //! Generated provider data and owner lifecycle tests.
+#[cfg(test)]
 #[path = "espn/tests.rs"]
 mod espn;
 
