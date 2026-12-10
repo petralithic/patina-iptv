@@ -1,0 +1,64 @@
+# Frozen v1 labels. Each row tests one listing against an independently known schedule.
+# team columns: full name|short name|location|mascot. Empty alternatives are omitted.
+# cases with an alternate schedule entry (see scenario): same start unless specified.
+id	target	scenario	league	away	home	channel	title	description	minutes_from_kickoff	xmltv_mark
+control-nba	confirmed	ordinary	nba	Northport	Lake City	Generated Arena 01	NBA: Northport vs Lake City		0	live
+control-nfl	confirmed	ordinary	nfl	Ridgefield	High Plains	Generated Arena 02	NFL Football: Ridgefield vs. High Plains		0	live
+suffix-live	confirmed	ordinary	nba	Northport	Lake City	Generated Arena 03	Northport @ Lake City  ᴸᶦᵛᵉ		0	none
+prefix-live	confirmed	ordinary	nba	Bayview	Red Valley	Demo League 06	ᴸᶦᵛᵉ Bayview vs Red Valley		0	none
+suffix-new	confirmed	ordinary	nba	East Bay	Milltown	Generated Arena 05	East Bay @ Milltown ᴺᵉʷ		0	none
+prefix-new	confirmed	ordinary	nba	Summit	Bayview	Generated Arena 06	ᴺᵉʷ Summit vs. Bayview		0	none
+league-colon	confirmed	ordinary	nba	Northport	Red Valley	Demo League 01	NBA : Northport at Red Valley ᴸᶦᵛᵉ		0	none
+team-channel	confirmed	ordinary	nba	Northport	East Bay	US : NBA NORTHPORT	Northport @ East Bay ᴸᶦᵛᵉ		0	none
+slot-daily-title	confirmed	ordinary	ncaab	Red Harbor Falcons|Red Harbor|Red Harbor|Falcons	Pine Hill Owls|Pine Hill|Pine Hill|Owls	DEMO+ EVENT 033	Red Harbor vs. Pine Hill		0	none
+slot-competition	confirmed	ordinary	champions-league	North London	Royal Capital	CONTINENTAL CUP GAME 03	ᴸᶦᵛᵉ North London vs Royal Capital		0	none
+short-name	confirmed	ordinary	ncaab	Cedar Ridge Porcupines|Cedar Ridge|Cedar Ridge|Porcupines	Greenport Terriers|Greenport|Greenport|Terriers	DEMO+ EVENT 021	Cedar Ridge vs Greenport		0	none
+location	confirmed	ordinary	nhl	Golden Bay Whales|Bay Whales|Golden Bay|Whales	Northern Reach Ravens|Reach Ravens|Northern Reach|Ravens	Generated Arena 04	Golden Bay at Northern Reach		0	none
+unique-mascots	confirmed	ordinary	ncaab	Copperville Badgers|Copperville|Copperville|Badgers	Brine County Herons|Brine Co.|Brine County|Herons	DEMO+ EVENT 009	Badgers v Herons		0	none
+st-to-state	confirmed	ordinary	ncaab	Elm State Lynx|Elm State|Elm State|Lynx	Nightvale Vipers|Nightvale|Nightvale|Vipers	DEMO+ EVENT 026	Elm St vs. Nightvale		0	none
+state-to-st	confirmed	ordinary	ncaab	Fern St. Hawks|Fern St.|Fern St.|Hawks	Evergreen Elks|Evergreen|Evergreen|Elks	DEMO+ EVENT 034	Fern State @ Evergreen		0	none
+qualified-college	confirmed	ordinary	ncaab	Wheaton (MA) Wolves|Wheaton (MA)|Wheaton (MA)|Wolves	Red Harbor Falcons|Red Harbor|Red Harbor|Falcons	DEMO+ EVENT 010	Wheaton vs Red Harbor		0	none
+club-fc	confirmed	ordinary	europa-league	FC Portoverde	Eastbank FC	CONTINENTAL CUP GAME 07	Portoverde - Eastbank		0	none
+club-sk-aif	confirmed	ordinary	conference-league	SK Søby	Lagunavia AIF	CONTINENTAL CUP GAME 05	Soby v Lagunavia		0	none
+club-multi-token	confirmed	ordinary	champions-league	AC North London	Royal Capital CF	CONTINENTAL CUP GAME 04	North London - Royal Capital		0	none
+dash-localized	confirmed	ordinary	europa-league	Portoverde Calcio	Lagunavia FC	CONTINENTAL CUP GAME 12	Portoverde Calcio - Lagunavia FC		0	none
+accent-localized	confirmed	ordinary	champions-league	Søby	Nordhavn	CONTINENTAL CUP GAME 09	ᴸᶦᵛᵉ SØBY vs Nordhavn		0	none
+short-with-description	confirmed	ordinary	champions-league	North London|NLD	Royal Capital|RCA	CONTINENTAL CUP GAME 10	Continental Cup 26/27: NLD v RCA	North London meets Royal Capital.	0	none
+women-explicit-league	confirmed	other-gender	ncaawb	Stonegate Otters|Stonegate|Stonegate|Otters	Mossgrove Foxes|Mossgrove|Mossgrove|Foxes	DEMO+ EVENT 014	Women's College Basketball: Stonegate vs Mossgrove		0	live
+men-explicit-league	confirmed	other-gender	ncaab	Stonegate Otters|Stonegate|Stonegate|Otters	Mossgrove Foxes|Mossgrove|Mossgrove|Foxes	DEMO+ EVENT 015	Men's College Basketball: Stonegate vs Mossgrove		0	live
+simultaneous-shared-team	confirmed	shared-team	ncaab	Flint County Bisons|Flint County|Flint County|Bisons	West Leeward Geese|West Leeward|West Leeward|Geese	DEMO+ EVENT 016	Flint County vs West Leeward ᴸᶦᵛᵉ		0	none
+baseball	confirmed	ordinary	mlb	Moon Valley Doves|Moon Valley|Moon Valley|Doves	Cinder Bay Terns|Cinder Bay|Cinder Bay|Terns	Generated Diamond 04	Moon Valley at Cinder Bay ᴸᶦᵛᵉ		0	none
+kickoff-edge-early	confirmed	ordinary	nfl	Ridgefield	High Plains	Generated Arena 10	Ridgefield @ High Plains ᴸᶦᵛᵉ		-15	none
+kickoff-edge-late	confirmed	ordinary	nba	Summit	Milltown	Generated Arena 11	Summit vs. Milltown ᴸᶦᵛᵉ		15	none
+recycled-slot-today	confirmed	reused-slot	ncaab	Lighthouse Lions|Lighthouse|Lighthouse|Lions	Aster Valley Jays|Aster Valley|Aster Valley|Jays	DEMO+ EVENT 099	Lighthouse vs. Aster Valley		0	none
+no-game-today	abstain	ordinary	nba	Northport	East Bay	US : NBA NORTHPORT	No Game Today		0	none
+next-game-title	abstain	ordinary	nba	Northport	East Bay	US : NBA NORTHPORT	Next Game: Northport @ East Bay on 2030-03-16 at 07:00PM EST		0	none
+next-game-description	abstain	ordinary	nba	Northport	Lake City	US : NBA NORTHPORT	No Event Today	Next Game: Northport @ Lake City on 2030-03-16 at 07:00PM EDT	0	none
+next-event-filler	abstain	ordinary	ncaab	Red Harbor	Pine Hill	DEMO+ EVENT 033	NEXT EVENT STARTS AT 11:00 AM ET		0	none
+event-ended-filler	abstain	ordinary	ncaab	Red Harbor	Pine Hill	DEMO+ EVENT 034	TODAYS EVENT HAS ENDED		0	none
+signing-off	abstain	ordinary	nba	East Bay	Milltown	Generated Arena 15	Signing off	Milltown @ East Bay	0	none
+multi-game-bullet	abstain	ordinary	nba	Northport	Lake City	Generated Arena 20	Northport @ Lake City • Bayview @ Summit ᴸᶦᵛᵉ		0	none
+multi-game-reversed	abstain	ordinary	nba	Northport	Lake City	Generated Arena 21	Bayview @ Summit • Northport @ Lake City		0	none
+replay-text	abstain	ordinary	nba	Northport	Lake City	Generated Arena 22	Northport @ Lake City: Replay		0	none
+replay-xml	abstain	ordinary	nba	Northport	Lake City	Generated Arena 23	NBA: Northport vs Lake City		0	replay
+replay-unmarked-later	abstain	ordinary	nba	Northport	Lake City	Generated Arena 24	NBA: Northport vs Lake City		130	none
+pregame	abstain	ordinary	nba	Northport	Lake City	Generated Arena 25	Northport vs. Lake City Pregame		0	live
+postgame	abstain	ordinary	nba	Northport	Lake City	Generated Arena 26	Northport at Lake City Postgame		0	live
+analysis-show	abstain	ordinary	nfl	Ridgefield	High Plains	Generated Arena 27	Analysis: Ridgefield vs High Plains		0	live
+same-teams-mens-womens	abstain	other-gender	ncaab	Stonegate Otters|Stonegate|Stonegate|Otters	Mossgrove Foxes|Mossgrove|Mossgrove|Foxes	DEMO+ EVENT 028	Stonegate vs Mossgrove		0	none
+wrong-gender-explicit	abstain	ordinary	ncaab	Stonegate Otters|Stonegate|Stonegate|Otters	Mossgrove Foxes|Mossgrove|Mossgrove|Foxes	DEMO+ EVENT 029	Women's College Basketball: Stonegate vs Mossgrove		0	live
+bulldogs-collision	abstain	mascot-collision	ncaab	Ironshore Bulldogs|Ironshore|Ironshore|Bulldogs	Flint County Bisons|Flint County|Flint County|Bisons	DEMO+ EVENT 030	Bulldogs vs Bisons		0	none
+tigers-collision	abstain	mascot-collision	ncaawb	Lower Glade Tigers|Lower Glade|Lower Glade|Tigers	Bright River Larks|Bright River|Bright River|Larks	DEMO+ EVENT 031	Tigers vs Larks		0	none
+kings-collision	abstain	mascot-collision	nhl	Silver Bay Kings|Silver Bay|Silver Bay|Kings	North Woods Stags|North Woods|North Woods|Stags	Generated Arena 32	Kings vs Stags		0	none
+doubleheader-ambiguous	abstain	doubleheader	mlb	Moon Valley Doves|Moon Valley|Moon Valley|Doves	Cinder Bay Terns|Cinder Bay|Cinder Bay|Terns	Generated Diamond 06	Moon Valley at Cinder Bay ᴸᶦᵛᵉ		0	none
+localized-alias-unlearned	abstain	ordinary	nhl	Lac Sud Kings|Lac Sud|Lac Sud|Kings	Claire Bay Sharks|Claire Bay|Claire Bay|Sharks	Generated Arena 34	Rois du Lac c. Requins de la Baie		0	none
+translated-spelling	abstain	ordinary	europa-league	North Star	Rivaforte	CONTINENTAL CUP GAME 11	Étoile du Nord v Rivaforte		0	none
+wrong-edition	abstain	conflicting-station	nba	Northport	Lake City	Generated Regional West	NBA: Northport vs Lake City		0	live
+no-guide	abstain	no-guide	nba	Northport	Lake City	DEMO+ NBA Northport vs Lake City			0	none
+undated-event-slot	abstain	no-guide	ncaab	Red Harbor	Pine Hill	DEMO+ EVENT 041			0	none
+missing-stop	abstain	missing-stop	nba	Northport	Lake City	Generated Arena 38	NBA: Northport vs Lake City		0	live
+stale-guide	abstain	stale-guide	nba	Northport	Lake City	Generated Arena 39	NBA: Northport vs Lake City		0	live
+fixture-rescheduled	abstain	rescheduled	nba	Northport	Lake City	Generated Arena 40	NBA: Northport vs Lake City		0	none
+kickoff-too-early	abstain	ordinary	nfl	Ridgefield	High Plains	Generated Arena 41	Ridgefield @ High Plains ᴸᶦᵛᵉ		-16	none
+kickoff-too-late	abstain	ordinary	nba	Summit	Milltown	Generated Arena 42	Summit vs. Milltown ᴸᶦᵛᵉ		16	none
+recycled-slot-old-title	abstain	reused-slot	ncaab	Lighthouse Lions|Lighthouse|Lighthouse|Lions	Aster Valley Jays|Aster Valley|Aster Valley|Jays	DEMO+ EVENT 099	Oldbridge vs Sands Reach		0	none
