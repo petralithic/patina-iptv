@@ -6,6 +6,7 @@ import android.content.Context
 internal object AssistantCredentials {
     private const val KEY = "model-api-key"
     private val records = WrappedCredentials("iptv-rs.assistant.v1", "assistant-v1", 1024)
+
     @Volatile private var application: Context? = null
 
     @JvmStatic private external fun initialize()
