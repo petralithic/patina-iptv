@@ -1,4 +1,6 @@
 //! Shell version, Windows resource stamping and iOS simulator entitlements.
+#[cfg(feature = "sports-hub-tsx")]
+mod build_sports_ui;
 mod build_version;
 
 fn main() {
@@ -10,6 +12,8 @@ fn main() {
         std::env::var("TARGET").unwrap_or_default()
     );
     build_version::emit();
+    #[cfg(feature = "sports-hub-tsx")]
+    build_sports_ui::bundle_desktop();
     println!("cargo:rustc-check-cfg=cfg(patina_airplay_probe)");
     println!("cargo:rerun-if-env-changed=PATINA_AIRPLAY_PROBE");
     let probe = std::env::var("PATINA_AIRPLAY_PROBE").as_deref() == Ok("1");
