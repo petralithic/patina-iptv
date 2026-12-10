@@ -124,12 +124,20 @@ fn both_reads_use_the_reviewed_urls_and_share_a_distinct_provider_namespace() {
         "slug": "nba",
         "teams": [{"team": {"id": "a", "displayName": "Generated Northport"}}]
     }]}]});
+    first["competitions"][0]["competitors"][1]["score"] = json!("1");
     net.replies([
         Some(HttpResponse::ok(json_board(
-            vec![first, fixture("outside", NOW - 1, Some(0))],
+            vec![
+                fixture("x", NOW + 60, Some(0)),
+                fixture("conflict", NOW + 60, Some(0)),
+                fixture("outside", NOW - 1, Some(0)),
+            ],
             false,
         ))),
-        Some(HttpResponse::ok(generated.clone())),
+        Some(HttpResponse::ok(json_board(
+            vec![first, fixture("conflict", NOW + 120, Some(0))],
+            false,
+        ))),
         Some(HttpResponse::ok(json_board(
             vec![fixture("y", NOW + 60, Some(4))],
             false,
@@ -155,7 +163,7 @@ fn both_reads_use_the_reviewed_urls_and_share_a_distinct_provider_namespace() {
         ["x:x", "y:y"],
         "deduplicate the same game across days and exclude events outside the requested UTC window"
     );
-    assert_eq!(batch.records[0].event.scores, Some([0, 3]));
+    assert_eq!(batch.records[0].event.scores, Some([1, 3]));
     assert_eq!(batch.records[1].event.scores, Some([4, 3]));
     assert_eq!(batch.records[0].event.interval.unwrap().start(), NOW + 60);
     assert_eq!(batch.records[0].identity.provider, "espn");

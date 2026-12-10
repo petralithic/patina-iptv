@@ -15,6 +15,7 @@ use iptv_core::sports::{
 use iptv_import::{CancelToken, Fetch};
 use iptv_providers::{HttpRequest, content_url};
 use serde_json::Value;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::{Future, poll_fn};
 use std::pin::pin;
@@ -24,6 +25,7 @@ use std::time::Duration;
 const SPORT: &str = "basketball";
 const LEAGUE: &str = "nba";
 const NOMINAL_GAME_SECONDS: i64 = 135 * 60;
+const MAX_SCOREBOARD_WINDOW_BYTES: usize = 4 * MAX_BODY;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Namespace {
@@ -168,22 +170,33 @@ async fn daily_espn_fixtures(
     to: NaiveDate,
 ) -> Result<FixtureBatch, FixtureError> {
     let mut records: BTreeMap<FixtureRef, Option<FixtureRecord>> = BTreeMap::new();
-    // The ESPN scoreboard accepts single dates. Fetch them in order and keep the
-    // existing window, record and response bounds across the normalized results.
+    let mut bytes_read = 0;
+    // The bounded UTC window supplies the daily request limit. Each response also
+    // uses the client's own body cap.
     for day in from.iter_days().take_while(|day| *day <= to) {
         let day = day.format("%Y%m%d");
         let url = format!("{endpoint}?dates={day}&limit={MAX_RECORDS}");
         let body = fetch_json(client, &url, cancel.clone(), Namespace::Espn).await?;
+        bytes_read += body.len();
+        if bytes_read > MAX_SCOREBOARD_WINDOW_BYTES {
+            return Err(FixtureError::LimitExceeded);
+        }
         let batch = parse_scoreboard_for(&body, window, Namespace::Espn)?;
         for record in batch.records {
-            records
-                .entry(record.identity.clone())
-                .and_modify(|prior| {
-                    if prior.as_ref() != Some(&record) {
-                        *prior = None;
-                    }
-                })
-                .or_insert(Some(record));
+            match records.entry(record.identity.clone()) {
+                Entry::Vacant(entry) => {
+                    entry.insert(Some(record));
+                }
+                Entry::Occupied(mut entry) => {
+                    // Later daily responses can advance scores or status. Conflicting
+                    // schedules or participants cannot authorize a fixture link.
+                    let consistent = entry
+                        .get()
+                        .as_ref()
+                        .is_some_and(|previous| same_scheduled_game(previous, &record));
+                    entry.insert(consistent.then_some(record));
+                }
+            }
             if records.len() > MAX_RECORDS {
                 return Err(FixtureError::LimitExceeded);
             }
@@ -193,6 +206,19 @@ async fn daily_espn_fixtures(
         records: records.into_values().flatten().collect(),
         coverage: FixtureCoverage::Partial,
     })
+}
+
+fn same_scheduled_game(previous: &FixtureRecord, current: &FixtureRecord) -> bool {
+    previous.event.interval == current.event.interval
+        && previous.season == current.season
+        && previous.edition == current.edition
+        && previous.roles == current.roles
+        && previous
+            .event
+            .participants
+            .iter()
+            .map(|team| &team.key)
+            .eq(current.event.participants.iter().map(|team| &team.key))
 }
 
 pub(super) async fn fetch_json(
