@@ -990,8 +990,8 @@ screens/sports_view/scene_projection.rs	stores::sports::SportsStore
 screens/sports_view/scene_projection.rs	stores::sports::details_index
 screens/sports_view/timeline.rs	stores::sports::Pane
 screens/sports_view/timeline.rs	stores::sports::SportsStore
-screens/sports_view/timeline.rs	stores::sports::artwork::TeamArtwork
-screens/sports_view/timeline/tsx_projection.rs	stores::sports::artwork::TeamArtwork
+screens/sports_view/timeline.rs	stores::sports::artwork
+screens/sports_view/timeline/tsx_projection.rs	stores::sports::artwork
 screens/updates_view.rs	stores::updates::PendingPrompt
 screens/updates_view.rs	stores::updates::UpdatesStore
 screens/vod_view.rs	stores::vod::VodMessage
@@ -1620,5 +1620,4 @@ wiring/settings_wiring.rs	root::shared::apply
 wiring/settings_wiring.rs	root::shared::settings_facts
 wiring/settings_wiring.rs	root::shared::settings_version
 wiring/sports_artwork.rs	stores::sports::SportsStore
-wiring/sports_artwork.rs	stores::sports::artwork::Mark
-wiring/sports_artwork.rs	stores::sports::artwork::TeamArtwork
+wiring/sports_artwork.rs	stores::sports::artwork
