@@ -112,12 +112,13 @@ under Settings.
   row, and once a row is picked the guide stays put through later playlist
   changes. A channel resumed at start still chooses its own list, as above:
   one Favorites lacks takes the guide back to All channels, or to the
-  channel's own group when All channels is hidden (#773).
+  channel's own group when All channels is hidden (the combined guide
+  always offers All playlists) (#773).
 - **Now:** with **Channel numbers** off (`guide.show_channel_numbers`) no
   channel's name carries its number: the guide's rows, the channel list,
   the banner and info card, the play bar, multiview's tiles and picker, the
   History chooser (numbered from the current catalog, so a refresh while
-  it is open shows each channel's number now, or none if it is gone), the
+  it is open shows each channel's number now, or none while it is gone), the
   swipe-to-zap preview and search results. Typed
   numbers still tune (#773).
 - **Planned:** the same destinations in every layout class. A compact window

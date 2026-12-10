@@ -502,9 +502,14 @@ fn into_resume_list(ui: nsh_core::prelude::Owner, channel: usize, group: Option<
     let entries = entries_in(ui, &*catalog);
     // The resumed channel decides the startup list. When the guide opened
     // on Favorites without it, it goes back to All channels; with that
-    // category hidden, to the channel's own group as any channel shown.
-    let opening = crate::root::guide::settle_opening(ui, channel)
-        .filter(|&entry| entries.position(entry).is_some());
+    // category hidden, to the channel's own group, as [`listed`] finds it.
+    let opening = crate::root::guide::settle_opening(ui, channel).map(|entry| {
+        if entries.position(entry).is_some() {
+            entry
+        } else {
+            group_of(&*catalog, channel).map_or(entry, |g| Entry::Group(g).index())
+        }
+    });
     let Some(entry) = resume_entry(
         channel,
         &*catalog,

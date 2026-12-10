@@ -604,8 +604,9 @@ fn key_event(
             );
         }
         crate::playback::browse_playback::activity(ui);
-        // A PIN typed over the guide picks no row of it.
-        if crate::wiring::navigation::top_overlay(ui) != Some(Overlay::Parental) {
+        // A PIN typed over the guide picks no row of it. The keys go to the
+        // prompt ([`capture`]) even with another dialog over it.
+        if !matches!(untracked(|| capture(ui)), Some(Capture::Pin(_))) {
             crate::guide::lists::claim_row(ui);
         }
     }

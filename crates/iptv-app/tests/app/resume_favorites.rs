@@ -276,6 +276,7 @@ fn a_locked_channel_that_is_not_a_favorite_returns_to_all_channels_over_favorite
     unlock(&mut app);
     playing(&mut app, before);
     to_guide(&mut app);
+    assert_eq!(iptv_app::player_opens(0), before + 1, "one stream opens");
     lands_in(&mut app, "All channels", "Local C");
 }
 
@@ -304,6 +305,23 @@ fn another_playlists_favorite_returns_to_all_playlists_over_favorites_first() {
             ..Setup::new(Favorite::Elsewhere)
         },
     );
+    step(app.wait_for("role:grid[All playlists]"));
+}
+
+/// The combined guide always offers All playlists, whatever the All
+/// channels switch says: a resumed channel Favorites lacks goes back there.
+#[test]
+fn hiding_all_channels_keeps_all_playlists_for_a_resumed_channel_over_favorites_first() {
+    let Some(home) = isolated!() else { return };
+    let mut app = resume(
+        &home,
+        Setup {
+            offer_all: false,
+            opens_on_favorites: true,
+            ..Setup::new(Favorite::Elsewhere)
+        },
+    );
+    // As with All channels shown (above): the list, not the row.
     step(app.wait_for("role:grid[All playlists]"));
 }
 

@@ -168,6 +168,8 @@ pub(crate) struct ChooserHooks {
     pub(crate) guide_now: Rc<dyn Fn() -> i32>,
     /// The number before a channel's name; none while numbers are hidden.
     pub(crate) channel_number: Rc<dyn Fn(usize) -> Option<u32>>,
+    /// Changes with every catalog swap (tracked).
+    pub(crate) data_version: Rc<dyn Fn() -> u64>,
     pub(crate) cast_state: Rc<dyn Fn(CastQuery) -> bool>,
     pub(crate) cast_action: Rc<dyn Fn(CastAction)>,
     pub(crate) touch_zap: Rc<dyn Fn()>,
@@ -378,13 +380,18 @@ impl ChooserStore {
                 });
             }
             let label = match c.kind {
-                // By key: a refresh may have moved or removed the channel.
-                Kind::History => crate::kit::listing_labels::numbered(
-                    self.port()
-                        .favorite_channel_of(c.values.get(index)?)
-                        .and_then(|channel| (hooks.channel_number)(channel)),
-                    c.labels.get(index)?,
-                ),
+                // By key: a refresh may have moved, removed or restored the
+                // channel. The catalog's version is read first, so that every
+                // swap redraws the row, found or not.
+                Kind::History => {
+                    (hooks.data_version)();
+                    crate::kit::listing_labels::numbered(
+                        self.port()
+                            .favorite_channel_of(c.values.get(index)?)
+                            .and_then(|channel| (hooks.channel_number)(channel)),
+                        c.labels.get(index)?,
+                    )
+                }
                 Kind::Cast | Kind::RemoveMissing => c.labels.get(index)?.clone(),
                 _ => self.entries(c.kind).0.get(index)?.clone(),
             };

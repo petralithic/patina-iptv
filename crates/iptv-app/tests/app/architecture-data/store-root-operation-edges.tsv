@@ -533,6 +533,7 @@ root/chooser.rs	root::guide::focus_now_untracked
 root/chooser.rs	root::live_tune::play_recent
 root/chooser.rs	root::panels::touch_zap_touched
 root/chooser.rs	root::player::playing_untracked
+root/chooser.rs	root::shared::data_version
 root/chooser.rs	stores::cast::LocalAction
 root/chooser.rs	stores::chooser::CastAction
 root/chooser.rs	stores::chooser::CastQuery

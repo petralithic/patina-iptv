@@ -61,27 +61,42 @@ fn history_of_local_e() -> chooser::FakeChooserPort {
     port
 }
 
-/// A refresh that moves or removes the channel while the History is open:
-/// the number is the channel's in the catalog now, or none.
+/// Refreshes while the History is open, as drawn: each catalog swap
+/// redraws the row with the channel's number in the catalog now, none
+/// while it is gone, and its number again once a refresh restores it.
 #[test]
 fn an_open_history_numbers_its_channels_in_the_current_catalog() {
     let runtime = Runtime::default();
     let _entered = runtime.enter();
     let port = history_of_local_e();
     let channels = Rc::clone(&port.channels);
-    let (owner, store) = create_root(|| {
+    let (owner, (label, catalog)) = create_root(|| {
+        let catalog = signal(0u64);
         let mut hooks = chooser::hooks();
         hooks.channel_number = Rc::new(|channel| Some(channel as u32 + 1));
+        hooks.data_version = Rc::new(move || catalog.get());
         let store = ChooserStore::new(port, NoTasks, hooks);
         store.open(Kind::History);
-        store
+        // The row's label as its view draws it: recomputed only when what
+        // it read changes.
+        let label = computed(move || store.row(0).map(|row| row.label));
+        (label, catalog)
     });
-    let label = || store.row(0).unwrap().label;
-    assert!(label().starts_with("5  Local E · "), "{}", label());
-    channels.borrow_mut().insert("e".into(), 7);
-    assert!(label().starts_with("8  Local E · "), "{}", label());
-    channels.borrow_mut().clear();
-    assert!(label().starts_with("Local E · "), "{}", label());
+    let refresh = |channel: Option<usize>| {
+        match channel {
+            Some(channel) => channels.borrow_mut().insert("e".into(), channel),
+            None => channels.borrow_mut().remove("e"),
+        };
+        catalog.update(|v| *v += 1);
+        label.get().unwrap()
+    };
+    assert!(label.get().unwrap().starts_with("5  Local E · "));
+    let moved = refresh(Some(7));
+    assert!(moved.starts_with("8  Local E · "), "{moved}");
+    let removed = refresh(None);
+    assert!(removed.starts_with("Local E · "), "{removed}");
+    let restored = refresh(Some(2));
+    assert!(restored.starts_with("3  Local E · "), "{restored}");
     owner.dispose();
 }
 

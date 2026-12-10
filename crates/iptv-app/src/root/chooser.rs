@@ -31,6 +31,7 @@ pub(crate) fn build_chooser_store(ui: nsh_core::prelude::Owner, rt: Rc<Runtime>)
         play_recent: Rc::new(move |channel| crate::root::live_tune::play_recent(ui, channel)),
         guide_now: Rc::new(move || crate::root::guide::focus_now_untracked(ui)),
         channel_number: Rc::new(move |ch| crate::guide::lists::shown_number(ui, ch)),
+        data_version: Rc::new(move || crate::root::shared::data_version(ui)),
         cast_state: Rc::new(move |query| match query {
             CastQuery::IsBusy => crate::root::cast::is_busy(ui),
             CastQuery::DestinationSelected(value) => {
