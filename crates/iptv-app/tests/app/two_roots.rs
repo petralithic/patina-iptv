@@ -49,7 +49,9 @@ fn SecondRoot() -> impl IntoElement {
         .flex_1()
         .flex_col()
         .child(text("Write synthetic diagnostic").on_press(|| log::info!("{MARKER}")))
-        .child(<iptv_app::App as nsh_core::element::Component>::element(()))
+        .child(<iptv_app::App as nsh_core::element::Component>::element(
+            Default::default(),
+        ))
 }
 
 fn start_second() -> Headless {

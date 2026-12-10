@@ -720,7 +720,7 @@ mod hidden_window {
     use std::sync::{Arc, Mutex};
     #[component]
     fn WindowHarness() -> impl IntoElement {
-        <iptv_app::App as nsh_core::element::Component>::element(())
+        <iptv_app::App as nsh_core::element::Component>::element(Default::default())
     }
     fn wait_main_visible(app: &mut Headless, visible: bool) {
         let deadline =

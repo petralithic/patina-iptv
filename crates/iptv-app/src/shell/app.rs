@@ -69,6 +69,9 @@ pub struct AppProps {
     /// The TSX entry point supplies the optional Sports schedule renderer.
     #[prop(default)]
     pub sports_guide_tsx: Prop<bool>,
+    /// The TSX entry point supplies the full Sports scene.
+    #[prop(default)]
+    pub sports_scene_tsx: Prop<bool>,
     /// The Sports schedule renderer, made only while its route places it.
     #[prop(lazy)]
     pub children: Prop<Children>,
@@ -76,7 +79,9 @@ pub struct AppProps {
 
 #[component]
 pub fn App(props: AppProps) -> impl IntoElement {
-    if props.sports_guide_tsx.get_untracked() {
+    if props.sports_scene_tsx.get_untracked() {
+        crate::sports_ui::provide_scene_slot(props.children);
+    } else if props.sports_guide_tsx.get_untracked() {
         crate::sports_ui::provide_slot(props.children);
     }
     if desktop::DESKTOP {

@@ -106,7 +106,7 @@ fn WindowHarness() -> impl IntoElement {
             iptv_app::minimize_main_window_for_test();
         }
     });
-    <iptv_app::App as nsh_core::element::Component>::element(())
+    <iptv_app::App as nsh_core::element::Component>::element(Default::default())
 }
 
 /// Waits until the main window reaches `visible`.

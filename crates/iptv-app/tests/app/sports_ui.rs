@@ -9,7 +9,28 @@ use nsh_core::{
 };
 use nsh_engine::EngineConfig;
 
-use crate::Headless;
+use crate::{Headless, personalization::step};
+
+pub(super) const FOCUSED_GAME: &str = "sports-focused-event";
+
+pub(super) fn shows_text(screen: &nsh_testing::Screen, id: &str, expected: &str) -> bool {
+    screen.layout_nodes().iter().any(|node| {
+        !node.hidden
+            && node.test_id.as_deref() == Some(id)
+            && node
+                .text
+                .as_ref()
+                .is_some_and(|text| text.text.text == expected)
+    })
+}
+
+pub(super) fn wait_for_text(app: &mut Headless, id: &str, expected: &str, timeout: Duration) {
+    step(
+        app.wait_until(&format!("{id} shows {expected}"), timeout, |screen| {
+            shows_text(screen, id, expected)
+        }),
+    );
+}
 
 fn open(idiom: Idiom) -> Headless {
     let mut config = EngineConfig {
@@ -22,7 +43,12 @@ fn open(idiom: Idiom) -> Headless {
         _ => Os::Linux,
     };
     let mut app = Headless::start_controlled(config).unwrap();
-    step(app.wait_for("id:sports-focused-event >> text:Northport – Lake City"));
+    wait_for_text(
+        &mut app,
+        FOCUSED_GAME,
+        "Northport – Lake City",
+        Duration::from_secs(5),
+    );
     app
 }
 
@@ -31,14 +57,29 @@ fn remote_skips_certified_gap_and_returns_to_the_same_game() {
     let Some(_home) = isolated!() else { return };
     let mut app = open(Idiom::Tv);
     step(app.press_key("right"));
-    step(app.wait_for("id:sports-focused-event >> text:Northport – Summit"));
+    wait_for_text(
+        &mut app,
+        FOCUSED_GAME,
+        "Northport – Summit",
+        Duration::from_secs(5),
+    );
     step(app.wait_for("id:sports-preview >> text:Arena 1"));
 
     step(app.press_key("enter"));
-    step(app.wait_for("id:sports-details-title >> text:Northport – Summit"));
+    wait_for_text(
+        &mut app,
+        "sports-details-title",
+        "Northport – Summit",
+        Duration::from_secs(5),
+    );
     step(app.press_key("escape"));
     step(app.wait_for_gone("id:sports-details-title", Duration::from_secs(3)));
-    step(app.wait_for("id:sports-focused-event >> text:Northport – Summit"));
+    wait_for_text(
+        &mut app,
+        FOCUSED_GAME,
+        "Northport – Summit",
+        Duration::from_secs(5),
+    );
     step(app.wait_for("id:sports-preview >> text:Arena 1"));
 }
 
@@ -60,5 +101,10 @@ fn hidden_scores_offer_start_over_before_preview() {
     assert!(!app.screen().matches("label:/68–64/").unwrap());
     step(app.press_key("escape"));
     step(app.wait_for_gone("id:sports-start-over", Duration::from_secs(3)));
-    step(app.wait_for("id:sports-focused-event >> text:Northport – Lake City"));
+    wait_for_text(
+        &mut app,
+        FOCUSED_GAME,
+        "Northport – Lake City",
+        Duration::from_secs(5),
+    );
 }

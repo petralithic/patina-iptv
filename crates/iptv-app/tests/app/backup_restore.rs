@@ -1033,7 +1033,7 @@ fn root_disposal_and_engine_drop_with_pending_backup_do_not_invoke_ui_callbacks(
             .flex_1()
             .child(when(
                 move || mounted.get(),
-                move || <iptv_app::App as nsh_core::element::Component>::element(()),
+                move || <iptv_app::App as nsh_core::element::Component>::element(Default::default()),
             ))
             .child(
                 view()
