@@ -328,3 +328,25 @@ mod tests {
         }
     }
 }
+
+/// A reviewed association between one explicit fixture and one local airing.
+/// Every field is evidence scope and must be checked on publication.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SportsFixtureApproval {
+    pub fixture: SportsFixtureRef,
+    pub airing: SportsDismissal,
+    /// Provider team keys in the local airing's participant order.
+    pub fixture_teams: [String; 2],
+    pub review_revision: String,
+    /// Earliest durable local anchor known for the pairing.
+    pub persisted_at: i64,
+}
+
+/// Provider-scoped identification of an explicitly reviewed fixture record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SportsFixtureRef {
+    pub provider: String,
+    pub sport: String,
+    pub league: String,
+    pub event: String,
+}

@@ -225,7 +225,9 @@ impl Store {
         if !policy.enabled || self.source_incarnation(source)? != dismissal.source_incarnation {
             return Ok(false);
         }
-        self.conn.execute(
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        tx.execute(
             "INSERT OR IGNORE INTO sports_dismissals VALUES (?1,?2,?3,?4,?5)",
             params![
                 dismissal.channel.source.0,
@@ -235,6 +237,11 @@ impl Store {
                 dismissal.revision
             ],
         )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO store_meta (key,value) VALUES (?1,?2)",
+            params![format!("sports.event.{}", dismissal.event), now],
+        )?;
+        tx.commit()?;
         Ok(true)
     }
 }

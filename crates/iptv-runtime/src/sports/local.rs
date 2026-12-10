@@ -95,6 +95,7 @@ pub(super) fn project<E>(
                 status: WatchStatus::Possible,
             },
             source_name,
+            canonical: None,
             proof: None,
         });
         insert(&mut events, event);
@@ -156,6 +157,7 @@ fn from_guide(airing: &SportsAiring, interval: Interval, now: i64) -> Option<(Ev
         listing.kind
     };
     let key = event_key(airing, &listing, kind, interval);
+    let nominal = directory::nominal_interval(&listing.league, interval.start())?;
     let status = if interval.contains(now) {
         EventStatus::Live
     } else if now >= interval.end() {
@@ -169,7 +171,7 @@ fn from_guide(airing: &SportsAiring, interval: Interval, now: i64) -> Option<(Ev
             key,
             league: listing.league,
             participants: listing.teams,
-            interval: Some(interval),
+            interval: Some(nominal),
             status,
             scores: None,
         },
@@ -285,10 +287,13 @@ fn option<E>(
     };
     let dismissed = dismissed(&dismissal)?;
     let option = decision(event, kind, &airing, window, dismissed, now);
-    let initially_confirmed = option.status == WatchStatus::Confirmed;
+    let initially_confirmed = option.status == WatchStatus::Confirmed
+        || dismissed
+            && decision(event, kind, &airing, window, false, now).status == WatchStatus::Confirmed;
     Ok(SportsOption {
         option,
         source_name: airing.source_name,
+        canonical: None,
         proof: Some(LocalProof {
             dismissal,
             title: airing.title,
