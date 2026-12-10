@@ -260,7 +260,9 @@ On Windows (PowerShell):
   `ninja-build` and `pkg-config`.
   <!-- linux-packages:end -->
 - **macOS:** checks Xcode Command Line Tools and Homebrew `python` (3.11+),
-  `pkgconf` and `ffmpeg`.
+  `pkgconf` and `ffmpeg` (also checks Homebrew's keg-only `rustup` path when
+  `rustup` is not yet on `PATH`). The prebuilt guarded `libmpv` runtime targets
+  Apple silicon (`arm64`).
 - **Bundled fonts:** verifies `crates/iptv-app/fonts` and runs
   `tools/fetch-fonts.sh` only if the font files are absent.
 - `python3` (3.11+) and `ffmpeg` for the build helpers and synthetic test streams.
@@ -380,6 +382,43 @@ xcrun devicectl device install app --device "${device_id:?}" target/ios/Patina.a
 ```
 
 Desktop packages: `tools/ci/package-linux.sh` and `tools/package-macos.sh`.
+
+#### macOS package (`Patina.app` and `.dmg`)
+
+Building the self-contained macOS bundle also needs `cargo-about` (0.9.3) and
+`cargo-deny` (0.20.2):
+
+```sh
+cargo install cargo-about --version 0.9.3 --features cli --locked
+cargo install cargo-deny --version 0.20.2 --locked
+```
+
+Or fetch the pinned upstream binaries directly into `~/.cargo/bin`:
+
+```sh
+python3 tools/ci/restore-cargo-tool.py "cargo-about:0.9.3:cli:macOS-ARM64" "$HOME/.cargo/bin/cargo-about"
+python3 tools/ci/restore-cargo-tool.py "cargo-deny:0.20.2::macOS-ARM64" "$HOME/.cargo/bin/cargo-deny"
+```
+
+Then build the ad hoc signed bundle (this downloads the pinned Sparkle archive
+into `target/sparkle/` and bundles `libmpv` and `Sparkle.framework`):
+
+```sh
+bash tools/package-macos.sh        # writes target/package/Patina.app
+```
+
+To install it into `/Applications` cleanly:
+
+```sh
+rm -rf /Applications/Patina.app
+ditto target/package/Patina.app /Applications/Patina.app
+```
+
+To wrap `target/package/Patina.app` into a `.dmg` (matching CI):
+
+```sh
+VERSION=<workspace-version> bash tools/ci/package-macos.sh   # e.g. 0.2.4-beta.1
+```
 
 ### Try it with synthetic data
 

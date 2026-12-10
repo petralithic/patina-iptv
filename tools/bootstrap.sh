@@ -464,8 +464,17 @@ if [ -z "$nsh_rev" ] || [ -z "$toolchain" ]; then
 fi
 
 echo "==> Checking Rust toolchain ($toolchain)"
-if [ -n "${HOME:-}" ] && [ -x "$HOME/.cargo/bin/rustup" ] && ! command -v rustup >/dev/null 2>&1; then
-  export PATH="$HOME/.cargo/bin:$PATH"
+if ! command -v rustup >/dev/null 2>&1; then
+  if [ -n "${HOME:-}" ] && [ -x "$HOME/.cargo/bin/rustup" ]; then
+    export PATH="$HOME/.cargo/bin:$PATH"
+  elif [ "$platform" = macos ] && command -v brew >/dev/null 2>&1; then
+    # Homebrew installs rustup keg-only, so `brew install rustup` keeps rustup
+    # and cargo under $(brew --prefix rustup)/bin until added to PATH.
+    brew_rustup_prefix=$(brew --prefix rustup 2>/dev/null || true)
+    if [ -n "$brew_rustup_prefix" ] && [ -x "$brew_rustup_prefix/bin/rustup" ]; then
+      export PATH="$brew_rustup_prefix/bin:$PATH"
+    fi
+  fi
 fi
 
 verify_standalone_rust() {
@@ -927,9 +936,13 @@ elif [ "$check_only" = true ]; then
     "Restore with 'git checkout -- crates/iptv-app/fonts' or run: bash tools/fetch-fonts.sh"
 else
   missing_font_tools=()
-  for tool in curl unzip sha256sum uvx; do
+  for tool in curl unzip uvx; do
     command -v "$tool" >/dev/null 2>&1 || missing_font_tools+=("$tool")
   done
+  # macOS ships shasum rather than GNU sha256sum.
+  if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
+    missing_font_tools+=(sha256sum/shasum)
+  fi
   if [ "${#missing_font_tools[@]}" -gt 0 ]; then
     echo "error: bundled font files (${missing_fonts[*]}) are missing and tools/fetch-fonts.sh requires: ${missing_font_tools[*]} (restore tracked files with 'git checkout -- crates/iptv-app/fonts')" >&2
     exit 1

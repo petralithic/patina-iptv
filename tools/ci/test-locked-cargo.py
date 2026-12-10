@@ -68,6 +68,18 @@ assert Path(executable).is_absolute() and Path(executable).is_file(), result.std
 assert executable != str(root / "tools/ci/locked-cargo.py")
 print("nested toolchain pinned and real Cargo resolved outside the repository")
 
+# macOS defaults to zsh, where BASH_SOURCE is unset.
+if zsh := shutil.which("zsh"):
+    zsh_result = subprocess.run([
+        zsh, "-fc", 'source "$1"; printf "%s\\n%s\\n%s\\n" "$RUSTUP_TOOLCHAIN" "$IPTV_REAL_CARGO" "$CARGO"',
+        "locked-environment", str(root / "tools/ci/locked-build-env.sh")
+    ], cwd=tempfile.gettempdir(), env=environment, text=True, capture_output=True, check=True)
+    zsh_channel, zsh_executable, zsh_cargo = zsh_result.stdout.strip().splitlines()
+    assert zsh_channel == expected, zsh_result.stdout
+    assert Path(zsh_executable).is_absolute() and Path(zsh_executable).is_file(), zsh_result.stdout
+    assert zsh_cargo == str(root / "tools/ci/locked-cargo.py"), zsh_result.stdout
+    print("locked-build-env.sh resolves pins under zsh")
+
 # The same environment with and without rustup. rustup's choice of the pinned
 # release wins; without it the Cargo on PATH is used, and no Cargo at all fails.
 def locked_environment(tools):

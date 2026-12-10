@@ -13,6 +13,32 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 source "$root/tools/ci/locked-build-env.sh"
 nsh=${NSH:-$root/../nsh-patina/target/release/nsh}
+
+# Check packaging prerequisites up front so missing tools fail immediately
+# instead of after building the release runner (~5 minutes).
+# notices.sh runs cargo-about, and audit-runners.sh runs cargo-deny.
+if [ ! -x "$nsh" ]; then
+  echo "error: nsh-cli not found at $nsh (run tools/bootstrap.sh or set NSH=...)" >&2
+  exit 1
+fi
+
+has_cargo_tool() {
+  # Cargo resolves `cargo <subcommand>` from either PATH or $CARGO_HOME/bin.
+  command -v "$1" >/dev/null 2>&1 || [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/$1" ]
+}
+
+missing_tools=()
+command -v pkg-config >/dev/null 2>&1 || missing_tools+=(pkgconf)
+has_cargo_tool cargo-about || missing_tools+=(cargo-about)
+has_cargo_tool cargo-deny || missing_tools+=(cargo-deny)
+if [ "${#missing_tools[@]}" -gt 0 ]; then
+  echo "error: missing macOS packaging prerequisite(s): ${missing_tools[*]}" >&2
+  echo "Install pkgconf ('brew install pkgconf') and the pinned Cargo tools:" >&2
+  echo "  cargo install cargo-about --version 0.9.3 --features cli --locked" >&2
+  echo "  cargo install cargo-deny --version 0.20.2 --locked" >&2
+  exit 1
+fi
+
 out=$(mkdir -p "${1:-$root/target/package}" && cd "${1:-$root/target/package}" && pwd)
 runtime="$root/target/mpv-runtime-macos"
 fetch=(--platform macos --destination "$runtime")

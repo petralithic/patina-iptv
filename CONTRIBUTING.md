@@ -23,8 +23,11 @@ Under the hood, a full local check environment needs:
 - The platform libraries listed under
   [Build from source](README.md#build-from-source) in the README
   (`tools/ci/linux-packages.txt` on Debian/Ubuntu).
-- `cargo-deny` 0.20.2 for the dependency audit in `tools/check.sh`:
-  `cargo install cargo-deny --version 0.20.2 --locked`.
+- `cargo-deny` 0.20.2 for the dependency audit in `tools/check.sh` and
+  desktop packaging: `cargo install cargo-deny --version 0.20.2 --locked`.
+- `cargo-about` 0.9.3 for local desktop packaging (`tools/package-macos.sh`,
+  `tools/ci/package-linux.sh`):
+  `cargo install cargo-about --version 0.9.3 --features cli --locked`.
 - `python3` (3.11 or newer) and `ffmpeg` for the scripts and the synthetic
   test streams.
 - On Linux, Xvfb and a Mesa software OpenGL driver for the native player
@@ -47,9 +50,9 @@ Clippy with warnings as errors, `cargo deny`, the tests of every workspace
 crate (the app's unit and headless scenario tests included), the app build,
 and the unit tests of the build and release scripts. On Linux it also builds
 and lints for `wasm32-unknown-unknown`, builds the documentation and runs the
-GTK native player scenario on a private Xvfb display. CI runs the same script
-on Linux and macOS, and `tools/build-windows.ps1 -Check` runs the same crate
-set on Windows.
+GTK native player scenario on a private Xvfb display. CI runs `tools/check.sh`
+on Linux and runs the same plan (`tools/ci/check-plan.py run --host macos`) on
+macOS, and `tools/build-windows.ps1 -Check` runs the same crate set on Windows.
 
 One scenario: `cargo test -p iptv-app --features test-support <name>`.
 

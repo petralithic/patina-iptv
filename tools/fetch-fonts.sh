@@ -10,8 +10,33 @@
 # (license and copyright fields) intact. Output (fontTools 4.60.1):
 #   Roboto-Regular.woff2, Roboto-Medium.woff2, RobotoCondensed-Regular.woff2
 #   with the sums printed at the end; see crates/iptv-app/fonts/README.md.
-# Usage: tools/fetch-fonts.sh   (needs curl, unzip, sha256sum, uvx)
+# Usage: tools/fetch-fonts.sh   (needs curl, unzip, sha256sum or shasum, uvx)
 set -euo pipefail
+
+# Older macOS releases lack sha256sum without GNU coreutils, and newer macOS
+# BSD /sbin/sha256sum rejects --version and --quiet. Fall back to shasum.
+is_gnu_sha256sum() {
+  command -v sha256sum >/dev/null 2>&1 && sha256sum --version >/dev/null 2>&1
+}
+
+verify_sha256() {
+  if is_gnu_sha256sum; then
+    sha256sum -c --quiet
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 -c -s
+  else
+    sha256sum -c
+  fi
+}
+
+print_sha256() {
+  if is_gnu_sha256sum || ! command -v shasum >/dev/null 2>&1; then
+    sha256sum "$@"
+  else
+    shasum -a 256 "$@"
+  fi
+}
+
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/crates/iptv-app/fonts"
 release=v3.016
@@ -31,9 +56,9 @@ unicodes="U+0000-024F,U+02B0-036F,U+0370-03FF,U+0400-052F,U+1E00-1EFF,U+2000-206
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 curl -fsSL -o "$tmp/roboto.zip" "$zip_url"
-echo "$zip_sha  $tmp/roboto.zip" | sha256sum -c --quiet
+echo "$zip_sha  $tmp/roboto.zip" | verify_sha256
 curl -fsSL -o "$tmp/OFL.txt" "$ofl_url"
-echo "$ofl_sha  $tmp/OFL.txt" | sha256sum -c --quiet
+echo "$ofl_sha  $tmp/OFL.txt" | verify_sha256
 
 mkdir -p "$out"
 for face in Roboto-Regular Roboto-Medium RobotoCondensed-Regular; do
@@ -46,4 +71,4 @@ for face in Roboto-Regular Roboto-Medium RobotoCondensed-Regular; do
     --output-file="$out/$face.woff2"
 done
 cp "$tmp/OFL.txt" "$out/OFL.txt"
-(cd "$out" && rm -f ./*.ttf && sha256sum ./*.woff2 OFL.txt)
+(cd "$out" && rm -f ./*.ttf && print_sha256 ./*.woff2 OFL.txt)
