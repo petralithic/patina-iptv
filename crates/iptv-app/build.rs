@@ -111,6 +111,8 @@ fn emit_macos_dev_rpath() {
     if let Ok(directory) = std::env::var("IPTV_RS_MPV_LIB_DIR")
         && !directory.is_empty()
     {
-        println!("cargo:rustc-link-arg=-Wl,-rpath,{directory}");
+        println!("cargo:rustc-link-arg=-Wl,-rpath");
+        println!("cargo:rustc-link-arg=-Xlinker");
+        println!("cargo:rustc-link-arg={directory}");
     }
 }

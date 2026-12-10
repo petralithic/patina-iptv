@@ -22,7 +22,9 @@ fn macos() {
         // Homebrew's rustup wraps cargo in #!/bin/bash, so macOS SIP strips
         // DYLD_LIBRARY_PATH from target/dev-env.sh. Embed a dev rpath for unit
         // tests; tools/bundle-macos.py strips build-machine rpaths on package.
-        println!("cargo:rustc-link-arg=-Wl,-rpath,{directory}");
+        println!("cargo:rustc-link-arg=-Wl,-rpath");
+        println!("cargo:rustc-link-arg=-Xlinker");
+        println!("cargo:rustc-link-arg={directory}");
         return;
     }
     let pkg = std::process::Command::new("pkg-config")

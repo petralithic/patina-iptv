@@ -464,16 +464,15 @@ if [ -z "$nsh_rev" ] || [ -z "$toolchain" ]; then
 fi
 
 echo "==> Checking Rust toolchain ($toolchain)"
-if ! command -v rustup >/dev/null 2>&1; then
-  if [ -n "${HOME:-}" ] && [ -x "$HOME/.cargo/bin/rustup" ]; then
-    export PATH="$HOME/.cargo/bin:$PATH"
-  elif [ "$platform" = macos ] && command -v brew >/dev/null 2>&1; then
-    # Homebrew installs rustup keg-only, so `brew install rustup` keeps rustup
-    # and cargo under $(brew --prefix rustup)/bin until added to PATH.
-    brew_rustup_prefix=$(brew --prefix rustup 2>/dev/null || true)
-    if [ -n "$brew_rustup_prefix" ] && [ -x "$brew_rustup_prefix/bin/rustup" ]; then
-      export PATH="$brew_rustup_prefix/bin:$PATH"
-    fi
+if ! command -v rustup >/dev/null 2>&1 && [ -n "${HOME:-}" ] && [ -x "$HOME/.cargo/bin/rustup" ]; then
+  export PATH="$HOME/.cargo/bin:$PATH"
+fi
+if [ "$platform" = macos ] && command -v brew >/dev/null 2>&1 &&
+  { ! command -v rustup >/dev/null 2>&1 || ! command -v cargo >/dev/null 2>&1; }; then
+  # Homebrew links rustup into its main bin directory and keeps Cargo in the keg.
+  brew_rustup_prefix=$(brew --prefix rustup 2>/dev/null || true)
+  if [ -n "$brew_rustup_prefix" ] && [ -x "$brew_rustup_prefix/bin/rustup" ] && [ -x "$brew_rustup_prefix/bin/cargo" ]; then
+    export PATH="$brew_rustup_prefix/bin:$PATH"
   fi
 fi
 

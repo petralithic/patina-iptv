@@ -1002,26 +1002,37 @@ class BootstrapPosixTests(unittest.TestCase):
         ):
             write_exec(mac_bin / name, body)
 
-        # Put rustup and cargo only under Homebrew's keg-only prefix, not on PATH.
+        # Homebrew keeps Cargo in the keg and also exposes a rustup symlink.
         brew_rustup = self.tmp / "opt-rustup"
         (brew_rustup / "bin").mkdir(parents=True)
-        (brew_rustup / "bin/rustup").symlink_to(self.bin_dir / "rustup")
+        write_exec(brew_rustup / "bin/rustup", f"""
+            test "$(command -v cargo)" = "{brew_rustup}/bin/cargo" || exit 70
+            exec "{self.bin_dir}/rustup" "$@"
+        """)
         (brew_rustup / "bin/cargo").symlink_to(self.bin_dir / "cargo")
-        write_exec(mac_bin / "brew", f'if [ "$1" = "--prefix" ] && [ "$2" = "rustup" ]; then echo "{brew_rustup}"; fi\n')
+        write_exec(mac_bin / "brew", f"""
+            if [ "$1" = "--prefix" ] && [ "$2" = "rustup" ]; then
+                echo "{brew_rustup}"
+            fi
+        """)
 
-        res = subprocess.run(
-            ["bash", str(BOOTSTRAP), "--check-only", "--skip-nsh", "--skip-runtime"],
-            cwd=ROOT,
-            env={
-                "PATH": str(mac_bin),
-                "HOME": str(self.tmp / "empty-home"),
-                "PATINA_HOST_OS": "Darwin",
-                "PATINA_HOST_ARCH": "arm64",
-                "PATINA_EFFECTIVE_UID": "501",
-            },
-            capture_output=True, text=True,
-        )
-        self.assertEqual(res.returncode, 0, res.stderr)
+        for rustup_on_path in (False, True):
+            with self.subTest(rustup_on_path=rustup_on_path):
+                if rustup_on_path:
+                    (mac_bin / "rustup").symlink_to(brew_rustup / "bin/rustup")
+                res = subprocess.run(
+                    ["bash", str(BOOTSTRAP), "--check-only", "--skip-nsh", "--skip-runtime"],
+                    cwd=ROOT,
+                    env={
+                        "PATH": str(mac_bin),
+                        "HOME": str(self.tmp / "empty-home"),
+                        "PATINA_HOST_OS": "Darwin",
+                        "PATINA_HOST_ARCH": "arm64",
+                        "PATINA_EFFECTIVE_UID": "501",
+                    },
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_fetch_fonts_verify_sha256_falls_back_to_shasum(self):
         # Mimic macOS BSD sha256sum (rejects --version/--quiet) alongside shasum.

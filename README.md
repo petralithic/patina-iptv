@@ -237,6 +237,13 @@ source target/dev-env.sh         # load the pinned guarded libmpv library paths
 Pass `--check-only` to inspect prerequisites without modifying anything, or
 `--direnv` to also write `.envrc`.
 
+If you installed Rustup through Homebrew, add its keg to the `PATH` in shells
+where you build Patina:
+
+```sh
+export PATH="$(brew --prefix rustup)/bin:$PATH"
+```
+
 On Windows (PowerShell):
 
 ```powershell
@@ -260,9 +267,9 @@ On Windows (PowerShell):
   `ninja-build` and `pkg-config`.
   <!-- linux-packages:end -->
 - **macOS:** checks Xcode Command Line Tools and Homebrew `python` (3.11+),
-  `pkgconf` and `ffmpeg` (also checks Homebrew's keg-only `rustup` path when
-  `rustup` is not yet on `PATH`). The prebuilt guarded `libmpv` runtime targets
-  Apple silicon (`arm64`).
+  `pkgconf` and `ffmpeg`. It checks Homebrew's keg-only Rustup path when either
+  `rustup` or `cargo` is missing from `PATH`. The prebuilt guarded `libmpv`
+  runtime targets Apple silicon (`arm64`).
 - **Bundled fonts:** verifies `crates/iptv-app/fonts` and runs
   `tools/fetch-fonts.sh` only if the font files are absent.
 - `python3` (3.11+) and `ffmpeg` for the build helpers and synthetic test streams.
@@ -414,10 +421,11 @@ rm -rf /Applications/Patina.app
 ditto target/package/Patina.app /Applications/Patina.app
 ```
 
-To wrap `target/package/Patina.app` into a `.dmg` (matching CI):
+To wrap `target/package/Patina.app` into a `.dmg`, set `VERSION` to the version
+in the workspace `Cargo.toml`. For example:
 
 ```sh
-VERSION=<workspace-version> bash tools/ci/package-macos.sh   # e.g. 0.2.4-beta.1
+VERSION=0.2.4-beta.1 bash tools/ci/package-macos.sh
 ```
 
 ### Try it with synthetic data
