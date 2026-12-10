@@ -63,7 +63,7 @@ pub(crate) enum PlaybackIntent {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Control {
+pub(crate) enum SportsControl {
     Details,
     Now,
     Search,
@@ -72,7 +72,7 @@ pub(crate) enum Control {
     AddPlaylist,
 }
 
-impl Control {
+impl SportsControl {
     pub(crate) const BASE: [Self; 4] = [Self::Details, Self::Now, Self::Search, Self::Scores];
     const WITH_FIXTURES: [Self; 5] = [
         Self::Details,
@@ -138,7 +138,7 @@ type ReminderEditor = Rc<dyn Fn(EventKey, ReminderEdit) -> BoxFuture<Option<Vec<
 
 type PlayingLookup = Rc<dyn Fn(&WatchOption) -> Option<PlaybackIntent>>;
 
-pub(crate) struct Hooks {
+pub(crate) struct SportsHooks {
     pub spawn: Rc<dyn Fn(BoxFuture<()>)>,
     pub play: Rc<dyn Fn(WatchOption, PlaybackIntent)>,
     pub can_add_to_multiview: Rc<dyn Fn(&WatchOption) -> bool>,
@@ -156,7 +156,7 @@ pub(crate) struct Hooks {
     pub follow: Rc<dyn Fn(SportsFollow, FollowState) -> BoxFuture<Option<SportsFollows>>>,
 }
 
-impl Default for Hooks {
+impl Default for SportsHooks {
     fn default() -> Self {
         Self {
             spawn: Rc::new(|task| drop(spawn(task))),
@@ -180,7 +180,7 @@ impl Default for Hooks {
 
 #[derive(Clone, Copy)]
 pub(crate) struct SportsStore {
-    hooks: Stored<Hooks>,
+    hooks: Stored<SportsHooks>,
     open: Signal<bool>,
     panel: Signal<Pane>,
     focus: Signal<Focus>,
@@ -207,7 +207,7 @@ impl SportsStore {
         use_context()
     }
 
-    pub(crate) fn new(hooks: Hooks, now: i64, today: Interval, window: Interval) -> Self {
+    pub(crate) fn new(hooks: SportsHooks, now: i64, today: Interval, window: Interval) -> Self {
         Self {
             hooks: stored(hooks),
             open: signal(false),
@@ -320,13 +320,13 @@ impl SportsStore {
         self.exploring.get()
     }
 
-    pub(crate) fn controls(self) -> &'static [Control] {
+    pub(crate) fn controls(self) -> &'static [SportsControl] {
         if self.exploring() {
-            &Control::EXPLORING
+            &SportsControl::EXPLORING
         } else if self.fixture_consent().is_some() {
-            &Control::WITH_FIXTURES
+            &SportsControl::WITH_FIXTURES
         } else {
-            &Control::BASE
+            &SportsControl::BASE
         }
     }
 
@@ -537,26 +537,26 @@ impl SportsStore {
         }
     }
 
-    pub(crate) fn control(self, control: Control) {
+    pub(crate) fn control(self, control: SportsControl) {
         match control {
-            Control::Details => {
+            SportsControl::Details => {
                 if let Some(event) = self.focus.get_untracked().event {
                     self.show_details(event, false);
                 }
             }
-            Control::Now => {
+            SportsControl::Now => {
                 self.select_group(self.focus.get_untracked().group);
                 self.reset_pan
                     .update(|reset| *reset = reset.wrapping_add(1));
             }
-            Control::Search => self.hooks.with(|hooks| (hooks.open_search)()),
-            Control::Scores => self.scores.update(|scores| {
+            SportsControl::Search => self.hooks.with(|hooks| (hooks.open_search)()),
+            SportsControl::Scores => self.scores.update(|scores| {
                 *scores = match scores {
                     Scores::Hidden => Scores::Visible,
                     Scores::Visible => Scores::Hidden,
                 };
             }),
-            Control::FixtureData => {
+            SportsControl::FixtureData => {
                 if let Some(enabled) = self.fixture_consent() {
                     if enabled {
                         self.cancel_pending_play();
@@ -567,7 +567,7 @@ impl SportsStore {
                     self.reload();
                 }
             }
-            Control::AddPlaylist => {
+            SportsControl::AddPlaylist => {
                 self.close();
                 self.hooks.with(|hooks| (hooks.add_playlist)());
             }
@@ -854,8 +854,8 @@ impl SportsStore {
     pub(crate) fn key(self, action: Action) {
         match action {
             Action::Back => return self.back(),
-            Action::OpenSearch => return self.control(Control::Search),
-            Action::JumpToNow => return self.control(Control::Now),
+            Action::OpenSearch => return self.control(SportsControl::Search),
+            Action::JumpToNow => return self.control(SportsControl::Now),
             _ => {}
         }
         match self.pane() {
@@ -864,7 +864,7 @@ impl SportsStore {
                 Action::MoveRight => self.move_game(Move::Right),
                 Action::MoveUp | Action::PageUp => self.move_game(Move::Up),
                 Action::MoveDown | Action::PageDown => self.move_game(Move::Down),
-                Action::ShowMenu => self.control(Control::Details),
+                Action::ShowMenu => self.control(SportsControl::Details),
                 Action::Select => self.activate_focused(),
                 Action::ShowGroups | Action::ToggleGroups => self.panel.set(Pane::Groups),
                 _ => {}
@@ -1019,11 +1019,11 @@ mod tests {
             let observed = Rc::clone(&plays);
             let window = Interval::new(0, 300).unwrap();
             let store = SportsStore::new(
-                Hooks {
+                SportsHooks {
                     play: Rc::new(move |option, intent| {
                         observed.borrow_mut().push((option, intent))
                     }),
-                    ..Hooks::default()
+                    ..SportsHooks::default()
                 },
                 120,
                 window,
@@ -1098,12 +1098,12 @@ mod tests {
             let observed = Rc::clone(&additions);
             let window = Interval::new(0, 300).unwrap();
             let store = SportsStore::new(
-                Hooks {
+                SportsHooks {
                     can_add_to_multiview: Rc::new(move |option| {
                         allowed.get() && option.channel.channel != "first"
                     }),
                     add_to_multiview: Rc::new(move |option| observed.borrow_mut().push(option)),
-                    ..Hooks::default()
+                    ..SportsHooks::default()
                 },
                 120,
                 window,
@@ -1185,7 +1185,7 @@ mod tests {
             let saved_key = key.clone();
             let schedule = Interval::new(0, 300).unwrap();
             let store = SportsStore::new(
-                Hooks {
+                SportsHooks {
                     spawn: Rc::new(move |future| enqueue.borrow_mut().push(future)),
                     play: Rc::new(|_, _| panic!("reminders cannot start playback")),
                     remind: Rc::new(move |event, edit| {
@@ -1204,7 +1204,7 @@ mod tests {
                         };
                         Box::pin(async move { Some(preferences) })
                     }),
-                    ..Hooks::default()
+                    ..SportsHooks::default()
                 },
                 120,
                 schedule,

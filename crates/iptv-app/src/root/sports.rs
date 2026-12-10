@@ -21,7 +21,7 @@ use crate::root::sports_tune::{SportsPlaybackAction, SportsTuning};
 use crate::stores::chrome::{ChromeCommand, ChromeStore};
 use crate::stores::guide::{GuideCommand, GuideStore};
 use crate::stores::shared::SharedStore;
-use crate::stores::sports::{Choice, Hooks, PlaybackIntent, Snapshot, SportsStore};
+use crate::stores::sports::{Choice, PlaybackIntent, Snapshot, SportsHooks, SportsStore};
 use crate::stores::window::WindowSet;
 
 const HOURS: i64 = 3600;
@@ -198,7 +198,7 @@ pub(crate) fn install(runtime: Rc<iptv_runtime::Runtime>) -> Option<SportsRoute>
     let dismiss_runtime = Rc::clone(&runtime);
     let reminder_runtime = Rc::clone(&runtime);
     let fixture_runtime = Rc::clone(&runtime);
-    let hooks = Hooks {
+    let hooks = SportsHooks {
         spawn: Rc::new(crate::wiring::tasks::spawn_in_app),
         play: Rc::new(move |option, action| {
             let rejected_key = option.event.clone();
@@ -612,7 +612,7 @@ mod tests {
             );
             let viewport = crate::kit::viewport::provide(Size::new(px(1280.0), px(720.0)));
             let window = Interval::new(0, 300).unwrap();
-            let sports = SportsStore::new(Hooks::default(), 120, window, window);
+            let sports = SportsStore::new(SportsHooks::default(), 120, window, window);
             let route = SportsRoute {
                 store: sports,
                 guide,
@@ -664,7 +664,7 @@ mod tests {
         let observed = Rc::clone(&queries);
         let (owner, (store, clock)) = nsh_core::element::create_root(|| {
             let (today, window) = limits(120).unwrap();
-            let store = SportsStore::new(Hooks::default(), 120, today, window);
+            let store = SportsStore::new(SportsHooks::default(), 120, today, window);
             let clock = signal(120);
             let minute = computed(move || clock.get());
             let active = computed(|| true);

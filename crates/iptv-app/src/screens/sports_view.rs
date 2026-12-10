@@ -18,8 +18,8 @@ use crate::kit::list_rows::{self, Mark};
 use crate::kit::scale::Scale;
 use crate::kit::sports_words::{event_time, league_name, sport_title, watch_label};
 use crate::stores::sports::{
-    Choice, Control, DetailsAction, Pane, PlaybackIntent, ReminderEdit, SportsStore, details_index,
-    is_upcoming,
+    Choice, DetailsAction, Pane, PlaybackIntent, ReminderEdit, SportsControl, SportsStore,
+    details_index, is_upcoming,
 };
 use crate::theme::{BRIGHT_TEXT, RADIUS, TEXT_SECONDARY_ALPHA};
 use crate::tint;
@@ -568,18 +568,18 @@ pub(super) fn group_label(group: &GroupKey) -> String {
     }
 }
 
-fn control_label(control: Control, store: SportsStore) -> &'static str {
+fn control_label(control: SportsControl, store: SportsStore) -> &'static str {
     match control {
-        Control::Details => tr("Game details"),
-        Control::Now => tr("Now"),
-        Control::Search => tr("Search"),
-        Control::Scores if store.scores() == Scores::Visible => tr("Hide scores"),
-        Control::Scores => tr("Show scores"),
-        Control::FixtureData if store.fixture_consent() == Some(true) => {
+        SportsControl::Details => tr("Game details"),
+        SportsControl::Now => tr("Now"),
+        SportsControl::Search => tr("Search"),
+        SportsControl::Scores if store.scores() == Scores::Visible => tr("Hide scores"),
+        SportsControl::Scores => tr("Show scores"),
+        SportsControl::FixtureData if store.fixture_consent() == Some(true) => {
             tr("Turn off NBA fixture data")
         }
-        Control::FixtureData => tr("Turn on NBA fixture data"),
-        Control::AddPlaylist => tr("Add a playlist"),
+        SportsControl::FixtureData => tr("Turn on NBA fixture data"),
+        SportsControl::AddPlaylist => tr("Add a playlist"),
     }
 }
 

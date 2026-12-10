@@ -14,7 +14,7 @@ use nsh_core::prelude::*;
 use crate::{
     kit::facts::{Kit, TouchHook},
     screens::sports_view::{self, Preview},
-    stores::sports::{Choice, Hooks, Snapshot, SportsStore},
+    stores::sports::{Choice, Snapshot, SportsHooks, SportsStore},
 };
 
 const HOUR: i64 = 3600;
@@ -26,7 +26,7 @@ pub(super) fn mount(kit: Kit, touch: TouchHook) -> impl IntoElement {
     let league = LeagueKey("nba".to_owned());
     let window = interval(NOW - 90 * 60, NOW + 3 * DAY + 4 * HOUR);
     let today = interval(NOW - HOUR, NOW + 6 * HOUR);
-    let store = SportsStore::new(Hooks::default(), NOW, today, window);
+    let store = SportsStore::new(SportsHooks::default(), NOW, today, window);
     let fixture = [
         (
             "northport-lake",

@@ -20,7 +20,7 @@ use crate::sports_ui::{
     SceneGroup, SceneHeader, ScenePreview, SportsSceneAction, SportsSceneSnapshot,
 };
 use crate::stores::sports::{
-    Control, DetailsAction, Pane, PlaybackIntent, SportsStore, details_index,
+    DetailsAction, Pane, PlaybackIntent, SportsControl, SportsStore, details_index,
 };
 use crate::theme::RESTING_ALPHA;
 
@@ -29,7 +29,7 @@ enum Press {
     HeaderBack,
     DialogBack(EventKey, SceneDialogKind),
     Group(GroupKey),
-    Control(Control, Option<EventKey>),
+    Control(SportsControl, Option<EventKey>),
     Next(EventKey),
     Refresh,
     Details(EventKey, DetailsAction),
@@ -236,7 +236,7 @@ fn project(
             .copied()
             .enumerate()
             .map(|(index, control)| {
-                let event = (control == Control::Details)
+                let event = (control == SportsControl::Details)
                     .then(|| focus.event.clone())
                     .flatten();
                 view.action(
