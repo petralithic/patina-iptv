@@ -120,6 +120,8 @@ internal class CaptionChannels(
     inner class Reader internal constructor(
         private val generation: Int,
     ) {
+        private var textServices = 0
+
         /**
          * One sample of `cc_data` as Media3's caption readers write it: 3
          * bytes per pair (marker bits, `cc_valid`, `cc_type`, then the two
@@ -137,13 +139,25 @@ internal class CaptionChannels(
             val end = minOf(offset + length, data.size) - 2
             while (i < end) {
                 val head = data[i].toInt()
-                val first = data[i + 1].toInt() and 0x7f
-                val second = data[i + 2].toInt() and 0x7f
+                val high = data[i + 1].toInt() and 0xff
+                val low = data[i + 2].toInt() and 0xff
                 i += 3
                 val type = head and 0x03
                 if (head and 0x04 == 0 || type > 1) continue
+                if (high.countOneBits() % 2 == 0 || low.countOneBits() % 2 == 0) continue
+                val first = high and 0x7f
+                val second = low and 0x7f
                 if (first !in 0x10..0x1f || second !in 0x20..0x7f) continue
-                mark(1 + 2 * type + if (first and 0x08 != 0) 1 else 0)
+                val channel = 1 + 2 * type + if (first and 0x08 != 0) 1 else 0
+                val bit = 1 shl channel
+                val command = first and 0x17
+                if (command == 0x14 || command == 0x15) {
+                    when (second) {
+                        0x2a, 0x2b -> textServices = textServices or bit
+                        0x20, in 0x25..0x27, 0x29, 0x2f -> textServices = textServices and bit.inv()
+                    }
+                }
+                if (textServices and bit == 0) mark(channel)
             }
         }
 
@@ -159,7 +173,7 @@ internal class CaptionChannels(
     }
 }
 
-/** [output] with each offered caption track's samples read by [reader] on their way. */
+/** [output] with a tap on the shared caption samples. */
 @OptIn(UnstableApi::class)
 internal class CaptionExtractorOutput(
     private val output: ExtractorOutput,
@@ -183,11 +197,12 @@ private class CaptionTrackOutput(
     private val track: TrackOutput,
     private val reader: CaptionChannels.Reader,
 ) : TrackOutput {
-    /** Whether this is one of [ClosedCaptions.formats]. */
-    private var offered = false
+    private var inspect = false
 
     override fun format(format: Format) {
-        offered = ClosedCaptions.offered(format) != null
+        // Media3 sends the same A/53 pairs to all four offered tracks.
+        // Read them once so text mode follows the actual sample order.
+        inspect = ClosedCaptions.offered(format) == 1
         track.format(format)
     }
 
@@ -205,7 +220,7 @@ private class CaptionTrackOutput(
         length: Int,
         sampleDataPart: Int,
     ) {
-        if (offered && sampleDataPart == TrackOutput.SAMPLE_DATA_PART_MAIN) {
+        if (inspect && sampleDataPart == TrackOutput.SAMPLE_DATA_PART_MAIN) {
             reader.read(data.data, data.position, length)
         }
         track.sampleData(data, length, sampleDataPart)

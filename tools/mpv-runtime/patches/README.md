@@ -43,3 +43,17 @@ fetched.
 The pinned libxml2 tarball already carries its release version. Its Meson
 recipe uses that version directly so the offline build needs no Git executable
 and does not inherit a Git description from the surrounding workspace.
+
+
+## CEA-608 caption services
+
+The mpv patch routes the A/53 caption pairs produced by each video decoder
+to separate subtitle tracks for CC1 through CC4. Tracks appear on the
+first addressed pair of each service. The decoder wrapper resets the field
+and channel routing state when it resets the video decoder. Each track
+uses FFmpeg's existing EIA-608 subtitle decoder.
+
+The Windows, Linux, and macOS recipes apply the patch to their common mpv
+source. The published runtime manifests need to select new builds before
+the change reaches packaged apps. The candidate smoke test uses synthetic
+fixtures with four services, two services, and no captions.

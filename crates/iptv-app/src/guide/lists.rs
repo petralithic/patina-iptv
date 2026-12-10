@@ -260,9 +260,6 @@ pub struct Kept {
     key: Option<String>,
     focus: Focus,
     player: Option<KeptPlayerList>,
-    /// The guide had no channels yet: the new catalog opens it
-    /// ([`opening_list`]), whatever was pressed meanwhile.
-    opening: bool,
 }
 
 /// Resolve old rows against the catalog that built the list, which the
@@ -288,7 +285,6 @@ fn keep_list(focus: Focus, list: Rc<ChannelList>, catalog: Rc<dyn Schedule>) -> 
         key: (!owed).then(|| view.channel_key(focus.channel)).flatten(),
         focus,
         player: None,
-        opening: view.catalog().channel_count() == 0,
     }
 }
 
@@ -326,11 +322,7 @@ pub(crate) fn restore(ui: nsh_core::prelude::Owner, mut kept: Kept, catalog: Rc<
     let settings = crate::wiring::settings_wiring::read(ui);
     let entries = entries_with(category_preferences(&settings), &*catalog);
     let favorites = crate::guide::favorites::favorite_channels();
-    let opening = if kept.opening {
-        Opening::Pending
-    } else {
-        opening
-    };
+
     let opened = opening == Opening::Pending
         && settings.choice(keys::PLAYLIST_OPENS, &Target::Global) == "favorites"
         && opening_list(&mut kept, &*catalog, &favorites, entries);
@@ -507,14 +499,22 @@ pub fn resumed(ui: nsh_core::prelude::Owner, channel: usize, group: Option<&str>
 /// usual place.
 fn into_resume_list(ui: nsh_core::prelude::Owner, channel: usize, group: Option<&str>) -> bool {
     let catalog = crate::wiring::runtime_owner::schedule();
+    let entries = entries_in(ui, &*catalog);
     // The resumed channel decides the startup list. When the guide opened
-    // on Favorites without it, it goes back to All channels.
-    let opening = crate::root::guide::settle_opening(ui, channel);
+    // on Favorites without it, it goes back to All channels; with that
+    // category hidden, to the channel's own group, as [`listed`] finds it.
+    let opening = crate::root::guide::settle_opening(ui, channel).map(|entry| {
+        if entries.position(entry).is_some() {
+            entry
+        } else {
+            group_of(&*catalog, channel).map_or(entry, |g| Entry::Group(g).index())
+        }
+    });
     let Some(entry) = resume_entry(
         channel,
         &*catalog,
         &crate::guide::favorites::favorite_channels(),
-        entries_in(ui, &*catalog).position(FAVORITES).is_some(),
+        entries.position(FAVORITES).is_some(),
         group,
     )
     .or(opening) else {

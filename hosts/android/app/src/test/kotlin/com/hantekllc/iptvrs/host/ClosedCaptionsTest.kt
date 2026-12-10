@@ -63,6 +63,25 @@ class ClosedCaptionsTest {
     }
 
     @Test
+    fun badParityAndTextModeDoNotAdvertiseCaptions() {
+        val captions = CaptionChannels {}
+        val reader = captions.reader()
+        val text =
+            bytes(
+                pair(0, 0x1c, 0x2b), // CC2 resumes the separate text service
+                pair(0, 0x1c, 0x60), // its preamble does not resume captions
+                pair(1, 0x1d, 0x20).let { listOf(it[0], it[1] xor 0x80, it[2]) },
+            )
+        reader.read(text, 0, text.size)
+        assertFalse(captions.carries(2))
+        assertFalse(captions.carries(4))
+
+        val caption = bytes(pair(0, 0x1c, 0x20)) // resumes caption loading
+        reader.read(caption, 0, caption.size)
+        assertEquals(listOf(2), (1..4).filter { captions.carries(it) })
+    }
+
+    @Test
     fun eachChannelIsFoundOnceAndAResetForgetsThem() {
         var found = 0
         val captions = CaptionChannels { found++ }
@@ -236,10 +255,14 @@ class ClosedCaptionsTest {
         // Nothing carried: none listed.
         assertEquals(listOf(null, null, null, null), read.map { ClosedCaptions.textLabel(it, captions) })
 
-        // The wrapper reads MPEG-2's tracks too: CC3 control codes list CC3.
-        val track = CaptionExtractorOutput(Output(), captions.reader()).track(1, C.TRACK_TYPE_TEXT)
-        track.format(read[2])
-        write(track, bytes(pair(1, 0x15, 0x20)))
+        // Media3 sends the same MPEG-2 caption sample to all four offered tracks.
+        val output = CaptionExtractorOutput(Output(), captions.reader())
+        val sample = bytes(pair(1, 0x15, 0x20))
+        read.forEachIndexed { index, format ->
+            val track = output.track(index, C.TRACK_TYPE_TEXT)
+            track.format(format)
+            write(track, sample)
+        }
         assertEquals(listOf(null, null, "CC3", null), read.map { ClosedCaptions.textLabel(it, captions) })
 
         // A declared CEA-608 track with other initialization data is no offered one.
