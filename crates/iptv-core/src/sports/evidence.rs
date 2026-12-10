@@ -136,3 +136,6 @@ pub fn classify(event: &Event, evidence: &Evidence, now: i64) -> WatchStatus {
         None => WatchStatus::Possible,
     }
 }
+
+#[cfg(test)]
+mod tests;
