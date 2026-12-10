@@ -565,9 +565,9 @@ A store owns one feature's state and is the only writer of it.
 | `KeyboardPort` | Dismiss the on-screen keyboard | `LiveKeyboardPort` (`kit::input::dismiss_keyboard`) |
 | `ClipboardPort` | Read plain text from the platform clipboard | `LiveClipboardPort` (`nsh_core::prelude::clipboard_string`) |
 
-The stores and the limits on their public APIs are listed in
-[`converted-stores.tsv`](../crates/iptv-app/tests/app/architecture-data/converted-stores.tsv)
-and its sibling files.
+The architecture checks discover conventionally named store, page and port
+files. The [records README](../crates/iptv-app/tests/app/architecture-data/README.md)
+describes the ownership overrides and public API limits.
 
 ### Views
 
@@ -734,7 +734,7 @@ and [two-root tests](../crates/iptv-app/tests/app/two_roots.rs).
 | To | Edit |
 | --- | --- |
 | Change what a screen draws | Its view file. |
-| Add a feature | The store in `stores/`, its field in `MainStores` (and in `shared_stores!` if a secondary window needs it), its construction in `shell/app.rs`, its entry points in `root/`, and its row in `converted-stores.tsv`. |
+| Add a feature | The store in `stores/`, its field in `MainStores` (and in `shared_stores!` if a secondary window needs it), its construction in `shell/app.rs`, and its entry points in `root/`. |
 | Change a feature's state or its rules | Its store in `stores/`. If the rule has no toolkit in it and the bridge needs it too, the holder in `iptv-presentation`. |
 | Call the runtime or the host from a feature | Add a method to the store's port trait. Implement it in `shell/ports/` and in `stores/fakes/`. |
 | Let one feature read or trigger another | Add a hook to the consuming store. Fill it where the window is assembled: `shell/app.rs`, or a `hooks(owner)` function in `root/`. |
@@ -744,13 +744,10 @@ and [two-root tests](../crates/iptv-app/tests/app/two_roots.rs).
 | Add a context menu item | `iptv-presentation/src/menu.rs`, `stores/menu.rs` and `root/menu.rs`. |
 | Ask a platform fact | The `host` facade. No platform `cfg` outside it. |
 
-Most shell edits change one of the exact lists described in
-[How the boundaries are checked](#how-the-boundaries-are-checked): a new
-entry point, a new call into `root/`, a new dependency between features.
-The `architecture::` tests then fail until the record is updated on
-purpose. The
+When a shell edit changes a source inventory, run bless mode from the
 [records README](../crates/iptv-app/tests/app/architecture-data/README.md)
-has the commands.
+and review the diff. New exceptions to the boundaries require an explicit
+review.
 
 ### How the shell is tested
 
@@ -908,21 +905,15 @@ adapters own platform I/O.
 | The runtime depends on and names only its listed crates, and no toolkit, shell or player | `iptv-runtime/tests/it/architecture.rs` |
 | No file under `iptv-app/src/`, tests included, names the store adapter or handles a `RuntimeEvent` variant. The exceptions are the browser host (`host/web`, with `store.rs` its point of use) for the adapter, and `wiring/runtime_events.rs` with its test module for events. | [`shell_boundary.rs`](../crates/iptv-runtime/tests/it/shell_boundary.rs) |
 | The host owns platform configuration and clocks. Store signals stay private. The records hold each store's API budget, window access, the functions that take an `Owner`, calls into `root/`, direct runtime calls, and the shell's process statics. | [Architecture tests](../crates/iptv-app/tests/app/architecture/) against the [checked-in records](../crates/iptv-app/tests/app/architecture-data/) |
-| Every dependency from one feature to another is on a list | The scanner in [`architecture/round_two/`](../crates/iptv-app/tests/app/architecture/round_two/) records crossings, wiring, root functions, port calls, absence answers and shipped lines, and must reproduce the checked-in lists |
+| Per-tree counts for ambient service calls, root calls, owner and UI parameters, external signal writes and runtime references only shrink | Architecture ratchets against the checked-in limits |
+| Mechanical inventories reflect the source | The architecture tests scan and refresh inventories with `IPTV_ARCHITECTURE_BLESS=1` |
 
-The lists in those tests are exact: a new name fails until it is added on
-purpose, and an unused entry fails until it is removed. The
-[records README](../crates/iptv-app/tests/app/architecture-data/README.md)
-explains the format and how to update a record.
-
-Two kinds of count sit on top of the lists. The per-tree limits (functions
-that take an `Owner`, calls into `root/`, direct runtime calls, view
-references to the runtime or settings, imports between feature trees) are
-enforced: a count may fall and may not rise. The counts of dependencies
-between pairs of features are reported and not enforced. CI runs
+The [records README](../crates/iptv-app/tests/app/architecture-data/README.md)
+has the update commands. Store ownership, reviewed exceptions and ratchets
+remain in the architecture tests. CI runs
 [`coupling-report.py`](../tools/ci/coupling-report.py) on a PR's head and
-its merge base and attaches both sets of figures, so a reviewer reads what
-a change removed, what it added and what it only rerouted.
+merge base and attaches both sets of figures. The scanner reports changes in
+feature dependencies, owner pairs and other coupling metrics for review.
 
 ## Where the code departs from the rules
 
