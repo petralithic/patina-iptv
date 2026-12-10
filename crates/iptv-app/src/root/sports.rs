@@ -2,7 +2,7 @@
 
 mod reminders;
 
-pub(crate) use reminders::{bind as bind_reminders, deliver as deliver_reminder};
+pub(crate) use reminders::deliver as deliver_reminder;
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -179,7 +179,6 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     };
     let (guide, search, shared, wizard) =
         (stores.guide, stores.search, stores.shared, stores.wizard);
-    install_reviewed_nba_provider(&runtime);
     let watch_enabled = watch_enabled();
     let index = signal(None::<Rc<SportsSnapshot>>);
     provide_context(SearchIndex(index));
@@ -197,7 +196,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     let reminder_runtime = Rc::clone(&runtime);
     let fixture_runtime = Rc::clone(&runtime);
     let hooks = Hooks {
-        spawn: Rc::new(|task| crate::wiring::tasks::spawn_in_app(task)),
+        spawn: Rc::new(crate::wiring::tasks::spawn_in_app),
         play: Rc::new(move |option, action| {
             let rejected_key = option.event.clone();
             let origin = owner.with(|store| store.map(SportsStore::focus));
@@ -310,10 +309,6 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         }),
     };
     let store = SportsStore::new(hooks, now, today, window);
-    store.configure_fixtures(
-        runtime.sports_fixture_provider_supported(),
-        runtime.sports_fixtures_enabled(),
-    );
     owner.with(|value| *value = Some(store));
     provide_context(store);
     effect(move || wizard.update_explore_sports(explore_offered(ui)));
@@ -508,6 +503,19 @@ fn install_reviewed_nba_provider(runtime: &iptv_runtime::Runtime) {
     {
         let _ = runtime.set_espn_nba_endpoints(Some(endpoints));
     }
+}
+
+/// Binds providers after the runtime has opened the service owner.
+pub(crate) fn bind_runtime(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) {
+    let Some(store) = store(ui) else { return };
+    install_reviewed_nba_provider(&runtime);
+    #[cfg(feature = "test-support")]
+    crate::test_support::sports_fixture::install_for_setup(&runtime);
+    store.configure_fixtures(
+        runtime.sports_fixture_provider_supported(),
+        runtime.sports_fixtures_enabled(),
+    );
+    reminders::bind(ui, runtime);
 }
 
 fn bind_clock(store: SportsStore, active: Memo<bool>, clock: Memo<i64>) -> Memo<i64> {

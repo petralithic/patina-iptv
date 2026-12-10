@@ -107,7 +107,7 @@ pub(crate) fn start(ui: Owner, diagnostics: StorageGuard, startup_pending: Signa
         });
     }
     runtime().start_services();
-    crate::root::sports::bind_reminders(ui, Rc::clone(&shutdown.runtime));
+    crate::root::sports::bind_runtime(ui, Rc::clone(&shutdown.runtime));
     crate::root::recordings::bind(ui);
 
     // On engine exit, run explicit shutdown while the reactive graph is still

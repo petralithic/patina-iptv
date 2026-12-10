@@ -134,13 +134,15 @@ impl DetailsAction {
 
 type ReminderEditor = Rc<dyn Fn(EventKey, ReminderEdit) -> BoxFuture<Option<Vec<Reminder>>>>;
 
+type PlayingLookup = Rc<dyn Fn(&WatchOption) -> Option<PlaybackIntent>>;
+
 pub(crate) struct Hooks {
     pub spawn: Rc<dyn Fn(BoxFuture<()>)>,
     pub play: Rc<dyn Fn(WatchOption, PlaybackIntent)>,
     pub can_add_to_multiview: Rc<dyn Fn(&WatchOption) -> bool>,
     pub add_to_multiview: Rc<dyn Fn(WatchOption)>,
     pub switch: Rc<dyn Fn(WatchOption)>,
-    pub playing: Rc<dyn Fn(&WatchOption) -> Option<PlaybackIntent>>,
+    pub playing: PlayingLookup,
     pub cancel_play: Rc<dyn Fn()>,
     pub open_search: Rc<dyn Fn()>,
     pub return_search: Rc<dyn Fn()>,
