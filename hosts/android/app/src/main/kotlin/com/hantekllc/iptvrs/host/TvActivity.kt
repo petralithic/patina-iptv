@@ -20,9 +20,9 @@ import com.longbridge.nsh.NshView
 import dev.nshtv.RemoteKeys
 
 /**
- * The Android host: mirrors NSH's AppActivity for a Rust app, and registers
- * the app's native components before the Rust root mounts. Its players stop
- * while it is stopped (Home, another app, the screen off) and reopen when
+ * The Android host registers the app's native components before starting
+ * either packaged entry point. Its players stop while the activity is
+ * stopped (Home, another app, the screen off) and reopen when
  * it starts again ([PlayerComponent.background]); nothing plays in the
  * background. It runs full screen (immersive): no status or navigation bar
  * until a swipe from the edge shows them for a moment.
@@ -108,9 +108,17 @@ open class TvActivity : Activity() {
         immersive()
         nsh.handleNotificationIntent(intent)
         if (state == null) nsh.handleUrlSchemeIntent(intent)
-        nsh.runRustApp("nsh")
         hostMounted = true
-        mark("rust app started")
+        if (assets.list("nsh").orEmpty().contains("bundle.nshc")) {
+            if (!nsh.loadAssetBundle("nsh")) {
+                finish()
+                return
+            }
+            mark("mixed app started")
+        } else {
+            nsh.runRustApp("nsh")
+            mark("rust app started")
+        }
     }
 
     /**
