@@ -56,8 +56,25 @@ player	playback	PlayerHooks::surface_rect	PlayerHooks::surface_rect
 recordings	guide	RecordingsHooks::now_minute	RecordingsHooks::now_minute
 search	guide	SearchHooks::now_minute	SearchHooks::now_minute
 search	shared	SearchHooks::show_history	SearchHooks::show_history
+search	sports	SearchHooks::open_sports_event	SearchHooks::open_sports_event
+search	sports	SearchHooks::sports_matches	SearchHooks::sports_matches
+search	sports	SearchHooks::sports_offered	SearchHooks::sports_offered
 settings	guide	SettingsHooks::format_timestamp	SettingsHooks::format_timestamp
+stores	unresolved	SportsHooks::add_to_multiview	SportsHooks::add_to_multiview
+stores	unresolved	SportsHooks::can_add_to_multiview	SportsHooks::can_add_to_multiview
+stores	unresolved	SportsHooks::cancel_play	SportsHooks::cancel_play
+stores	unresolved	SportsHooks::dismiss	SportsHooks::dismiss
+stores	unresolved	SportsHooks::follow	SportsHooks::follow
+stores	unresolved	SportsHooks::play::Live (PlaybackIntent)	SportsHooks::play
+stores	unresolved	SportsHooks::play::StartOver (PlaybackIntent)	SportsHooks::play
+stores	unresolved	SportsHooks::playing	SportsHooks::playing
+stores	unresolved	SportsHooks::remind::Cancel (ReminderEdit)	SportsHooks::remind
+stores	unresolved	SportsHooks::remind::Set (ReminderEdit)	SportsHooks::remind
+stores	unresolved	SportsHooks::spawn	SportsHooks::spawn
+stores	unresolved	SportsHooks::switch	SportsHooks::switch
 updates	guide	UpdatesHooks::format_timestamp	UpdatesHooks::format_timestamp
 updates	shell	UpdatesHooks::no_other_overlay_open	UpdatesHooks::no_other_overlay_open
 vod	playback	VodHooks::where_watched	VodHooks::where_watched
 vod	shared	VodHooks::source_vods	VodHooks::source_vods
+wizard	sports	WizardHooks::explore_sports	WizardHooks::explore_sports
+wizard	sports	WizardHooks::sports_available	WizardHooks::sports_available

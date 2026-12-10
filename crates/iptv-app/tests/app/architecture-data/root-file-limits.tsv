@@ -25,6 +25,9 @@ root/remote_editor.rs	2	0	1
 root/search.rs	11	0	9
 root/settings_screen.rs	8	0	6
 root/shared.rs	25	0	23
+root/sports.rs	12	0	0
+root/sports/reminders.rs	5	0	0
+root/sports_tune.rs	10	0	0
 root/updates.rs	8	0	7
 root/vod.rs	7	0	2
 root/wizard.rs	3	0	3

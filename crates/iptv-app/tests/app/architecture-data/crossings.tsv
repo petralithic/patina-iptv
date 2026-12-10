@@ -838,6 +838,32 @@ recordings	shell	Overlay::Recordings.accessibility_covered	argument
 remote_editor	chrome	touched	argument
 remote_editor	shared	settings_version	trigger
 remote_editor	shell	Overlay::RemoteEditor.accessibility_covered	argument
+screens	stores	activate_focused	method
+screens	stores	back	method
+screens	stores	choices	method
+screens	stores	control	method
+screens	stores	controls	method
+screens	stores	details_action	method
+screens	stores	details_actions	method
+screens	stores	event	method
+screens	stores	exploring	method
+screens	stores	fixture_consent	method
+screens	stores	focus	method
+screens	stores	focus_event	method
+screens	stores	group_events	method
+screens	stores	groups	method
+screens	stores	jump_to_next	method
+screens	stores	load_state	method
+screens	stores	now	method
+screens	stores	pan_reset	method
+screens	stores	pane	method
+screens	stores	play	method
+screens	stores	refresh_guide	method
+screens	stores	scores	method
+screens	stores	select_group	method
+screens	stores	show_details	method
+screens	stores	snapshot	method
+screens	stores	window	method
 search	chrome	apply::ChromeCommand::ApplyMode	closure-body
 search	chrome	mode	trigger
 search	chrome	mode_untracked	closure-body
@@ -856,6 +882,9 @@ search	shared	SearchHooks::show_history	callback
 search	shared	data_version	callback
 search	shared	favorites	callback
 search	shell	Overlay::Search.accessibility_covered	argument
+search	sports	SearchHooks::open_sports_event	callback
+search	sports	SearchHooks::sports_matches	callback
+search	sports	SearchHooks::sports_offered	callback
 settings	backup	export	enum-variant
 settings	backup	pickers	callback
 settings	backup	probe_pickers	enum-variant
@@ -983,7 +1012,6 @@ shell	guide	favorites::reset	method
 shell	guide	favorites::toggle	method
 shell	guide	focus.group	fact
 shell	guide	focus.hint	fact
-shell	guide	focus_channel	method
 shell	guide	focus_pane	method
 shell	guide	grid::guide	method
 shell	guide	grid::keys::apply	method
@@ -1201,6 +1229,7 @@ shell	remote_editor	is_open	method
 shell	remote_editor	key	method
 shell	remote_editor	on_settings_changed	method
 shell	runtime	schedule	method
+shell	screens	sports_view::layer	method
 shell	search	apply	method
 shell	search	hooks	workflow
 shell	search	is_open	method
@@ -1227,6 +1256,7 @@ shell	shared	now_ms	method
 shell	shared	settings_version	method
 shell	shared	share_from	method
 shell	shared	theme	method
+shell	sports	install	workflow
 shell	updates	back	method
 shell	updates	bind	method
 shell	updates	dismiss_notice	method
@@ -1250,6 +1280,26 @@ shell	wizard	is_open_untracked	method
 shell	wizard	key	method
 shell	wizard	open_add	method
 shell	wizard	set_pickers	method
+stores	navigation	guide_sources	closure-body
+stores	search	on_left_sports	callback
+stores	search	open	callback
+stores	search	search_again	callback
+stores	shared	library_shown_untracked	closure-body
+stores	unresolved	SportsHooks::add_to_multiview	callback
+stores	unresolved	SportsHooks::can_add_to_multiview	callback
+stores	unresolved	SportsHooks::cancel_play	callback
+stores	unresolved	SportsHooks::dismiss	callback
+stores	unresolved	SportsHooks::follow	callback
+stores	unresolved	SportsHooks::play::Live (PlaybackIntent)	enum-variant
+stores	unresolved	SportsHooks::play::StartOver (PlaybackIntent)	enum-variant
+stores	unresolved	SportsHooks::playing	callback
+stores	unresolved	SportsHooks::remind::Cancel (ReminderEdit)	enum-variant
+stores	unresolved	SportsHooks::remind::Set (ReminderEdit)	enum-variant
+stores	unresolved	SportsHooks::spawn	callback
+stores	unresolved	SportsHooks::switch	callback
+stores	wizard	is_open	closure-body
+stores	wizard	open_add	closure-body
+stores	wizard	send	closure-body
 updates	chrome	back_controls	callback
 updates	chrome	touched	argument
 updates	guide	UpdatesHooks::format_timestamp	callback
@@ -1333,13 +1383,20 @@ wizard	chrome	touched	argument
 wizard	device_sync	is_open	trigger
 wizard	device_sync	open_import	callback
 wizard	live_tune	enforce	return-value
+wizard	navigation	guide_sources	effect
 wizard	parental	request	return-value
 wizard	playback	external_player::cancel_pending	return-value
 wizard	playlists	close	closure-body
+wizard	search	on_left_sports	effect
+wizard	search	open	effect
+wizard	search	search_again	effect
 wizard	settings	close	closure-body
 wizard	shared	data_version	trigger
 wizard	shared	library_activity	trigger
 wizard	shared	library_all	trigger
 wizard	shared	library_shown	trigger
+wizard	shared	library_shown_untracked	effect
 wizard	shell	Overlay::Wizard.accessibility_covered	argument
 wizard	shell	back::ask_before_leaving	callback
+wizard	sports	WizardHooks::explore_sports	callback
+wizard	sports	WizardHooks::sports_available	callback
