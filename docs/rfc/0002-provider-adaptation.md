@@ -9,15 +9,15 @@
 ## 1. Problem
 
 Every provider encodes the same facts differently. A spike against one real
-lineup (several thousand channels, a 5-day XMLTV guide, ESPN schedules for Dec 9–12)
+lineup (several thousand channels, a multi-day XMLTV guide and ESPN schedules)
 found these conventions, none of which appear in the XMLTV metadata:
 
 | Convention (synthetic examples) | What it means | Shipped matcher |
 |---|---|---|
 | `Northport @ Lake City  ᴸᶦᵛᵉ`, `… ᴺᵉʷ` | Live/new flags are superscript text in the title; an unmarked airing of the same game later is a replay. No `<category>`, `<live/>` or `<previously-shown/>` anywhere. | Flags folded away; every airing `Unknown`, never live |
 | `League : Away at Home ᴸᶦᵛᵉ` | League name, ` : `, then the matchup | League prefix not recognized with ` : ` |
-| Team channels `US : NBA NORTHPORT` with filler `No Game Today` / `Next Game: A @ B on 2026-12-12 at 07:00PM EST` | One channel per team; the game itself is `A @ B ᴸᶦᵛᵉ`; filler names the *next* game days ahead | `@` is not a separator; filler would look like a game |
-| Numbered event slots `SPORTS+ EVENT 033` with daily titles `Red Harbor vs. Pine Hill`, filler `NEXT EVENT STARTS AT 11:00 AM ET`, `TODAYS EVENT HAS ENDED` | Pop-up channels; titles carry the game, no league | No league → not a sports listing |
+| Team channels `DEMO : NBA NORTHPORT` with filler `No Game Today` / `Next Game: A @ B on 2026-12-12 at 07:00PM EST` | One channel per team; the game itself is `A @ B ᴸᶦᵛᵉ`; filler names the *next* game days ahead | `@` is not a separator; filler would look like a game |
+| Numbered event slots `ARENA+ EVENT 018` with daily titles `Red Harbor vs. Pine Hill`, filler `Next event starts at 09:30 AM ET`, `Today's event has ended` | Pop-up channels; titles carry the game, no league | No league → not a sports listing |
 | `CUP : CONTINENTAL GAME 03` with `ᴸᶦᵛᵉ North London vs Royal Capital` | Competition slots | Flag prefix breaks parsing |
 
 **Shipped matcher on this provider: 0 confirmed airings and 0 automatic
@@ -27,12 +27,12 @@ Variation is not only *between* providers. This one lineup resells guides
 from several upstream sources, each with its own grammar. The same game
 appeared as:
 
-- `North London v Royal Capital` (UK);
-- `North London - Royal Capital` (Italy);
-- `Continental Cup 26/27: NLD v RCA` (a pan-African feed, with the teams spelled out
+- `North London v Royal Capital`;
+- `North London - Royal Capital`;
+- `Continental Cup 26/27: NLD v RCA` (with the teams spelled out
   only in the description);
-- `Rois de Lac Sud c. Requins de Baie Claire` (Québec);
-- `Portoverde Calcio - Lagunavia FC` (Poland);
+- `Rois de Lac Sud c. Requins de Baie Claire`;
+- `Portoverde Calcio - Lagunavia FC`;
 - `ᴸᶦᵛᵉ Søby vs Rivaforte` (competition slot).
 
 Rules must therefore be scoped per channel group or upstream guide, not just
@@ -124,17 +124,17 @@ new  = ["ᴺᵉʷ"]
 unmarked_means_replay = ["class:network"]
 
 [[filler]]                       # titles that are not games
-pattern = '^(no game today|no event today|signing off|todays event has ended)$'
+pattern = "^(no game today|no event today|signing off|today['’]?s event has ended)$"
 [[filler]]
 pattern = '^next event starts at (?<time>.+)$'
 
 [[channel_class]]                # how to read channel names
 kind = "team"
-name = '^US : (?<league>NBA|NHL|NFL|MLB) (?<team>.+)$'
+name = '^DEMO : (?<league>NBA|NHL|NFL|MLB) (?<team>.+)$'
 [[channel_class]]
 kind = "event_slot"
-name = '^SPORTS\+ EVENT \d+$'
-network = "SPORTS+"
+name = '^ARENA\+ EVENT \d+$'
+network = "ARENA+"
 
 [[title]]                        # matchup grammars, tried in order
 pattern = '^(?<league>[^:]+?) : (?<away>.+?) at (?<home>.+?)$'
@@ -156,9 +156,9 @@ offset_minutes = 0
 
 Rules use the Rust `regex` crate (linear time, no backtracking), with caps on
 rule count, pattern length and captured text. Every rule has an id, an origin
-(`builtin`, `induced`, `assistant`, `agent`, `import`, `user`) and its latest
-backtest numbers. Profiles also serve the ordinary guide: hiding filler,
-showing live/new badges, giving event slots readable titles.
+(`builtin`, `induced`, `assistant`, `agent`, `import`, `user`). Backtest numbers
+stay in the separate locally computed report. Profiles can hide filler, show
+live/new badges and give event slots readable titles in the ordinary guide.
 
 **Relationship to RFC 0001.** A profile is a declarative extension kind: no
 QuickJS, fully diffable, safe to sync to a TV, and the kind of artifact even a
@@ -176,7 +176,8 @@ On each guide or fixture refresh, for each rule:
   live-flagged claims far from any kickoff, or a team channel airing a game
   without its team.
 - **Ambiguous:** claims that fit multiple fixtures and require abstention.
-- **Coverage:** fixtures with a broadcaster hint for this lineup but no claim.
+- **Coverage:** the share of eligible fixtures with a broadcaster hint for
+  this lineup that an explained claim covers.
 
 A rule earns *Confirmed* authority only with enough support and a
 contradiction rate under a threshold, measured on this source. A rule that
@@ -352,6 +353,7 @@ never enters the repository.
    `profiles`.
 5. **Assistant authoring** on phone and desktop (#774), evaluated against
    phases 1–3 on the same corpus.
+
 Profiles are never shared between users (decided 2026-12-10). They stay on
 the user's own devices.
 
@@ -380,8 +382,8 @@ on the device. The profile schema has no fingerprint field. A received profile
 requires a local source selection after explicit transfer between the same
 user's devices. Scope selectors constrain a rule within the bound source.
 An omitted selector is unrestricted and multiple selectors must all match.
-Channel classification rules may use group or guide selectors. Subsequent
-rules can also select the resulting class.
+Channel classification rules may use group or guide selectors and must
+assign a known class. Subsequent rules can also select the resulting class.
 
 ```json
 {
@@ -408,10 +410,11 @@ each exclusive category. Multiple marker rules may contribute.
 `unmarked_replay` runs after markers and respects existing guide flags.
 Time corrections apply after kickoff extraction, with the first matching
 offset applied once. An unknown timezone leaves a future kickoff unset.
-Aliases go to participant resolution. Only an explicit local user correction can create an active pin.
-A JSON origin label cannot establish provenance. Model, agent and imported
-profiles cannot activate pins. Active pins still require source, access and
-freshness checks.
+Aliases go to participant resolution. Only an explicit local user correction
+can create an active pin. A JSON origin label cannot establish provenance.
+Model, agent and imported profiles cannot activate pins. Keep active pins in
+device-local storage and omit all pins from model input, exports and sync.
+Active pins still require source, access and freshness checks.
 
 Reject unknown versions, fields and operations. Cap the encoded document at
 64 KiB, with at most 128 rules and unique nonempty IDs. Patterns are capped

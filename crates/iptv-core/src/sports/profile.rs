@@ -80,7 +80,7 @@ pub struct SourceProfile {
     pub rules: Vec<ProfileRule>,
 }
 
-/// Origin of a proposed rule, independent of its measured authority.
+/// Declared origin of a proposed rule. The label confers no authority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RuleOrigin {
