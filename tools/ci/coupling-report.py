@@ -28,9 +28,17 @@ def revision(ref):
     return git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
 
 
-def scan_revision(ref, output):
-    """Run the same Rust scanner as the app fixtures against the named source tree."""
+def scan_tree(tree, output):
+    """Run the same Rust scanner as the app fixtures against a source tree."""
     scanner = ROOT / "tools/ci/coupling-scan/Cargo.toml"
+    subprocess.run(
+        ["cargo", "run", "--quiet", "--locked", "--manifest-path", scanner, "--", tree, output, output],
+        cwd=ROOT, check=True, stdout=sys.stderr,
+    )
+
+
+def scan_revision(ref, output):
+    """Scan an archived revision using the records from that revision."""
     paths = ("crates/iptv-app/src", "crates/iptv-app/tests/app", "crates/iptv-runtime/src")
     with tempfile.TemporaryDirectory(prefix="patina-coupling-") as temporary:
         tree = Path(temporary)
@@ -53,11 +61,20 @@ def scan_revision(ref, output):
                 [sys.executable, ROOT / "tools/ci/migrate-architecture-lists.py", architecture, output],
                 cwd=ROOT, check=True, stdout=sys.stderr,
             )
-        subprocess.run(
-            ["cargo", "run", "--quiet", "--locked", "--manifest-path", scanner, "--", tree, output, output],
-            cwd=ROOT, check=True, stdout=sys.stderr,
-        )
+        scan_tree(tree, output)
         (output / "revision.txt").write_text(f"{ref}\n", encoding="utf-8")
+
+
+def report_data(ref, output):
+    """Use historical records when present and scan revisions with generated crossings."""
+    if load_rows(ref, "crossings", 4) is not None or load_rows(ref, "root-functions", (3, 4)) is None:
+        return ref
+    if ref is None:
+        shutil.copytree(ROOT / DATA, output)
+        scan_tree(ROOT, output)
+    else:
+        scan_revision(ref, output)
+    return output
 
 
 def load_rows(ref, name, columns, *, required=False, key_columns=None):
@@ -186,7 +203,7 @@ def crossing_changes(out, head, base):
     changed_route = {record for record in head.keys() & base.keys() if head[record] != base[record]}
     heading(out, "Crossing changes", ("Change", "Count"), [
         ("Added identities", len(added)),
-        ("Missing identities awaiting disposition", len(missing)),
+        ("Removed identities", len(missing)),
         ("Same identity, different evidence route", len(changed_route)),
     ])
 
@@ -225,7 +242,9 @@ def render(ref, label, *, required=False):
     needs = load_rows(ref, "converted-store-needs", 3, required=required, key_columns=2)
     if needs is None:
         return RevisionReport(out + ["This revision predates the architecture data files."], {}, None)
-    stores = load_rows(ref, "converted-stores", 4, required=True, key_columns=1)
+    stores = load_rows(ref, "store-owners", 1)
+    if stores is None:
+        stores = load_rows(ref, "converted-stores", 4, required=True, key_columns=1)
     roots = load_rows(ref, "root-file-limits", 4, required=True, key_columns=1)
     edges = load_rows(ref, "store-root-operation-edges", 2, required=True)
     lateral = load_rows(ref, "cross-screen-imports", 2, required=True)
@@ -243,7 +262,7 @@ def render(ref, label, *, required=False):
         consumers.update(consumer for consumer, _, _ in inventory)
         owners = Counter(owner for _, owner, _ in inventory)
         pairs = Counter((consumer, owner) for consumer, owner, _ in inventory)
-        out.append("The scanner records source dependencies. Traced dispositions govern budget credit.")
+        out.append("The scanner reports source dependencies for review.")
     architecture = [
         ("Converted stores", len(stores)),
         ("Checked-in needs" if inventory is None else "Scanned crossings",
@@ -329,32 +348,35 @@ def main():
     if args.scan_output and (not args.head or not (args.base or args.merge_base) or args.head_data or args.base_data):
         parser.error("--scan-output requires head and base revisions without explicit data directories")
     try:
-        head = revision(args.head) if args.head else None
-        base = revision(args.merge_base) if args.merge_base else None
-        if args.base:
-            base = git("merge-base", head or revision("HEAD"), revision(args.base))
-        if args.scan_output:
-            output = args.scan_output.resolve()
-            args.head_data = output / "head"
-            args.base_data = output / "base"
-            scan_revision(head, args.head_data)
-            scan_revision(base, args.base_data)
-        head_label = f"Head ({head[:12]})" if head else "Working tree"
-        head_report = render(args.head_data or head, head_label, required=True)
-        if args.scenario_timings:
-            timings = scenario_timings(args.scenario_timings)
-            heading(head_report.lines, "Head scenario timings", ("Scenarios", "Sum (seconds)"), [
-                (len(timings), f"{sum(ms for _, ms in timings) / 1000:.3f}")
-            ])
-        parts = head_report.lines
-        if base:
-            base_label = f"Merge base ({base[:12]})"
-            base_report = render(args.base_data or base, base_label, required=False)
+        with tempfile.TemporaryDirectory(prefix="patina-report-") as temporary:
+            head = revision(args.head) if args.head else None
+            base = revision(args.merge_base) if args.merge_base else None
+            if args.base:
+                base = git("merge-base", head or revision("HEAD"), revision(args.base))
             if args.scan_output:
-                record_details(args.head_data, head_report.lines)
-                record_details(args.base_data, base_report.lines)
-            parts = compare(head_report, base_report, head_label, base_label)
-        print("\n".join(parts))
+                output = args.scan_output.resolve()
+                args.head_data = output / "head"
+                args.base_data = output / "base"
+                scan_revision(head, args.head_data)
+                scan_revision(base, args.base_data)
+            head_data = args.head_data or report_data(head, Path(temporary) / "head")
+            head_label = f"Head ({head[:12]})" if head else "Working tree"
+            head_report = render(head_data, head_label, required=True)
+            if args.scenario_timings:
+                timings = scenario_timings(args.scenario_timings)
+                heading(head_report.lines, "Head scenario timings", ("Scenarios", "Sum (seconds)"), [
+                    (len(timings), f"{sum(ms for _, ms in timings) / 1000:.3f}")
+                ])
+            parts = head_report.lines
+            if base:
+                base_label = f"Merge base ({base[:12]})"
+                base_data = args.base_data or report_data(base, Path(temporary) / "base")
+                base_report = render(base_data, base_label, required=False)
+                if args.scan_output:
+                    record_details(args.head_data, head_report.lines)
+                    record_details(args.base_data, base_report.lines)
+                parts = compare(head_report, base_report, head_label, base_label)
+            print("\n".join(parts))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"coupling report: {error}\n")
 

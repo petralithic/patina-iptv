@@ -255,9 +255,9 @@ Add a state in the pull request that adds or reshapes a page: a variant of
 `State`, its name in `STATES` (and the table's length), its arm in
 `PageFixture`, and a `mount_*` function that builds the store on a fake port
 and returns the page's `layer`. Give it a page test in
-`tests/app/page_states.rs`, which keeps the fixture working, and the test's
-row in `tests/app/architecture-data/test-tiers.tsv`; the compiler and the
-architecture checks say which of these is missing.
+`tests/app/page_states.rs` to keep the fixture working. The compiler checks
+that every state can mount. Run the [architecture bless command](../crates/iptv-app/tests/app/architecture-data/README.md)
+to refresh the generated test inventory.
 
 ## Place new behavior
 

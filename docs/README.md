@@ -9,6 +9,7 @@ link to it instead of repeating it.
 | Layers, dependency rules, crates and the app shell | [Architecture](architecture.md) |
 | The runtime, its service contract, shared live inputs, recording, casting | [runtime](architecture/runtime.md), [service contract](architecture/service-contract.md), [live inputs](architecture/live-inputs.md), [recording, parental and on-demand](architecture/recording-parental-vod.md), [casting](architecture/casting.md) |
 | Subsystem owners, checks and the NSH pin | [Development](development.md), [contribution policy](../CONTRIBUTING.md) |
+| Worked examples for settings, menus, play-bar buttons, pages and source types | [Feature recipes](recipes.md) |
 | Choosing, watching and returning on every input | [Interaction contract](interaction.md) |
 | Platform capabilities, limits and casting | [Platform support](platform-support.md) |
 | Android, iOS, accessibility and performance verification | [Testing](testing.md) |

@@ -1,6 +1,6 @@
 //! Source discovery shared by the application checks and coupling reporter.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 pub(super) fn file_name(root: &Path, file: &Path) -> String {
@@ -97,4 +97,95 @@ pub(super) fn expand_owned_files(root: &Path, roots: &[&str]) -> BTreeSet<String
         }
     }
     expanded
+}
+
+/// Files subject to each feature's store, page and live-port boundaries.
+pub(super) struct StoreFiles {
+    pub(super) store: BTreeSet<String>,
+    pub(super) pages: BTreeSet<String>,
+    pub(super) ports: BTreeSet<String>,
+}
+
+pub(super) fn store_file_sets(
+    root: &Path,
+    files: &[PathBuf],
+    reviewed: &str,
+) -> BTreeMap<String, StoreFiles> {
+    let mut stores = BTreeMap::new();
+    let expand = |paths: &str| {
+        let paths: Vec<_> = paths.split(',').filter(|path| *path != "-").collect();
+        expand_owned_files(root, &paths)
+    };
+    let mut previous = "";
+    for row in reviewed.lines() {
+        let columns: Vec<_> = row.split('\t').collect();
+        let [name, store, pages, ports] = columns.as_slice() else {
+            panic!("expected a store name, store, pages and ports in {row:?}");
+        };
+        assert!(
+            previous < *name,
+            "store rows must be strictly sorted by name"
+        );
+        previous = name;
+        stores.insert(
+            (*name).to_owned(),
+            StoreFiles {
+                store: expand(store),
+                pages: expand(pages),
+                ports: expand(ports),
+            },
+        );
+    }
+    let reviewed_files: BTreeSet<_> = stores
+        .values()
+        .flat_map(|files| files.store.iter().chain(&files.pages).chain(&files.ports))
+        .cloned()
+        .collect();
+    for file in files {
+        let relative = file_name(root, file);
+        let Some(module) = relative.strip_prefix("stores/") else {
+            continue;
+        };
+        let name = module
+            .strip_suffix("/mod.rs")
+            .or_else(|| module.strip_suffix(".rs"))
+            .unwrap_or(module);
+        if name.contains('/') || matches!(name, "ports" | "window") {
+            continue;
+        }
+        // A reviewed entry can name the store after its feature, not its file.
+        if reviewed_files.contains(&relative) {
+            continue;
+        }
+        let conventional_files = |paths: &[String]| {
+            let present: Vec<_> = paths
+                .iter()
+                .map(String::as_str)
+                .filter(|path| root.join(path).is_file())
+                .collect();
+            let mut owned = expand_owned_files(root, &present);
+            owned.retain(|path| !reviewed_files.contains(path));
+            owned
+        };
+        let pages = conventional_files(&[
+            format!("screens/{name}_view.rs"),
+            format!("screens/{name}_view/mod.rs"),
+            format!("library_ui/{name}_view.rs"),
+            format!("library_ui/{name}_view/mod.rs"),
+        ]);
+        let ports = conventional_files(&[
+            format!("shell/ports/{name}.rs"),
+            format!("shell/ports/{name}/mod.rs"),
+        ]);
+        let previous = stores.insert(
+            name.to_owned(),
+            StoreFiles {
+                store: expand_owned_files(root, &[&relative]),
+                pages,
+                ports,
+            },
+        );
+        assert!(previous.is_none(), "ambiguous ownership for store {name}");
+    }
+    stores
 }

@@ -298,347 +298,6 @@ pub(super) fn skip_balanced(tokens: &[&str], mut i: usize, open: &str, close: &s
     i
 }
 
-fn store_needs(source: &str, raw_source: &str, file: &str) -> BTreeSet<String> {
-    let mut needs = BTreeSet::new();
-    let tokens = rust_tokens(raw_source);
-
-    // Collect local type aliases (`type Foo = ...;`) and local enums (`enum Cmd { A, B }`)
-    // so command-enum hook parameters expand to one counted need per variant.
-    let mut fn_aliases = BTreeSet::new();
-    let mut alias_rhs: BTreeMap<&str, &[&str]> = BTreeMap::new();
-    let mut local_enums: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    let mut idx = 0usize;
-    while idx + 2 < tokens.len() {
-        if tokens[idx] == "type" && tokens[idx + 1].chars().next().is_some_and(is_word) {
-            let alias = tokens[idx + 1];
-            let mut j = skip_balanced(&tokens, idx + 2, "<", ">");
-            if tokens.get(j) == Some(&"=") {
-                j += 1;
-                let rhs_start = j;
-                while j < tokens.len() && tokens[j] != ";" {
-                    j += 1;
-                }
-                let rhs = &tokens[rhs_start..j];
-                alias_rhs.insert(alias, rhs);
-                if rhs.iter().any(|t| matches!(*t, "Fn" | "FnMut" | "FnOnce")) {
-                    fn_aliases.insert(alias);
-                }
-                idx = j + 1;
-                continue;
-            }
-        }
-        if tokens[idx] == "enum" && tokens[idx + 1].chars().next().is_some_and(is_word) {
-            let enum_name = tokens[idx + 1];
-            let mut j = skip_balanced(&tokens, idx + 2, "<", ">");
-            while j < tokens.len() && !matches!(tokens[j], "{" | ";") {
-                j += 1;
-            }
-            if tokens.get(j) == Some(&"{") {
-                let end = skip_balanced(&tokens, j, "{", "}");
-                let mut variants = Vec::new();
-                let mut k = j + 1;
-                while k < end.saturating_sub(1) {
-                    if tokens[k] == "#" && tokens.get(k + 1) == Some(&"[") {
-                        k = skip_balanced(&tokens, k + 1, "[", "]");
-                        continue;
-                    }
-                    if tokens[k].chars().next().is_some_and(is_word) {
-                        variants.push(tokens[k]);
-                        k += 1;
-                        let mut d = 0usize;
-                        while k < end.saturating_sub(1) {
-                            match tokens[k] {
-                                "(" | "{" | "[" => d += 1,
-                                ")" | "}" | "]" => d = d.saturating_sub(1),
-                                "," if d == 0 => {
-                                    k += 1;
-                                    break;
-                                }
-                                _ => {}
-                            }
-                            k += 1;
-                        }
-                        continue;
-                    }
-                    k += 1;
-                }
-                if !variants.is_empty() {
-                    local_enums.insert(enum_name, variants);
-                }
-                idx = end;
-                continue;
-            }
-        }
-        idx += 1;
-    }
-
-    fn hook_param_enums<'a>(
-        ty: &[&'a str],
-        alias_rhs: &BTreeMap<&'a str, &[&'a str]>,
-        local_enums: &BTreeMap<&'a str, Vec<&'a str>>,
-        out: &mut Vec<&'a str>,
-    ) {
-        let mut p = 0usize;
-        while p < ty.len() {
-            if matches!(ty[p], "Fn" | "FnMut" | "FnOnce") && ty.get(p + 1) == Some(&"(") {
-                let end = skip_balanced(ty, p + 1, "(", ")");
-                for &tok in &ty[p + 2..end.saturating_sub(1)] {
-                    if local_enums.contains_key(tok) && !out.contains(&tok) {
-                        out.push(tok);
-                    }
-                }
-                p = end;
-                continue;
-            }
-            if let Some(&rhs) = alias_rhs.get(ty[p]) {
-                hook_param_enums(rhs, alias_rhs, local_enums, out);
-            }
-            p += 1;
-        }
-    }
-
-    let mut i = 0usize;
-    while i < tokens.len() {
-        // Every `*Hooks` struct field in a store file is a cross-owner callback need
-        // (supports generic `<...>`, `where ...`, and tuple structs).
-        if tokens[i] == "struct"
-            && let Some(&name) = tokens.get(i + 1)
-            && name.ends_with("Hooks")
-        {
-            let mut j = skip_balanced(&tokens, i + 2, "<", ">");
-            if tokens.get(j) == Some(&"(") {
-                let end = skip_balanced(&tokens, j, "(", ")");
-                let mut field_idx = 0usize;
-                let mut k = j + 1;
-                let mut depth = 0usize;
-                while k < end.saturating_sub(1) {
-                    if depth == 0 && !matches!(tokens[k], "," | "pub") {
-                        needs.insert(format!("{name}::{field_idx}"));
-                        field_idx += 1;
-                        while k < end.saturating_sub(1) {
-                            match tokens[k] {
-                                "<" | "(" | "{" | "[" => depth += 1,
-                                ">" if tokens.get(k.saturating_sub(1)) != Some(&"-") => {
-                                    depth = depth.saturating_sub(1);
-                                }
-                                ")" | "}" | "]" => depth = depth.saturating_sub(1),
-                                "," if depth == 0 => {
-                                    k += 1;
-                                    break;
-                                }
-                                _ => {}
-                            }
-                            k += 1;
-                        }
-                        continue;
-                    }
-                    k += 1;
-                }
-                i = end;
-                continue;
-            }
-            while j < tokens.len() && !matches!(tokens[j], "{" | ";") {
-                j += 1;
-            }
-            if tokens.get(j) == Some(&"{") {
-                j += 1;
-                let mut depth = 0usize;
-                while j < tokens.len() {
-                    if depth == 0 && tokens[j] == "}" {
-                        break;
-                    }
-                    if depth == 0 && tokens[j] == "#" && tokens.get(j + 1) == Some(&"[") {
-                        j = skip_balanced(&tokens, j + 1, "[", "]");
-                        continue;
-                    }
-                    if depth == 0 && tokens[j] == "pub" {
-                        j += 1;
-                        j = skip_balanced(&tokens, j, "(", ")");
-                        continue;
-                    }
-                    if depth == 0
-                        && tokens[j].chars().next().is_some_and(is_word)
-                        && tokens.get(j + 1) == Some(&":")
-                    {
-                        let field_name = tokens[j];
-                        j += 2;
-                        let ty_start = j;
-                        let mut ty_end = j;
-                        while j < tokens.len() {
-                            match tokens[j] {
-                                "<" | "(" | "{" | "[" => depth += 1,
-                                ">" if tokens.get(j.saturating_sub(1)) != Some(&"-") => {
-                                    depth = depth.saturating_sub(1);
-                                }
-                                ")" | "]" => depth = depth.saturating_sub(1),
-                                "}" if depth > 0 => depth -= 1,
-                                "}" | "," if depth == 0 => {
-                                    ty_end = j;
-                                    if tokens[j] == "," {
-                                        j += 1;
-                                    }
-                                    break;
-                                }
-                                _ => {}
-                            }
-                            j += 1;
-                        }
-                        let mut param_enums = Vec::new();
-                        hook_param_enums(
-                            &tokens[ty_start..ty_end],
-                            &alias_rhs,
-                            &local_enums,
-                            &mut param_enums,
-                        );
-                        if param_enums.is_empty() {
-                            needs.insert(format!("{name}::{field_name}"));
-                        } else {
-                            for enum_name in param_enums {
-                                for variant in &local_enums[enum_name] {
-                                    needs.insert(format!("{name}::{field_name}::{variant}"));
-                                }
-                            }
-                        }
-                        continue;
-                    }
-                    j += 1;
-                }
-                i = j + 1;
-                continue;
-            }
-        }
-        // Catch closure arguments passed directly into store constructors (`new` / `with_*`),
-        // including generic `<F: Fn()>`, `where F: Fn()`, `mut cb`, and local closure type aliases.
-        if tokens[i] == "fn"
-            && let Some(&fn_name) = tokens.get(i + 1)
-            && (fn_name == "new" || fn_name.starts_with("with_"))
-        {
-            let mut fn_type_params = BTreeSet::new();
-            let mut j = i + 2;
-            if tokens.get(j) == Some(&"<") {
-                let gen_end = skip_balanced(&tokens, j, "<", ">");
-                let mut g = j + 1;
-                while g < gen_end.saturating_sub(1) {
-                    if tokens[g].chars().next().is_some_and(is_word)
-                        && tokens.get(g + 1) == Some(&":")
-                    {
-                        let tp = tokens[g];
-                        let mut b = g + 2;
-                        let mut d = 0usize;
-                        while b < gen_end.saturating_sub(1) {
-                            match tokens[b] {
-                                "<" | "(" | "[" => d += 1,
-                                ">" if tokens.get(b.saturating_sub(1)) != Some(&"-") => {
-                                    d = d.saturating_sub(1);
-                                }
-                                ")" | "]" => d = d.saturating_sub(1),
-                                "," if d == 0 => break,
-                                "Fn" | "FnMut" | "FnOnce" => {
-                                    fn_type_params.insert(tp);
-                                }
-                                _ => {}
-                            }
-                            b += 1;
-                        }
-                        g = b + 1;
-                        continue;
-                    }
-                    g += 1;
-                }
-                j = gen_end;
-            }
-            if tokens.get(j) == Some(&"(") {
-                let params_start = j + 1;
-                let params_end = skip_balanced(&tokens, j, "(", ")").saturating_sub(1);
-                // Scan optional `where ... {` clause for closure bounds on generic params.
-                let mut w = params_end + 1;
-                while w < tokens.len() && !matches!(tokens[w], "{" | ";") {
-                    if tokens[w] == "where" {
-                        w += 1;
-                        while w < tokens.len() && !matches!(tokens[w], "{" | ";") {
-                            if tokens[w].chars().next().is_some_and(is_word)
-                                && tokens.get(w + 1) == Some(&":")
-                            {
-                                let tp = tokens[w];
-                                let mut b = w + 2;
-                                let mut d = 0usize;
-                                while b < tokens.len() && !matches!(tokens[b], "{" | ";") {
-                                    match tokens[b] {
-                                        "<" | "(" | "[" => d += 1,
-                                        ">" if tokens.get(b.saturating_sub(1)) != Some(&"-") => {
-                                            d = d.saturating_sub(1);
-                                        }
-                                        ")" | "]" => d = d.saturating_sub(1),
-                                        "," if d == 0 => break,
-                                        "Fn" | "FnMut" | "FnOnce" => {
-                                            fn_type_params.insert(tp);
-                                        }
-                                        _ => {}
-                                    }
-                                    b += 1;
-                                }
-                                w = b + 1;
-                                continue;
-                            }
-                            w += 1;
-                        }
-                        break;
-                    }
-                    w += 1;
-                }
-                // Split parameter list at top-level commas and check each parameter's type.
-                let mut p = params_start;
-                let mut arg_start = params_start;
-                let mut depth = 0usize;
-                while p <= params_end {
-                    let at_end = p == params_end;
-                    let is_comma = !at_end && depth == 0 && tokens[p] == ",";
-                    if at_end || is_comma {
-                        let slice = &tokens[arg_start..p];
-                        if let Some(colon) = slice.iter().position(|t| *t == ":") {
-                            let param = slice[..colon]
-                                .iter()
-                                .rev()
-                                .copied()
-                                .find(|t| t.chars().next().is_some_and(is_word) && *t != "mut");
-                            let ty = &slice[colon + 1..];
-                            let is_cb = ty.iter().any(|t| {
-                                matches!(*t, "Fn" | "FnMut" | "FnOnce")
-                                    || fn_type_params.contains(t)
-                                    || fn_aliases.contains(t)
-                            });
-                            if is_cb && let Some(param) = param {
-                                needs.insert(format!("{fn_name}::{param}"));
-                            }
-                        }
-                        arg_start = p + 1;
-                    } else if !at_end {
-                        match tokens[p] {
-                            "(" | "<" | "[" | "{" => depth += 1,
-                            ">" if tokens.get(p.saturating_sub(1)) != Some(&"-") => {
-                                depth = depth.saturating_sub(1);
-                            }
-                            ")" | "]" | "}" => depth = depth.saturating_sub(1),
-                            _ => {}
-                        }
-                    }
-                    p += 1;
-                }
-                i = params_end + 1;
-                continue;
-            }
-        }
-        i += 1;
-    }
-    // Every `root::*` operation called from a store file is also a cross-owner need.
-    for path in resolved_paths(source, file) {
-        if path.first().map(String::as_str) == Some("root") && path.len() >= 3 {
-            needs.insert(format!("root::{}::{}", path[1], path[2]));
-        }
-    }
-    needs
-}
-
 fn names_window_set(source: &str) -> bool {
     rust_tokens(source).iter().any(|token| {
         matches!(
@@ -924,46 +583,53 @@ fn is_drawing_file(source: &str) -> bool {
 
 #[test]
 fn converted_stores_stay_at_zero() {
-    let (root, _) = app_sources();
+    let (root, files) = app_sources();
+    let reviewed = include_str!("../architecture-data/converted-stores.tsv");
+    let stores = store_file_sets(&root, &files, reviewed);
     let mut exceptions = BTreeMap::new();
-    for store in CONVERTED_STORES.iter() {
-        let store_files = expand_owned_files(&root, &store.store_files);
-        let page_files = expand_owned_files(&root, &store.page_files);
-        let port_files = expand_owned_files(&root, &store.port_files);
-        let own_files: BTreeSet<String> = store_files.union(&page_files).cloned().collect();
+    for (name, files) in &stores {
+        let store_files = &files.store;
+        let own_files: BTreeSet<String> = store_files.union(&files.pages).cloned().collect();
         let mut public_fns = 0usize;
-        for file in &store_files {
+        for file in store_files {
             let raw = shipped(&std::fs::read_to_string(root.join(file)).unwrap());
             let source = shipped(&code(&root.join(file)));
             assert!(
                 !names_window_set(&raw),
                 "converted store `{}` ({file}) names `WindowSet`",
-                store.name
+                name
+            );
+            assert!(
+                !resolved_paths(&source, file)
+                    .iter()
+                    .any(|p| p.first().map(String::as_str) == Some("root") && p.len() >= 3),
+                "converted store `{}` ({file}) reaches root; inject a hook at composition",
+                name
             );
             public_fns += store_public_functions(&raw);
             assert_eq!(
                 ui_parameter_functions(&source),
                 0,
                 "converted store `{}` ({file}) still takes whole `Ui`",
-                store.name
+                name
             );
             assert!(
                 !resolved_paths(&source, file)
                     .iter()
                     .any(|p| p == &["Ui"] || p == &["ui", "Ui"]),
                 "converted store `{}` ({file}) names whole `Ui`",
-                store.name
+                name
             );
             assert!(
                 visible_signal_fields(&source).is_empty(),
                 "converted store `{}` ({file}) exposes signal fields: {:?}",
-                store.name,
+                name,
                 visible_signal_fields(&source)
             );
             assert!(
                 generic_mutators(&source, false).is_empty(),
                 "converted store `{}` ({file}) exposes generic mutators: {:?}",
-                store.name,
+                name,
                 generic_mutators(&source, false)
             );
             assert!(
@@ -973,77 +639,77 @@ fn converted_stores_stay_at_zero() {
                         .any(|p| p.first().map(String::as_str) == Some("wiring")
                             && p.get(1).map(String::as_str) == Some("tasks")),
                 "converted store `{}` ({file}) calls ambient services: {:?}",
-                store.name,
+                name,
                 ambient_service_calls(&source, file)
             );
         }
         if public_fns > STORE_PUBLIC_FN_BUDGET {
-            exceptions.insert(store.name, public_fns);
+            exceptions.insert(name.as_str(), public_fns);
         }
         if is_blessing() {
             // The batch update below still refuses increases or new exceptions.
         } else if let Some(&(_, limit)) = CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS
             .iter()
-            .find(|(name, _)| *name == store.name)
+            .find(|(entry, _)| *entry == name)
         {
             assert!(
                 limit > STORE_PUBLIC_FN_BUDGET,
                 "converted store `{}` exception ({limit}) is at or below budget ({STORE_PUBLIC_FN_BUDGET}); remove it from CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS",
-                store.name
+                name
             );
             assert_eq!(
                 public_fns, limit,
                 "converted store `{}` public function count changed (actual={public_fns}, limit={limit}); lower CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS or remove it once <= {STORE_PUBLIC_FN_BUDGET}",
-                store.name
+                name
             );
         } else {
             assert!(
                 public_fns <= STORE_PUBLIC_FN_BUDGET,
                 "converted store `{}` has {public_fns} public functions (budget={STORE_PUBLIC_FN_BUDGET}); replace single-value getters with view structs",
-                store.name
+                name
             );
         }
-        for file in &page_files {
+        for file in &files.pages {
             let raw = shipped(&std::fs::read_to_string(root.join(file)).unwrap());
             let source = shipped(&code(&root.join(file)));
             assert!(
                 !names_window_set(&raw),
                 "converted store `{}` page ({file}) names `WindowSet`",
-                store.name
+                name
             );
             assert_eq!(
                 ui_parameter_functions(&source),
                 0,
                 "converted store `{}` page ({file}) still takes whole `Ui`",
-                store.name
+                name
             );
             assert!(
                 !resolved_paths(&source, file)
                     .iter()
                     .any(|p| p == &["Ui"] || p == &["ui", "Ui"]),
                 "converted store `{}` page ({file}) names whole `Ui`",
-                store.name
+                name
             );
             assert!(
                 generic_mutators(&source, true).is_empty(),
                 "converted store `{}` page ({file}) uses generic mutators: {:?}",
-                store.name,
+                name,
                 generic_mutators(&source, true)
             );
             assert!(
                 page_runtime_or_settings_refs(&source, file).is_empty(),
                 "converted store `{}` page ({file}) references runtime or settings: {:?}",
-                store.name,
+                name,
                 page_runtime_or_settings_refs(&source, file)
             );
         }
-        for file in &port_files {
+        for file in &files.ports {
             let source = shipped(&code(&root.join(file)));
             assert_eq!(
                 ui_parameter_functions(&source),
                 0,
                 "converted store `{}` port ({file}) still takes whole `Ui`",
-                store.name
+                name
             );
             assert!(
                 !resolved_paths(&source, file).iter().any(|p| p == &["Ui"]
@@ -1051,18 +717,18 @@ fn converted_stores_stay_at_zero() {
                     || p == &["ui", "*"]
                     || p == &["*"]),
                 "converted store `{}` port ({file}) names whole `Ui`",
-                store.name
+                name
             );
             assert!(
                 visible_signal_fields(&source).is_empty(),
                 "converted store `{}` port ({file}) exposes signal fields: {:?}",
-                store.name,
+                name,
                 visible_signal_fields(&source)
             );
             assert!(
                 generic_mutators(&source, false).is_empty(),
                 "converted store `{}` port ({file}) exposes generic mutators: {:?}",
-                store.name,
+                name,
                 generic_mutators(&source, false)
             );
             assert!(
@@ -1072,23 +738,23 @@ fn converted_stores_stay_at_zero() {
                         .any(|p| p.first().map(String::as_str) == Some("wiring")
                             && p.get(1).map(String::as_str) == Some("tasks")),
                 "converted store `{}` port ({file}) calls ambient services: {:?}",
-                store.name,
+                name,
                 ambient_service_calls(&source, file)
             );
             assert!(
-                sibling_feature_imports(&root, store.name, &store_files, file, &source).is_empty(),
+                sibling_feature_imports(&root, name, store_files, file, &source).is_empty(),
                 "converted store `{}` port ({file}) imports feature pages or sibling stores: {:?}",
-                store.name,
-                sibling_feature_imports(&root, store.name, &store_files, file, &source)
+                name,
+                sibling_feature_imports(&root, name, store_files, file, &source)
             );
         }
         for file in &own_files {
             let source = shipped(&code(&root.join(file)));
-            let siblings = sibling_feature_imports(&root, store.name, &own_files, file, &source);
+            let siblings = sibling_feature_imports(&root, name, &own_files, file, &source);
             assert!(
                 siblings.is_empty(),
                 "converted store `{}` ({file}) imports sibling features: {siblings:?}",
-                store.name,
+                name,
             );
         }
     }
@@ -1106,64 +772,10 @@ fn converted_stores_stay_at_zero() {
     }
     for &(name, _) in CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS.iter() {
         assert!(
-            CONVERTED_STORES.iter().any(|store| store.name == name),
+            stores.contains_key(name),
             "unknown store `{name}` in CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS"
         );
     }
-}
-
-#[test]
-fn converted_store_needs_match_checked_in_list() {
-    assert!(
-        CONVERTED_STORE_NEEDS
-            .windows(2)
-            .all(|pair| (pair[0].0, pair[0].1) < (pair[1].0, pair[1].1)),
-        "CONVERTED_STORE_NEEDS must be strictly sorted by (store_name, need)"
-    );
-    for &(store, _, owner) in CONVERTED_STORE_NEEDS.iter() {
-        assert!(
-            CONVERTED_STORES.iter().any(|entry| entry.name == store),
-            "unknown store `{store}` in CONVERTED_STORE_NEEDS"
-        );
-        assert!(
-            KNOWN_NEED_OWNERS.contains(&owner),
-            "unknown owner `{owner}` in CONVERTED_STORE_NEEDS for `{store}`; register valid owners in KNOWN_NEED_OWNERS"
-        );
-    }
-    let (root, _) = app_sources();
-    let mut found = BTreeSet::new();
-    for store in CONVERTED_STORES.iter() {
-        for file in expand_owned_files(&root, &store.store_files) {
-            let raw = shipped(&std::fs::read_to_string(root.join(&file)).unwrap());
-            let source = shipped(&code(&root.join(&file)));
-            for need in store_needs(&source, &raw, &file) {
-                found.insert((store.name.to_owned(), need));
-            }
-        }
-    }
-    let expected: BTreeSet<(String, String)> = CONVERTED_STORE_NEEDS
-        .iter()
-        .map(|&(store, need, _)| (store.to_owned(), need.to_owned()))
-        .collect();
-    if bless_rows(
-        "converted-store-needs",
-        &expected,
-        &found,
-        |(store, need)| {
-            let owner = CONVERTED_STORE_NEEDS
-                .iter()
-                .find(|&&(consumer, operation, _)| consumer == store && operation == need)
-                .expect("every retained need has an owner")
-                .2;
-            format!("{store}\t{need}\t{owner}")
-        },
-    ) {
-        return;
-    }
-    assert_eq!(
-        found, expected,
-        "converted store needs changed; list every cross-owner callback or root call with its owner in CONVERTED_STORE_NEEDS"
-    );
 }
 
 /// Counts shipped `pub` / `pub(crate)` functions in a `src/root/*.rs` file
@@ -1270,14 +882,17 @@ fn root_file_budgets_match_checked_in_list() {
         .collect();
     if is_blessing() && found != expected {
         for (file, &(public, ui, forwarders)) in &found {
-            assert!(
-                expected
-                    .get(file)
-                    .is_some_and(|&(old_public, old_ui, old_forwarders)| {
-                        public <= old_public && ui <= old_ui && forwarders <= old_forwarders
-                    }),
-                "root-file-limits cannot bless an increase or a new row for {file}"
-            );
+            if let Some(&(old_public, old_ui, old_forwarders)) = expected.get(file) {
+                assert!(
+                    public <= old_public && ui <= old_ui && forwarders <= old_forwarders,
+                    "root-file-limits cannot bless an increase for {file}"
+                );
+            } else {
+                assert_eq!(
+                    ui, 0,
+                    "a new root module must take Owner, not whole Ui: {file}"
+                );
+            }
         }
         let row = |(file, (public, ui, forwarders)): (&String, &(usize, usize, usize))| {
             format!("{file}\t{public}\t{ui}\t{forwarders}")
@@ -1291,7 +906,7 @@ fn root_file_budgets_match_checked_in_list() {
     }
     assert_eq!(
         found, expected,
-        "root file (public_fns, ui_param_fns, forwarder_fns) counts changed; update ROOT_FILE_LIMITS with the exact counts"
+        "root file counts changed; run IPTV_ARCHITECTURE_BLESS=1 with architecture:: and review the diff"
     );
 }
 
@@ -1351,7 +966,7 @@ fn store_and_root_operation_edges_match_checked_in_list() {
         .iter()
         .map(|(caller, op)| ((*caller).to_owned(), (*op).to_owned()))
         .collect();
-    if bless_rows(
+    if bless_inventory(
         "store-root-operation-edges",
         &expected,
         &found,
@@ -1361,7 +976,7 @@ fn store_and_root_operation_edges_match_checked_in_list() {
     }
     assert_eq!(
         found, expected,
-        "store/root operation edges changed; document and justify every new edge in STORE_ROOT_OPERATION_EDGES"
+        "store/root operation edges changed; run IPTV_ARCHITECTURE_BLESS=1 with architecture:: and review the diff"
     );
 }
 
@@ -1442,18 +1057,6 @@ fn converted_store_detectors_catch_each_escape_hatch() {
         ])
     );
     assert!(struct_fields("pub(crate) struct Empty {}", "pub(crate) struct Empty {").is_empty());
-    // store_needs expands command-enum hook parameters to one counted need per variant.
-    let enum_store = "pub(crate) enum Cmd { Alpha, Beta(u32), Gamma { x: bool } }\n\
-                      pub(crate) struct DemoHooks { pub(crate) run: Rc<dyn Fn(Cmd)>, pub(crate) plain: Rc<dyn Fn()> }";
-    assert_eq!(
-        store_needs(enum_store, enum_store, "stores/demo.rs"),
-        BTreeSet::from([
-            "DemoHooks::plain".to_owned(),
-            "DemoHooks::run::Alpha".to_owned(),
-            "DemoHooks::run::Beta".to_owned(),
-            "DemoHooks::run::Gamma".to_owned(),
-        ])
-    );
     // store_public_functions counts each variant of a local command-enum parameter.
     let cmd_store = "pub(crate) enum DemoCmd { Alpha, Beta(u32), Gamma { x: bool } }\n\
                      impl DemoStore {\n\
@@ -1631,42 +1234,4 @@ fn converted_store_detectors_catch_each_escape_hatch() {
     assert_eq!(top_level_tree("library_ui/custom_groups.rs"), "library_ui");
     assert_eq!(top_level_tree("root.rs"), "root");
     assert_eq!(top_level_tree("ui.rs"), "crate");
-    // Needs by owner: catches *Hooks fields (including generic structs), raw closure args to
-    // constructors (`new` / `with_*`, including generics, `where`, `mut`, and type aliases), and root::* calls.
-    let hooks_src = r#"
-        type ActionCb = Rc<dyn Fn()>;
-        pub(crate) struct DemoHooks<'a> {
-            pub(crate) on_play: &'a dyn Fn(),
-            pub(crate) on_close: Rc<dyn Fn()>,
-        }
-        impl DemoStore {
-            pub(crate) fn new<F: Fn(), G>(
-                port: impl DemoPort,
-                mut extra: F,
-                aliased: ActionCb,
-                deferred: G,
-            ) -> Self
-            where
-                G: FnOnce(),
-            {
-                crate::root::live_tune::enforce(ui);
-                todo!()
-            }
-            pub(crate) fn with_hook(self, hook: impl Fn()) -> Self {
-                todo!()
-            }
-        }
-    "#;
-    assert_eq!(
-        store_needs(hooks_src, hooks_src, "stores/demo.rs"),
-        BTreeSet::from([
-            "DemoHooks::on_close".to_owned(),
-            "DemoHooks::on_play".to_owned(),
-            "new::aliased".to_owned(),
-            "new::deferred".to_owned(),
-            "new::extra".to_owned(),
-            "root::live_tune::enforce".to_owned(),
-            "with_hook::hook".to_owned(),
-        ])
-    );
 }

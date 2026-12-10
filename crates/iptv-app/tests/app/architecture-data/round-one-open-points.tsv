@@ -1,3 +1,0 @@
-overlay policy	kit/overlay.rs	fn covers_video	Shared priority and coverage belong to Overlay. The shell still selects and dispatches the open layers for a particular window.
-playback and guide narrowing	root/live_tune.rs	fn admit_and_reserve_for_play	Live admission remains atomic. Playback and guide views receive their stores, and controller lookups and cross-store wiring remain in scope for C and B2.
-runtime event ingress	wiring/runtime_wiring.rs	runtime_events::apply	The root binding checks the shutdown gate before dispatch. The event arms remain in wiring/runtime_events.rs.
