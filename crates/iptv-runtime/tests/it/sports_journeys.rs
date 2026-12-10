@@ -535,7 +535,7 @@ fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
     app.publish(
         &[
             (ARENA[0], NOW, Some(NOW + 2 * HOUR), FIRST),
-            (ARENA[1], NOW, Some(NOW + 2 * HOUR), NON_SPORT),
+            (ARENA[1], NOW, Some(NOW + 2 * HOUR), FIRST),
         ],
         [MatchKind::TvgId; 2],
         NOW,
@@ -543,6 +543,7 @@ fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
     let now = NOW + 1;
     let local = app.query(now);
     let choice = local.options[0].clone();
+    let alternate = local.options[1].clone();
     let local_key = choice.option.event.clone();
     let remote_key = EventKey("generated-remote-fixture".into());
     let remote_teams = [
@@ -613,12 +614,28 @@ fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
     assert!(separate.artwork_team_links().is_empty());
 
     let reviewed = FixtureLinkApproval::new(
-        identity,
+        identity.clone(),
         &choice,
         remote_teams.clone(),
         "generated-review-v1".into(),
     )
     .unwrap();
+    let conflicting = FixtureLinkApproval::new(
+        identity,
+        &alternate,
+        [remote_teams[1].clone(), remote_teams[0].clone()],
+        "generated-conflicting-review".into(),
+    )
+    .unwrap();
+    block_on(
+        app.owner
+            .replace_synthetic_sports_links(vec![reviewed.clone(), conflicting]),
+    )
+    .unwrap();
+    let ambiguous = app.query(now);
+    assert_eq!(ambiguous.links.canonical(&remote_key), Some(&remote_key));
+    assert!(ambiguous.artwork_team_links().is_empty());
+    assert_eq!(ambiguous.events.len(), 2);
     block_on(app.owner.replace_synthetic_sports_links(vec![reviewed])).unwrap();
     let joined = app.query(now);
     assert_eq!(joined.events.len(), 1);

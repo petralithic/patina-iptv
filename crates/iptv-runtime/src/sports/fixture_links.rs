@@ -3,7 +3,7 @@ use super::{SportsOption, SportsSnapshot, directory, fixtures};
 use iptv_core::sports::identity::{EventLinks, EventRecord, LinkAuthority, VerifiedLink};
 use iptv_core::sports::{EventStatus, FixtureRef, Team, TeamKey};
 use iptv_library::inspection::{SportsDismissal, SportsFixtureApproval};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// An assessor explicitly links this approved fixture reference and participant mapping
 /// to an already corroborated airing. No name match alone creates this authority.
@@ -78,14 +78,9 @@ pub(super) fn project(
             })
             .collect();
         for approval in &snapshot.fixture_approvals {
-            let Some(local) = airings.get(&approval.airing) else {
+            if !airings.contains_key(&approval.airing) {
                 continue;
-            };
-            let Some(known) = originals.get_mut(&local.option.event) else {
-                continue;
-            };
-            let first = approval.persisted_at;
-            *known = Some(known.map_or(first, |recorded: i64| recorded.min(first)));
+            }
             let fixture = &approval.fixture;
             active
                 .entry(FixtureRef {
@@ -97,6 +92,9 @@ pub(super) fn project(
                 .or_default()
                 .push(approval);
         }
+        let mut accepted = Vec::new();
+        let mut candidates = BTreeMap::new();
+        let mut ambiguous = BTreeSet::new();
         for record in &fixtures.records {
             let Some(approvals) = active.get(&record.identity) else {
                 continue;
@@ -105,29 +103,41 @@ pub(super) fn project(
                 .iter()
                 .filter_map(|approval| {
                     let option = airings.get(&approval.airing)?;
-                    same_fixture(record, option, approval).then_some((*approval, *option))
+                    let pair = reviewed_pair(approval, option)?;
+                    same_fixture(record, option, approval).then_some((*approval, *option, pair))
                 })
                 .collect();
-            let Some((_, first_option)) = corroborated.first() else {
+            let Some((_, _, first)) = corroborated.first() else {
                 continue;
             };
-            let Some(first) = first_option.proof.as_ref() else {
-                continue;
-            };
-            // Conflicting reviewed pairings need a new review rather than a
-            // merge based on the shared upstream ID.
-            if corroborated.iter().any(|(_, option)| {
-                option.proof.as_ref().is_none_or(|proof| {
-                    !same_teams(&first.event.participants, &proof.event.participants)
-                })
-            }) {
+            if corroborated.iter().any(|(_, _, pair)| pair != first) {
                 continue;
             }
-            for (approval, option) in corroborated {
+            for (_, option, _) in &corroborated {
+                let key = &option.option.event;
+                if candidates
+                    .insert(key, &record.identity)
+                    .is_some_and(|previous| previous != &record.identity)
+                {
+                    ambiguous.insert(key);
+                }
+            }
+            accepted.push((record, corroborated));
+        }
+        for (record, corroborated) in accepted {
+            for (approval, option, pair) in corroborated {
+                let key = &option.option.event;
+                if ambiguous.contains(key) {
+                    continue;
+                }
+                if let Some(known) = originals.get_mut(key) {
+                    let first = approval.persisted_at;
+                    *known = Some(known.map_or(first, |recorded: i64| recorded.min(first)));
+                }
                 published_mappings
                     .entry(record.identity.clone())
                     .or_default()
-                    .push((approval, option));
+                    .push((pair, option));
                 verified.push(VerifiedLink {
                     first: option.option.event.clone(),
                     second: record.event.key.clone(),
@@ -153,26 +163,23 @@ pub(super) fn project(
             .canonical(&fixture_event.key)
             .unwrap_or(&fixture_event.key);
         if let Some(local) = events.get_mut(canonical) {
-            // An equal opaque key alone cannot join provider and lineup data.
-            if canonical == &fixture_event.key {
-                continue;
-            }
             if let Some(approvals) = published_mappings.get(&record.identity)
-                && let Some((approval, _)) = approvals
+                && let Some((pair, _)) = approvals
                     .iter()
-                    .rev()
                     .find(|(_, option)| &option.option.event == canonical)
             {
-                local.scores = scores_in_local_order(&record, approval);
-                for (approval, option) in approvals {
+                local.scores = scores_in_local_order(&record, pair, &local.participants);
+                for (pair, option) in approvals {
                     if links.canonical(&option.option.event) == Some(canonical)
                         && let Ok(proof) = option.proof()
                         && same_teams(&local.participants, &proof.event.participants)
                     {
-                        for (team, key) in
-                            proof.event.participants.iter().zip(&approval.fixture_teams)
-                        {
-                            add_artwork_link(&mut artwork_links, &team.key, key);
+                        for team in &proof.event.participants {
+                            if let Some((_, key)) =
+                                pair.iter().find(|(local, _)| *local == team.key.0)
+                            {
+                                add_artwork_link(&mut artwork_links, &team.key, key);
+                            }
                         }
                     }
                 }
@@ -255,6 +262,28 @@ fn same_fixture(
             || (first.key.0 == approval.fixture_teams[1] && second.key.0 == approval.fixture_teams[0]))
 }
 
+fn reviewed_pair<'a>(
+    approval: &'a SportsFixtureApproval,
+    option: &'a SportsOption,
+) -> Option<[(&'a str, &'a str); 2]> {
+    let [first, second] = option.proof().ok()?.event.participants.as_slice() else {
+        return None;
+    };
+    let [upstream_first, upstream_second] = &approval.fixture_teams;
+    if approval.review_revision.trim().is_empty()
+        || first.key == second.key
+        || upstream_first == upstream_second
+    {
+        return None;
+    }
+    let mut pair = [
+        (first.key.0.as_str(), upstream_first.as_str()),
+        (second.key.0.as_str(), upstream_second.as_str()),
+    ];
+    pair.sort_unstable();
+    Some(pair)
+}
+
 fn same_teams(first: &[Team], second: &[Team]) -> bool {
     matches!((first, second), ([a, b], [c, d])
         if (a.key == c.key && b.key == d.key) || (a.key == d.key && b.key == c.key))
@@ -262,15 +291,21 @@ fn same_teams(first: &[Team], second: &[Team]) -> bool {
 
 fn scores_in_local_order(
     record: &fixtures::FixtureRecord,
-    approval: &SportsFixtureApproval,
+    pair: &[(&str, &str); 2],
+    local: &[Team],
 ) -> Option<[u16; 2]> {
     let [first, second] = record.event.scores?;
     let [away, home] = record.event.participants.as_slice() else {
         return None;
     };
-    if away.key.0 == approval.fixture_teams[0] && home.key.0 == approval.fixture_teams[1] {
+    let [local_first, local_second] = local else {
+        return None;
+    };
+    let (_, upstream_first) = pair.iter().find(|(team, _)| *team == local_first.key.0)?;
+    let (_, upstream_second) = pair.iter().find(|(team, _)| *team == local_second.key.0)?;
+    if away.key.0 == *upstream_first && home.key.0 == *upstream_second {
         Some([first, second])
-    } else if away.key.0 == approval.fixture_teams[1] && home.key.0 == approval.fixture_teams[0] {
+    } else if away.key.0 == *upstream_second && home.key.0 == *upstream_first {
         Some([second, first])
     } else {
         None
