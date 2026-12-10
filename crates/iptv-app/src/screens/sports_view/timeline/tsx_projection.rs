@@ -30,6 +30,30 @@ pub(super) fn grid(
     projection: Memo<Timeline>,
     covered: impl Fn() -> bool + Copy + 'static,
 ) -> Option<View> {
+    if !sports_ui::has_slot() {
+        return None;
+    }
+    let (snapshot, width, input) = project(store, kit, touch, size, rows, projection);
+    sports_ui::slot(
+        move || snapshot.get(),
+        move || !covered() && !matches!(store.pane(), Pane::Details(..) | Pane::StartOver(..)),
+        input,
+    )
+    .map(|view| view.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0)))
+}
+
+pub(super) fn project(
+    store: SportsStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    rows: Memo<Vec<TeamRow>>,
+    projection: Memo<Timeline>,
+) -> (
+    Memo<GuideSnapshot>,
+    Signal<f32>,
+    impl Fn(GuideAction) + Copy + 'static,
+) {
     let width = signal(0.0_f32);
     let scroll_left = signal(0.0_f32);
     let scroll_top = signal(0.0_f32);
@@ -38,7 +62,7 @@ pub(super) fn grid(
     let scroll_to = signal(None::<GuideScroll>);
     let revision = global::<ScrollRevision>();
     let pointer_target = stored(None::<(RowKey, EventKey)>);
-    let previous_group = stored(None);
+    let previous_view = stored(None);
     let date_label = computed(move || {
         projection.with(|band| {
             let skip = (scroll_left.get() / pixels_per_second().max(f32::EPSILON)) as i64;
@@ -59,87 +83,86 @@ pub(super) fn grid(
             focus.row,
             focus.event,
             focus.anchor,
+            store.pan_reset(),
             matches!(store.pane(), Pane::Grid),
         )
     });
 
-    let view = sports_ui::slot(
-        move || {
-            let focus = store.focus();
-            let palette = kit.with_theme(|theme| {
-                let guide = theme.guide();
-                let hex = |color| format!("#{color:06x}");
-                GuidePalette {
-                    window: Some(hex(theme.background.window)),
-                    panel: Some(hex(guide.cell)),
-                    row_cell: Some(hex(guide.row_cell)),
-                    accent: Some(hex(guide.now_line)),
-                    ..Default::default()
-                }
-            });
-            projection.with(|band| {
-                let scale = pixels_per_second();
-                let mut snapshot = GuideSnapshot {
-                    scale: size.get(),
-                    lane_width: size.of(TEAM_WIDTH),
-                    timeline_width: band.duration() as f32 * scale,
-                    clock_label: clock::time_only(store.now()),
-                    date_label: date_label.get(),
-                    now_left: band.offset(store.now()).map(|time| time as f32 * scale),
-                    focus: match (&focus.row, &focus.event, store.pane()) {
-                        (Some(row), Some(event), Pane::Grid) => Some(GuideCellId {
-                            row_id: row_id(row),
-                            event_id: event.0.clone(),
-                        }),
-                        _ => None,
-                    },
-                    palette: Some(palette),
-                    scroll_to: scroll_to.get(),
-                    ..Default::default()
-                };
-                build_ruler(&mut snapshot, band, scale, store.now());
-                build_rows(&mut snapshot, band, scale, &rows.get(), store);
-                snapshot
-            })
-        },
-        move || !covered() && !matches!(store.pane(), Pane::Details(..) | Pane::StartOver(..)),
-        move |action| match action {
-            GuideAction::Focus(target) if matches!(store.pane(), Pane::Grid) => {
-                if let Some((row, event)) = target_in(&rows.get_untracked(), target) {
-                    pointer_target.with(|previous| *previous = Some((row.clone(), event.clone())));
-                    store.focus_event(&row, &event);
-                }
+    let snapshot = computed(move || {
+        let focus = store.focus();
+        let palette = kit.with_theme(|theme| {
+            let guide = theme.guide();
+            let hex = |color| format!("#{color:06x}");
+            GuidePalette {
+                window: Some(hex(theme.background.window)),
+                panel: Some(hex(guide.cell)),
+                row_cell: Some(hex(guide.row_cell)),
+                accent: Some(hex(guide.now_line)),
+                ..Default::default()
             }
-            GuideAction::Activate(target) => {
-                if let Some((row, event)) = target_in(&rows.get_untracked(), target) {
-                    super::click(store, touch, &row, &event);
-                }
+        });
+        projection.with(|band| {
+            let scale = pixels_per_second();
+            let mut snapshot = GuideSnapshot {
+                scale: size.get(),
+                lane_width: size.of(TEAM_WIDTH),
+                timeline_width: band.duration() as f32 * scale,
+                clock_label: clock::time_only(store.now()),
+                date_label: date_label.get(),
+                now_left: band.offset(store.now()).map(|time| time as f32 * scale),
+                focus: match (&focus.row, &focus.event, store.pane()) {
+                    (Some(row), Some(event), Pane::Grid) => Some(GuideCellId {
+                        row_id: row_id(row),
+                        event_id: event.0.clone(),
+                    }),
+                    _ => None,
+                },
+                palette: Some(palette),
+                scroll_to: scroll_to.get(),
+                ..Default::default()
+            };
+            build_ruler(&mut snapshot, band, scale, store.now());
+            build_rows(&mut snapshot, band, scale, &rows.get(), store);
+            snapshot
+        })
+    });
+    let input = move |action| match action {
+        GuideAction::Focus(target) if matches!(store.pane(), Pane::Grid) => {
+            if let Some((row, event)) = target_in(&rows.get_untracked(), target) {
+                pointer_target.with(|previous| *previous = Some((row.clone(), event.clone())));
+                store.focus_event(&row, &event);
             }
-            GuideAction::Scroll { left, top } => {
-                scroll_left.set(left);
-                scroll_top.set(top);
+        }
+        GuideAction::Activate(target) => {
+            if let Some((row, event)) = target_in(&rows.get_untracked(), target) {
+                super::click(store, touch, &row, &event);
             }
-            GuideAction::Focus(_) => {}
-        },
-    )?;
+        }
+        GuideAction::Scroll { left, top } => {
+            scroll_left.set(left);
+            scroll_top.set(top);
+        }
+        GuideAction::Focus(_) => {}
+    };
 
     effect(move || {
-        let (group, row, event, anchor, grid) = follow_focus.get();
+        let (group, row, event, anchor, reset, grid) = follow_focus.get();
         let plot = offset.get();
         let scale = pixels_per_second();
         if plot == 0.0 || !grid {
             return;
         }
         untracked(|| {
-            let group_changed = previous_group
-                .with(|previous| previous.replace(group.clone()).as_ref() != Some(&group));
+            let view = (group, reset);
+            let snap = previous_view
+                .with(|previous| previous.replace(view.clone()).as_ref() != Some(&view));
             let from_pointer =
                 pointer_target
                     .with(Option::take)
                     .is_some_and(|(pointer_row, pointer_event)| {
                         row.as_ref() == Some(&pointer_row) && event.as_ref() == Some(&pointer_event)
                     });
-            if !group_changed && (from_pointer || !kit.keys_shown()) {
+            if !snap && (from_pointer || !kit.keys_shown()) {
                 return;
             }
             let current = scroll_left.get_untracked();
@@ -147,7 +170,7 @@ pub(super) fn grid(
                 .with_untracked(|band| band.offset(anchor))
                 .map(|anchor| anchor as f32 * scale)
                 .map_or(current, |x| {
-                    if (current..current + plot * 0.83).contains(&x) {
+                    if !snap && (current..current + plot * 0.83).contains(&x) {
                         current
                     } else {
                         (x - plot * 0.3).max(0.0)
@@ -177,7 +200,7 @@ pub(super) fn grid(
             }
         });
     });
-    Some(view.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0)))
+    (snapshot, width, input)
 }
 
 fn row_id(key: &RowKey) -> String {

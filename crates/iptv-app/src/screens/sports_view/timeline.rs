@@ -134,13 +134,7 @@ impl Viewport {
     }
 }
 
-pub(super) fn grid(
-    store: SportsStore,
-    kit: Kit,
-    touch: TouchHook,
-    size: Scale,
-    covered: impl Fn() -> bool + Copy + 'static,
-) -> impl IntoElement {
+fn model(store: SportsStore) -> (Memo<Vec<TeamRow>>, Memo<Timeline>) {
     let group = computed(move || store.focus().group);
     let events = computed(move || group.with(|group| store.group_events(group)));
     let projection = computed(move || {
@@ -154,9 +148,35 @@ pub(super) fn grid(
         })
     });
     let rows = computed(move || events.with(|events| TeamRow::build(events)));
+    (rows, projection)
+}
+
+pub(super) fn scene_projection(
+    store: SportsStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+) -> (
+    Memo<crate::sports_ui::GuideSnapshot>,
+    Signal<f32>,
+    impl Fn(crate::sports_ui::GuideAction) + Copy + 'static,
+) {
+    let (rows, projection) = model(store);
+    tsx_projection::project(store, kit, touch, size, rows, projection)
+}
+
+pub(super) fn grid(
+    store: SportsStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    covered: impl Fn() -> bool + Copy + 'static,
+) -> impl IntoElement {
+    let (rows, projection) = model(store);
     if let Some(view) = tsx_projection::grid(store, kit, touch, size, rows, projection, covered) {
         return view.into_element();
     }
+    let group = computed(move || store.focus().group);
     let viewport = Viewport::new(projection);
     let list_ref = element_ref();
     let previous = stored(None);
