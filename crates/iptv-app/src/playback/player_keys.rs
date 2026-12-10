@@ -110,7 +110,10 @@ pub(crate) fn apply(
         }
         Action::ShowPanels if ok_pauses(ui) => {
             crate::playback::player::toggle_pause(ui);
-            crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowInfo);
+            crate::root::panels::command(
+                ui,
+                crate::root::panels::PanelCommand::ShowInfo { by_key: false },
+            );
         }
         Action::ShowPanels => {
             crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowCard)
@@ -132,9 +135,10 @@ pub(crate) fn apply(
             crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowControls)
         }
         // Info again over the card or the play bar: `root::play_bar::key`.
-        Action::ShowInfo if fullscreen => {
-            crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowInfoByKey)
-        }
+        Action::ShowInfo if fullscreen => crate::root::panels::command(
+            ui,
+            crate::root::panels::PanelCommand::ShowInfo { by_key: true },
+        ),
         Action::ShowHistory => crate::wiring::navigation::open_chooser(
             ui,
             crate::wiring::navigation::ChooserKind::History,

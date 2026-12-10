@@ -378,7 +378,7 @@ pub(crate) fn show_playing(owner: Owner) {
         if live {
             PanelCommand::ShowBanner
         } else {
-            PanelCommand::ShowInfo
+            PanelCommand::ShowInfo { by_key: false }
         },
     );
 }

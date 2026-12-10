@@ -762,7 +762,9 @@ fn key_event(
         None => release_controls(ui),
     }
     let action = decision.and_then(|d| resolve(ui, &nav.borrow().keymap, d));
-    let details_before = details_over_video(ui);
+    let details =
+        || untracked(|| crate::wiring::navigation::top_overlay(ui)) == Some(Overlay::Description);
+    let details_before = details();
     if let Some((key, press, action)) = action {
         // A hold decided by an auto-repeat is the hold's one action, not a
         // repeat of it.
@@ -778,11 +780,11 @@ fn key_event(
     if !crate::root::chrome::is_alive(ui) {
         return;
     }
-    // A key that opened the program's details over the video (Info again,
+    // A key that opened the program's details (Info again over the video,
     // a key bound to them) is theirs until it goes up: held, its repeats
     // would act in the details, where the same key can mean something
     // else (Record, say).
-    if phase != Phase::Up && !details_before && details_over_video(ui) {
+    if phase != Phase::Up && !details_before && details() {
         nav.borrow().consume(key);
     }
     // IR remotes never auto-repeat: decide long press on a timer too. A press
@@ -912,9 +914,12 @@ fn resolve(
                 crate::playback::player_keys::remap(&ui, ctx, key, action)
             };
             // A key bound to the program's details over the video closes
-            // them as it opened them, whatever it does in the details.
+            // them as it opened them, whatever it does in the details (it
+            // means nothing else wherever they open: their context is the
+            // menus').
             if ctx == Context::Menu
-                && details_over_video(ui)
+                && untracked(|| crate::wiring::navigation::top_overlay(ui))
+                    == Some(Overlay::Description)
                 && [Context::Player, Context::Controls]
                     .into_iter()
                     .any(|over| keymap.resolve(over, key, press) == Some(Action::ShowDetails))
@@ -945,14 +950,6 @@ fn resolve(
             None
         }
     }
-}
-
-/// The program's details show over full-screen video, on top.
-fn details_over_video(ui: nsh_core::prelude::Owner) -> bool {
-    untracked(|| {
-        crate::root::chrome::mode_untracked(ui) == ViewMode::Fullscreen
-            && crate::wiring::navigation::top_overlay(ui) == Some(Overlay::Description)
-    })
 }
 
 /// A key going down counts as use of the panels and the play bar on

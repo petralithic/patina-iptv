@@ -801,13 +801,14 @@ root/play_bar.rs	root::media::is_muted
 root/play_bar.rs	root::media::set_volume
 root/play_bar.rs	root::media::toggle_mute
 root/play_bar.rs	root::media::volume_level
+root/play_bar.rs	root::menu::close_description
 root/play_bar.rs	root::menu::is_description_open
 root/play_bar.rs	root::menu::is_description_open_untracked
 root/play_bar.rs	root::menu::open_description
 root/play_bar.rs	root::panels::PanelCommand
 root/play_bar.rs	root::panels::command
 root/play_bar.rs	root::panels::enabled
-root/play_bar.rs	root::panels::shown_untracked
+root/play_bar.rs	root::panels::snapshot_untracked
 root/play_bar.rs	root::panels::touch_zap_live
 root/play_bar.rs	root::panels::touch_zap_touched
 root/play_bar.rs	root::panels::touch_zap_zap
@@ -822,6 +823,7 @@ root/play_bar.rs	root::recordings::toggle_current
 root/play_bar.rs	root::search::open
 root/play_bar.rs	root::shared::favorites_contains
 root/play_bar.rs	root::shared::guide_data
+root/play_bar.rs	root::shared::list_version
 root/play_bar.rs	root::vod::returns_to
 root/play_bar.rs	stores::play_bar::BackDestination
 root/play_bar.rs	stores::play_bar::PlayBarCommand
