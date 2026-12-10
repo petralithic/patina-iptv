@@ -2,6 +2,10 @@
 
 use std::rc::Rc;
 
+#[path = "tsx/scene.rs"]
+mod scene;
+pub use scene::*;
+
 use nsh_core::element::{JsHost, JsIn, JsOwned, JsValue, PropError, TsTypes};
 use nsh_core::prelude::*;
 
@@ -150,6 +154,12 @@ pub struct GuidePalette {
     pub focus: Option<String>,
     #[prop(skip_none)]
     pub focus_ink: Option<String>,
+    #[prop(skip_none)]
+    pub modal_panel: Option<String>,
+    #[prop(skip_none)]
+    pub resting: Option<String>,
+    #[prop(skip_none)]
+    pub scrim: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -212,7 +222,7 @@ impl JsValue for GuideAction {
 }
 
 impl GuideSnapshot {
-    fn permits(&self, action: &GuideAction) -> bool {
+    pub(super) fn permits(&self, action: &GuideAction) -> bool {
         match action {
             GuideAction::Focus(cell) | GuideAction::Activate(cell) => {
                 self.rows.iter().any(|row| {
@@ -239,27 +249,46 @@ impl SportsUi {
         global::<GuideSnapshot>()
     }
 
-    /// Reports an action to the active Sports route.
+    /// Reports an action to the active Sports guide.
     pub fn action(action: GuideAction, _cx: &mut ModuleCx) {
-        let Some(route) = global::<Option<Rc<Route>>>().get_untracked() else {
-            return;
-        };
-        if route.owner.is_live()
-            && global::<GuideSnapshot>().with_untracked(|snapshot| snapshot.permits(&action))
-        {
-            route.owner.run(|| {
-                if matches!(action, GuideAction::Scroll { .. }) || (route.interactive)() {
-                    (route.dispatch)(action);
-                }
-            });
-        }
+        let scroll = matches!(action, GuideAction::Scroll { .. });
+        dispatch(action, GuideSnapshot::permits, scroll);
+    }
+
+    /// A reactive, read-only snapshot of the Sports scene.
+    pub fn scene(_cx: &mut ModuleCx) -> Signal<SportsSceneSnapshot> {
+        global::<SportsSceneSnapshot>()
+    }
+
+    /// Reports a pointer action to the active scene.
+    pub fn scene_action(action: SportsSceneAction, _cx: &mut ModuleCx) {
+        let scroll = matches!(action, SportsSceneAction::Guide(GuideAction::Scroll { .. }));
+        dispatch(action, SportsSceneSnapshot::permits, scroll);
     }
 }
 
-struct Route {
+fn dispatch<A: 'static, S: Default + 'static>(
+    action: A,
+    permits: fn(&S, &A) -> bool,
+    scroll: bool,
+) {
+    let Some(route) = global::<Option<Rc<Route<A>>>>().get_untracked() else {
+        return;
+    };
+    if route.owner.is_live() && global::<S>().with_untracked(|snapshot| permits(snapshot, &action))
+    {
+        route.owner.run(|| {
+            if scroll || (route.interactive)() {
+                (route.dispatch)(action);
+            }
+        });
+    }
+}
+
+struct Route<A> {
     owner: Owner,
     interactive: Box<dyn Fn() -> bool>,
-    dispatch: Box<dyn Fn(GuideAction)>,
+    dispatch: Box<dyn Fn(A)>,
 }
 
 #[derive(Clone, Copy)]
@@ -270,7 +299,7 @@ pub(crate) fn provide_slot(children: Prop<Children>) {
 }
 
 pub(crate) fn has_slot() -> bool {
-    use_context::<GuideSlot>().is_some()
+    use_context::<GuideSlot>().is_some() || scene_slot_available()
 }
 
 /// Places the lazy JSX child inside an active Sports route. A Rust-only
@@ -286,8 +315,17 @@ pub fn slot(
     dispatch: impl Fn(GuideAction) + 'static,
 ) -> Option<View> {
     let GuideSlot(children) = use_context()?;
-    let bridge = global::<Option<Rc<Route>>>();
-    let published = global::<GuideSnapshot>();
+    Some(publish_slot(children, snapshot, interactive, dispatch))
+}
+
+fn publish_slot<S: Clone + PartialEq + Default + 'static, A: 'static>(
+    children: Prop<Children>,
+    snapshot: impl Fn() -> S + 'static,
+    interactive: impl Fn() -> bool + 'static,
+    dispatch: impl Fn(A) + 'static,
+) -> View {
+    let bridge = global::<Option<Rc<Route<A>>>>();
+    let published = global::<S>();
     let route = Rc::new(Route {
         owner: Owner::current(),
         interactive: Box::new(interactive),
@@ -312,14 +350,12 @@ pub fn slot(
                 .is_some_and(|current| Rc::ptr_eq(current, &route))
         }) {
             bridge.set(None);
-            published.set(GuideSnapshot::default());
+            published.set(S::default());
         }
     });
-    Some(
-        view()
-            .flex_1()
-            .min_w(px(0.0))
-            .min_h(px(0.0))
-            .child(children),
-    )
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .min_h(px(0.0))
+        .child(children)
 }
