@@ -8,7 +8,7 @@ use super::{
 #[cfg(any(test, feature = "test-support"))]
 use crate::network::NetFuture;
 use crate::network::{Client, Network, NetworkConfig};
-use chrono::{DateTime, Days, Utc};
+use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, Utc};
 use iptv_core::sports::{
     BroadcastOffer, Event, EventKey, EventStatus, FixtureRef, Interval, LeagueKey, Team, TeamKey,
 };
@@ -149,11 +149,50 @@ pub(super) async fn fixtures(
     let to = DateTime::<Utc>::from_timestamp(window.interval().end().saturating_sub(1), 0)
         .and_then(|time| time.date_naive().checked_add_days(Days::new(1)))
         .ok_or(FixtureError::InvalidResponse)?;
+    if namespace == Namespace::Espn {
+        return daily_espn_fixtures(client, endpoint, window, cancel, from, to).await;
+    }
     let from = from.format("%Y%m%d");
     let to = to.format("%Y%m%d");
     let url = format!("{endpoint}?dates={from}-{to}&limit={MAX_RECORDS}");
     let body = fetch_json(client, &url, cancel, namespace).await?;
     parse_scoreboard_for(&body, window, namespace)
+}
+
+async fn daily_espn_fixtures(
+    client: &Client,
+    endpoint: &str,
+    window: &FixtureWindow,
+    cancel: CancelToken,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<FixtureBatch, FixtureError> {
+    let mut records: BTreeMap<FixtureRef, Option<FixtureRecord>> = BTreeMap::new();
+    // The ESPN scoreboard accepts single dates. Fetch them in order and keep the
+    // existing window, record and response bounds across the normalized results.
+    for day in from.iter_days().take_while(|day| *day <= to) {
+        let day = day.format("%Y%m%d");
+        let url = format!("{endpoint}?dates={day}&limit={MAX_RECORDS}");
+        let body = fetch_json(client, &url, cancel.clone(), Namespace::Espn).await?;
+        let batch = parse_scoreboard_for(&body, window, Namespace::Espn)?;
+        for record in batch.records {
+            records
+                .entry(record.identity.clone())
+                .and_modify(|prior| {
+                    if prior.as_ref() != Some(&record) {
+                        *prior = None;
+                    }
+                })
+                .or_insert(Some(record));
+            if records.len() > MAX_RECORDS {
+                return Err(FixtureError::LimitExceeded);
+            }
+        }
+    }
+    Ok(FixtureBatch {
+        records: records.into_values().flatten().collect(),
+        coverage: FixtureCoverage::Partial,
+    })
 }
 
 pub(super) async fn fetch_json(
@@ -606,9 +645,14 @@ fn identifier(value: &Value) -> Option<&str> {
 }
 
 fn timestamp(value: &Value) -> Option<i64> {
-    Some(
-        DateTime::parse_from_rfc3339(value.as_str()?)
-            .ok()?
-            .timestamp(),
-    )
+    let value = value.as_str()?;
+    DateTime::parse_from_rfc3339(value)
+        .map(|date| date.timestamp())
+        .ok()
+        .or_else(|| {
+            // NBA scoreboard kickoffs can omit seconds while retaining the UTC suffix.
+            NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%MZ")
+                .ok()
+                .map(|date| date.and_utc().timestamp())
+        })
 }

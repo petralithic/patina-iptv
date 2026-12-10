@@ -6,6 +6,8 @@ use std::future::pending;
 
 const SCOREBOARD: &str = "https://fixtures.synthetic.invalid/nba/scoreboard";
 const TEAMS: &str = "https://fixtures.synthetic.invalid/nba/teams";
+// The shared fixture window covers November 7 UTC. Include both padding days.
+const SCOREBOARD_DATES: [&str; 3] = ["20261106", "20261107", "20261108"];
 
 #[derive(Default)]
 struct Script {
@@ -114,13 +116,24 @@ fn only_public_uncredentialed_https_endpoints_are_accepted() {
 #[test]
 fn both_reads_use_the_reviewed_urls_and_share_a_distinct_provider_namespace() {
     let net = FakeNetwork::default();
-    let generated = json_board(vec![fixture("x", NOW + 1, Some(0))], true);
+    let mut first = fixture("x", NOW + 60, Some(0));
+    first["date"] = json!("2026-11-07T00:01Z");
+    first["competitions"][0]["date"] = json!("2026-11-07T00:01Z");
+    let generated = json_board(vec![first.clone()], true);
     let directory = json!({"sports": [{"slug": "basketball", "leagues": [{
         "slug": "nba",
         "teams": [{"team": {"id": "a", "displayName": "Generated Northport"}}]
     }]}]});
     net.replies([
+        Some(HttpResponse::ok(json_board(
+            vec![first, fixture("outside", NOW - 1, Some(0))],
+            false,
+        ))),
         Some(HttpResponse::ok(generated.clone())),
+        Some(HttpResponse::ok(json_board(
+            vec![fixture("y", NOW + 60, Some(4))],
+            false,
+        ))),
         Some(HttpResponse::ok(serde_json::to_vec(&directory).unwrap())),
     ]);
     let provider = EspnNbaProvider::new(&net, endpoints()).unwrap();
@@ -133,7 +146,18 @@ fn both_reads_use_the_reviewed_urls_and_share_a_distinct_provider_namespace() {
         .unwrap();
 
     assert_eq!(batch.coverage, FixtureCoverage::Partial);
+    assert_eq!(
+        batch
+            .records
+            .iter()
+            .map(|record| record.identity.event.as_str())
+            .collect::<Vec<_>>(),
+        ["x:x", "y:y"],
+        "deduplicate the same game across days and exclude events outside the requested UTC window"
+    );
     assert_eq!(batch.records[0].event.scores, Some([0, 3]));
+    assert_eq!(batch.records[1].event.scores, Some([4, 3]));
+    assert_eq!(batch.records[0].event.interval.unwrap().start(), NOW + 60);
     assert_eq!(batch.records[0].identity.provider, "espn");
     assert_eq!(teams[0].team.key.0, "fixture:espn:basketball:nba:a");
     assert_eq!(
@@ -153,12 +177,11 @@ fn both_reads_use_the_reviewed_urls_and_share_a_distinct_provider_namespace() {
     assert!(!config.allow_files);
     #[cfg(debug_assertions)]
     assert!(!config.allow_private_fixture);
-    let [scoreboard, teams] = script.requests.as_slice() else {
-        panic!("one read per endpoint")
-    };
-    assert!(scoreboard.url.starts_with(&format!("{SCOREBOARD}?dates=")));
-    assert!(scoreboard.url.ends_with("&limit=512"));
-    assert_eq!(teams.url, TEAMS);
+    assert_eq!(script.requests.len(), SCOREBOARD_DATES.len() + 1);
+    for (request, date) in script.requests.iter().zip(SCOREBOARD_DATES) {
+        assert_eq!(request.url, format!("{SCOREBOARD}?dates={date}&limit=512"));
+    }
+    assert_eq!(script.requests.last().unwrap().url, TEAMS);
     for request in &script.requests {
         assert!(request.public_only);
         assert_eq!(request.headers.len(), 2);
@@ -194,10 +217,14 @@ fn team_reads_honor_retry_hints_and_can_be_canceled_in_flight() {
 #[test]
 fn owner_refresh_requires_consent_and_clears_data_when_endpoints_are_removed() {
     let net = FakeNetwork::default();
-    net.replies([Some(HttpResponse::ok(json_board(
-        vec![fixture("x", NOW + 1, Some(0))],
-        true,
-    )))]);
+    net.replies([
+        Some(HttpResponse::ok(json_board(vec![], false))),
+        Some(HttpResponse::ok(json_board(
+            vec![fixture("x", NOW + 1, Some(0))],
+            true,
+        ))),
+        Some(HttpResponse::ok(json_board(vec![], false))),
+    ]);
     let (_directory, owner) = owner_with_network(net.clone());
     let run = executor();
 
@@ -233,7 +260,7 @@ fn owner_refresh_requires_consent_and_clears_data_when_endpoints_are_removed() {
             .records
             .is_empty()
     );
-    assert_eq!(net.0.lock().unwrap().requests.len(), 1);
+    assert_eq!(net.0.lock().unwrap().requests.len(), SCOREBOARD_DATES.len());
 }
 
 #[test]
