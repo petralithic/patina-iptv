@@ -4,6 +4,7 @@
 mod directory;
 mod fence;
 mod fixture_links;
+mod fixture_team_ids;
 pub mod fixtures;
 mod local;
 mod reminders;
@@ -50,7 +51,8 @@ impl From<Vec<SportsPreference>> for SportsFollows {
                     follows.leagues.insert(LeagueKey(key));
                 }
                 SportsPreference::Team(key) => {
-                    follows.teams.insert(TeamKey(key));
+                    let canonical = fixture_team_ids::canonical_follow(&key);
+                    follows.teams.insert(canonical.unwrap_or(TeamKey(key)));
                 }
             }
         }
@@ -290,13 +292,21 @@ impl Runtime {
         follow: SportsFollow,
         state: FollowState,
     ) -> impl Future<Output = Result<SportsFollows, Error>> + use<> {
-        let follow = match follow {
-            SportsFollow::League(league) => SportsPreference::League(league.0),
-            SportsFollow::Team(team) => SportsPreference::Team(team.0),
+        let (follow, legacy) = match follow {
+            SportsFollow::League(league) => (SportsPreference::League(league.0), None),
+            SportsFollow::Team(team) => {
+                let team = fixture_team_ids::canonical_follow(&team.0).unwrap_or(team);
+                let legacy = fixture_team_ids::legacy_follow(&team.0);
+                (SportsPreference::Team(team.0), legacy)
+            }
         };
-        let save = self
-            .services()
-            .call(move |store| store.set_sports_follow(&follow, state == FollowState::Following));
+        let save = self.services().call(move |store| {
+            store.set_sports_follow_with_alias(
+                &follow,
+                legacy.as_deref(),
+                state == FollowState::Following,
+            )
+        });
         async move { Ok(save.await?.into()) }
     }
 

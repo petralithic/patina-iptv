@@ -165,6 +165,16 @@ impl Store {
         follow: &SportsPreference,
         enabled: bool,
     ) -> crate::Result<Vec<SportsPreference>> {
+        self.set_sports_follow_with_alias(follow, None, enabled)
+    }
+
+    /// Edits one preference and drops an exact previous key of the same kind atomically.
+    pub fn set_sports_follow_with_alias(
+        &mut self,
+        follow: &SportsPreference,
+        previous_key: Option<&str>,
+        enabled: bool,
+    ) -> crate::Result<Vec<SportsPreference>> {
         let (kind, key) = match follow {
             SportsPreference::League(key) => ("league", key),
             SportsPreference::Team(key) => ("team", key),
@@ -178,6 +188,12 @@ impl Store {
             return Err(StoreError::InvalidData("invalid sports follow key".into()));
         }
         let tx = self.conn.transaction()?;
+        if let Some(previous) = previous_key.filter(|previous| *previous != key) {
+            tx.execute(
+                "DELETE FROM sports_follows WHERE kind=?1 AND follow_key=?2",
+                params![kind, previous],
+            )?;
+        }
         if enabled {
             let count: u32 =
                 tx.query_row("SELECT COUNT(*) FROM sports_follows", [], |row| row.get(0))?;

@@ -89,11 +89,20 @@ fn team(league: &str, text: &str) -> Option<Team> {
                 .split('|')
                 .any(|alias| !alias.is_empty() && text == alias)
     })?;
-    Some(Team {
-        key: TeamKey(format!("{NBA}:{}", value.key)),
-        name: value.name.to_owned(),
-        initials: value.initials.to_owned(),
-    })
+    Some(roster_team(value))
+}
+
+fn roster_team(entry: Entry) -> Team {
+    Team {
+        key: TeamKey(format!("{NBA}:{}", entry.key)),
+        name: entry.name.to_owned(),
+        initials: entry.initials.to_owned(),
+    }
+}
+
+pub(super) fn nba_team(key: &str) -> Option<Team> {
+    let key = key.strip_prefix("nba:")?;
+    teams().find(|entry| entry.key == key).map(roster_team)
 }
 
 pub(super) fn alias_words(league: &LeagueKey, participants: &[Team]) -> Vec<String> {

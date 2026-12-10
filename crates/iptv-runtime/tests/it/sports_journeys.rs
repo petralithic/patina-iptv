@@ -526,6 +526,144 @@ fn foreground_reminder_uses_current_event_and_preference_and_duplicate_taps_neve
 }
 
 #[test]
+fn follows_use_the_same_roster_key_from_fixtures_and_local_guide() {
+    use iptv_core::sports::{Event, EventKey, EventStatus, FixtureRef, LeagueKey, Team};
+    use iptv_runtime::inspection::SportsPreference;
+    use iptv_runtime::sports::fixtures::{
+        FixtureConsent, FixtureCoverage, FixtureRecord, FixtureWindow, Role, SyntheticProvider,
+    };
+
+    let mut app = App::new();
+    let now = NOW + 1;
+    app.publish(
+        &[(ARENA[0], NOW, Some(NOW + HOUR), FIRST)],
+        [MatchKind::TvgId; 2],
+        now,
+    );
+    let league = LeagueKey("nba".into());
+    let local = TeamKey("nba:northport".into());
+    let provider_team = TeamKey("fixture:espn:basketball:nba:generated-northport".into());
+    let unknown = TeamKey("fixture:espn:basketball:nba:generated-unlisted".into());
+    let fixture = EventKey("generated-fixture".into());
+    let schedule = FixtureRecord {
+        identity: FixtureRef {
+            provider: "espn".into(),
+            sport: "basketball".into(),
+            league: league.0.clone(),
+            event: "generated-fixture".into(),
+        },
+        event: Event {
+            key: fixture.clone(),
+            league: league.clone(),
+            participants: vec![
+                Team {
+                    key: provider_team.clone(),
+                    name: "Generated Northport franchise".into(),
+                    initials: "GN".into(),
+                },
+                Team {
+                    key: unknown.clone(),
+                    name: "Lake City".into(),
+                    initials: "LC".into(),
+                },
+            ],
+            interval: Interval::new(NOW + HOUR, NOW + 2 * HOUR),
+            status: EventStatus::Scheduled,
+            scores: None,
+        },
+        roles: vec![Role::Away, Role::Home],
+        season: None,
+        edition: None,
+        broadcasts: Vec::new(),
+        logos: Vec::new(),
+    };
+    app.owner
+        .set_synthetic_sports_provider(Some(Arc::new(SyntheticProvider::new(
+            vec![schedule],
+            FixtureCoverage::Complete,
+        ))));
+    app.owner.set_sports_fixtures_visible(true);
+    app.owner
+        .set_sports_fixture_consent(FixtureConsent::OptedIn);
+    let window = FixtureWindow::new(league, Interval::new(NOW, NOW + 2 * HOUR).unwrap()).unwrap();
+    block_on(app.owner.refresh_sports_fixtures(window.clone(), now)).unwrap();
+    let snapshot = app.query(now);
+    let fixture_event = snapshot
+        .events
+        .iter()
+        .find(|event| event.key == fixture)
+        .unwrap();
+    assert_eq!(fixture_event.participants[0].key, local);
+    assert_eq!(fixture_event.participants[0].name, "Northport");
+    assert_eq!(
+        fixture_event.participants[1].key, unknown,
+        "an equal name does not rewrite an unknown provider ID"
+    );
+    assert_eq!(
+        snapshot.artwork_team_links().get(&local),
+        Some(&provider_team)
+    );
+    assert!(snapshot.fixture_only_events().contains(&fixture));
+    assert!(
+        snapshot
+            .options
+            .iter()
+            .all(|choice| choice.option.event != fixture)
+    );
+    assert_eq!(
+        app.owner.cached_sports_fixtures(&window, now).records[0]
+            .event
+            .participants[0]
+            .key,
+        provider_team
+    );
+
+    let follow = SportsFollow::Team(fixture_event.participants[0].key.clone());
+    block_on(
+        app.owner
+            .set_sports_follow(follow.clone(), FollowState::Following),
+    )
+    .unwrap();
+    assert_eq!(
+        app.store.sports_follows().unwrap(),
+        vec![SportsPreference::Team(local.0.clone())]
+    );
+    app.owner
+        .set_sports_fixture_consent(FixtureConsent::Disabled);
+    let offline = app.query(now);
+    assert_eq!(offline.events.len(), 1);
+    assert!(
+        offline.events[0]
+            .participants
+            .iter()
+            .any(|team| offline.follows.teams.contains(&team.key))
+    );
+    block_on(
+        app.owner
+            .set_sports_follow(follow.clone(), FollowState::Unfollowed),
+    )
+    .unwrap();
+
+    // Older snapshots preserve their exact key until the viewer edits that follow.
+    app.store
+        .set_sports_follow(&SportsPreference::Team(provider_team.0.clone()), true)
+        .unwrap();
+    assert!(app.query(now).follows.teams.contains(&local));
+    let archive = app
+        .directory
+        .path()
+        .join("generated-legacy-team-follow.sqlite");
+    app.store.snapshot_to(&archive).unwrap();
+    assert_eq!(
+        Store::open(archive).unwrap().sports_follows().unwrap(),
+        vec![SportsPreference::Team(provider_team.0)]
+    );
+    block_on(app.owner.set_sports_follow(follow, FollowState::Unfollowed)).unwrap();
+    assert!(app.store.sports_follows().unwrap().is_empty());
+    assert!(app.query(now).follows.teams.is_empty());
+}
+
+#[test]
 fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
     use iptv_core::sports::{Event, EventKey, EventStatus, FixtureRef, LeagueKey, Team};
     use iptv_runtime::sports::fixtures::{

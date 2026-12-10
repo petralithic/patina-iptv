@@ -1,5 +1,5 @@
 //! Reversible fixture linkage over exact approved provider and airing identities.
-use super::{SportsOption, SportsSnapshot, directory, fixtures};
+use super::{SportsOption, SportsSnapshot, directory, fixture_team_ids, fixtures};
 use iptv_core::sports::identity::{EventLinks, EventRecord, LinkAuthority, VerifiedLink};
 use iptv_core::sports::{EventStatus, FixtureRef, Team, TeamKey};
 use iptv_library::inspection::{SportsDismissal, SportsFixtureApproval};
@@ -194,8 +194,17 @@ pub(super) fn project(
                     ));
             }
         } else {
-            snapshot.fixture_events.insert(fixture_event.key.clone());
-            events.insert(fixture_event.key.clone(), record.event);
+            let mut event = record.event;
+            if fixture_team_ids::is_nba_source(&record.identity, &event.league) {
+                for team in &mut event.participants {
+                    if let Some(local) = fixture_team_ids::canonical_participant(team) {
+                        add_artwork_link(&mut artwork_links, &local.key, &team.key.0);
+                        *team = local;
+                    }
+                }
+            }
+            snapshot.fixture_events.insert(event.key.clone());
+            events.insert(event.key.clone(), event);
         }
     }
     for option in &mut snapshot.options {
