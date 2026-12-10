@@ -27,7 +27,7 @@ use std::time::Duration;
 
 const MAX_WINDOW: i64 = 14 * 86_400;
 const MAX_RECORDS: usize = 512;
-const MAX_LEAGUES: usize = 12;
+const MAX_LEAGUES: usize = 18;
 pub(super) fn espn_league(key: &str) -> Option<&'static iptv_core::sports::leagues::League> {
     iptv_core::sports::leagues::league(key)
         .filter(|league| league.espn.is_some_and(|espn| espn.discovery_enabled))

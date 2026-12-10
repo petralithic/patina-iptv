@@ -619,6 +619,12 @@ fn espn_discovers_by_day_and_shares_only_same_league_days_and_team_directory() {
         ),
         ("europa-league", "soccer/uefa.europa", ""),
         ("conference-league", "soccer/uefa.europa.conf", ""),
+        ("ncaah", "hockey/mens-college-hockey", ""),
+        ("championship", "soccer/eng.2", ""),
+        ("la-liga", "soccer/esp.1", ""),
+        ("ligue-1", "soccer/fra.1", ""),
+        ("bundesliga", "soccer/ger.1", ""),
+        ("serie-a", "soccer/ita.1", ""),
     ];
     let (directory, owner, _executor) = runtime();
     let adapter = super::espn::Espn::for_loopback(
@@ -715,13 +721,16 @@ fn espn_discovers_by_day_and_shares_only_same_league_days_and_team_directory() {
             .ends_with("/high-plains.png")
     );
 
-    for &(league, _, _) in &leagues[2..] {
+    for &(league, path, _) in &leagues[2..] {
         let league = LeagueKey(league.to_owned());
         let scope = FixtureWindow::new(league.clone(), window().interval()).unwrap();
         let expanded = block_on_ui(owner.refresh_sports_fixtures(scope, NOW)).unwrap();
         assert_eq!(expanded.coverage, FixtureCoverage::Partial);
         assert_eq!(expanded.records.len(), 1);
-        let event = &expanded.records[0].event;
+        let normalized = &expanded.records[0];
+        assert_eq!(normalized.identity.sport, path.split_once('/').unwrap().0);
+        assert_eq!(normalized.identity.league, league.0);
+        let event = &normalized.event;
         assert_eq!(event.league, league);
         assert_ne!(event.key, record.event.key);
         assert!(event.participants.iter().all(|team| {

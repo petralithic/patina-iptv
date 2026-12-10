@@ -524,6 +524,12 @@ mod tests {
             "ncaawb",
             "europa-league",
             "conference-league",
+            "ncaah",
+            "championship",
+            "la-liga",
+            "ligue-1",
+            "bundesliga",
+            "serie-a",
         ] {
             assert!(!state.cached[league].contains_key(&first));
             assert_eq!(state.cached[league].len(), EXPANDED_LEAGUE_CACHED_DAYS);
