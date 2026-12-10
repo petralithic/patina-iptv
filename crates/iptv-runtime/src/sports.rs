@@ -7,15 +7,14 @@ pub mod fixtures;
 mod local;
 
 use crate::inspection::{
-    ChannelRef, InspectionControl, InspectionError, InspectionResult, QUERY_DEADLINE, Query,
-    SourceScope, TimeWindow, authorized_query, query_with_deadline,
+    ChannelRef, InspectionControl, InspectionError, InspectionResult, Query, SourceScope,
+    SportsDismissal, SportsPreference, TimeWindow, authorized_query, recheck_sports_airing,
 };
 use crate::{Error, Runtime};
 use iptv_core::guide::{Schedule, unix_of};
 use iptv_core::sports::{Event, Interval, LeagueKey, TeamKey, WatchOption, WatchStatus};
 use iptv_library::SourceId;
 use iptv_search::ChannelId;
-use iptv_store_sqlite::{SportsDismissal, SportsPreference};
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::rc::Rc;
@@ -215,7 +214,9 @@ impl Runtime {
                         Ok(evidence) => evidence,
                         Err(error) => return Ok(Err(error)),
                     };
-                Ok(Ok(local::project(store, evidence, window, now)?))
+                Ok(Ok(local::project(evidence, window, now, |dismissal| {
+                    store.sports_dismissed(dismissal)
+                })?))
             },
             |snapshot| {
                 let mut channels: Vec<ChannelRef> = snapshot
@@ -392,18 +393,18 @@ impl Runtime {
             Ok((proof.clone(), fence))
         });
         let pending = request.map(|(proof, fence)| {
-            let read = query_with_deadline(self, control, QUERY_DEADLINE, move |store| {
-                // Only an already shown, immutable option can exercise this narrow
-                // recheck. No newly protected program or channel is returned. A
-                // staged PIN is consumed only by ordinary playback admission.
-                store.inspection_with_access(
-                    iptv_store_sqlite::InspectionAccess {
-                        unrestricted: true,
-                        grants: Vec::new(),
-                    },
-                    |store| local::recheck(store, &proof, now),
-                )
-            });
+            let window = TimeWindow {
+                from: proof.airing.start(),
+                to: proof.airing.end(),
+            };
+            let read = recheck_sports_airing(
+                self,
+                control,
+                proof.dismissal.clone(),
+                window,
+                now,
+                move |evidence, dismissed| local::recheck(evidence, &proof, now, dismissed),
+            );
             (read, fence)
         });
         async move {
