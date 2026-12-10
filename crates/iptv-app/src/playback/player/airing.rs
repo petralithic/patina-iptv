@@ -20,16 +20,10 @@ pub(super) struct OpenIdentity {
 
 impl OpenIdentity {
     pub(super) fn new(authority: ResolutionAuthority, input: PlaySource) -> Self {
-        let schedule = crate::wiring::runtime_owner::schedule();
-        let opened_at = if schedule.follows_wall_clock() {
-            crate::kit::clock::wall_unix()
-        } else {
-            iptv_core::guide::unix_of(&*schedule, crate::kit::clock::now_minute_in(&*schedule))
-        };
         Self {
             authority,
             input,
-            opened_at,
+            opened_at: crate::kit::clock::schedule_now_unix(),
         }
     }
 }

@@ -141,15 +141,6 @@ pub(crate) fn retry(ui: Owner, surface: usize, choice: SportsOption, playback: P
     });
 }
 
-fn now() -> i64 {
-    let schedule = crate::wiring::runtime_owner::schedule();
-    if !schedule.follows_wall_clock() {
-        iptv_core::guide::unix_of(&*schedule, crate::kit::clock::now_minute_in(&*schedule))
-    } else {
-        crate::kit::clock::wall_unix()
-    }
-}
-
 struct Request {
     ui: Owner,
     owner: Rc<Runtime>,
@@ -213,12 +204,12 @@ impl Request {
         match self.action {
             SportsPlaybackAction::WatchLive => self
                 .owner
-                .sports_live_row(admission, now())
+                .sports_live_row(admission, crate::kit::clock::schedule_now_unix())
                 .ok()
                 .map(|row| (row, Playback::Live)),
             SportsPlaybackAction::StartOver => self
                 .owner
-                .sports_archive_row(admission, now())
+                .sports_archive_row(admission, crate::kit::clock::schedule_now_unix())
                 .ok()
                 .map(|(row, start)| (row, Playback::CatchUp { start, offset: 0 })),
         }
@@ -252,7 +243,9 @@ pub(crate) fn can_add_to_multiview(ui: Owner, choice: &SportsOption) -> bool {
     let Some(row) = owner.sports_option_current_row(choice) else {
         return false;
     };
-    choice.option.confirms_live(&choice.option.event, now())
+    choice
+        .option
+        .confirms_live(&choice.option.event, crate::kit::clock::schedule_now_unix())
         && Destination::NewTile.surface(ui, row).is_some()
 }
 
@@ -344,10 +337,11 @@ fn verify(
     if !request.current() {
         return;
     }
-    let lookup =
-        request
-            .owner
-            .revalidate_sports(request.choice.clone(), now(), request.control.clone());
+    let lookup = request.owner.revalidate_sports(
+        request.choice.clone(),
+        crate::kit::clock::schedule_now_unix(),
+        request.control.clone(),
+    );
     crate::wiring::tasks::spawn_in_app(async move {
         let result = lookup.await;
         if !request.current() {

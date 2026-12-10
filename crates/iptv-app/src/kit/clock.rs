@@ -56,6 +56,16 @@ pub(crate) fn now_minute_in(schedule: &dyn guide::Schedule) -> i32 {
     guide::now_minute(schedule, wall_unix(), shown_secs())
 }
 
+/// The current UTC instant used to check an airing against the active schedule.
+pub(crate) fn schedule_now_unix() -> i64 {
+    let schedule = schedule();
+    if schedule.follows_wall_clock() {
+        wall_unix()
+    } else {
+        guide::unix_of(&*schedule, now_minute_in(&*schedule))
+    }
+}
+
 /// Format a duration in seconds as `H:MM:SS` or `M:SS`.
 pub fn hms(secs: i32) -> String {
     let s = secs.max(0);

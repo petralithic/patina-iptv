@@ -137,7 +137,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     provide_context(SearchIndex(index));
     let owner = stored(None::<SportsStore>);
     let cancel = Rc::new(RefCell::new(None::<CancelToken>));
-    let now = now_unix();
+    let now = crate::kit::clock::schedule_now_unix();
     let (today, window) = limits(now)?;
     let follows_runtime = Rc::clone(&runtime);
     let guide_runtime = Rc::clone(&runtime);
@@ -174,7 +174,8 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         }),
         switch: Rc::new(move |option| {
             let known = find_choice(index, &option).is_some();
-            if known && option.confirms_live(&option.event, now_unix()) {
+            if known && option.confirms_live(&option.event, crate::kit::clock::schedule_now_unix())
+            {
                 iptv_runtime::data::switch_to(
                     &switch_runtime,
                     iptv_runtime::model::SourceId(option.channel.source),
@@ -232,7 +233,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     let clock = computed(move || {
         crate::root::guide::focus_now(ui);
         crate::root::shared::data_version(ui);
-        now_unix()
+        crate::kit::clock::schedule_now_unix()
     });
     let active = computed(move || {
         let browsing =
@@ -341,11 +342,6 @@ fn find_choice(
             .find(|choice| &choice.option == option)
             .cloned()
     })
-}
-
-fn now_unix() -> i64 {
-    let schedule = crate::wiring::runtime_owner::schedule();
-    iptv_core::guide::unix_of(&*schedule, crate::kit::clock::now_minute_in(&*schedule))
 }
 
 /// Local-day boundaries are evaluated at the boundary's own UTC offset so
