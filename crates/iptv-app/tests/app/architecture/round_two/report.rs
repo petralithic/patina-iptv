@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use super::super::files::{app_sources_at, expand_owned_files, file_name, shipped, sources};
+use super::super::files::{app_sources_at, file_name, shipped, sources, store_file_sets};
 use super::measure;
 use super::scan::{RootEntryEvidence, Scan};
 use super::source::Source;
@@ -22,7 +22,21 @@ pub(crate) fn write_report(root: &Path, round_one: &Path, output: &Path) -> std:
         Err(error) => return Err(error),
     };
     let root_entries = root_entry_evidence(&ledger);
-    let owned = owners(&app_root, &stores);
+    let stores = store_file_sets(&app_root, &files, &stores);
+    let mut owned = BTreeMap::new();
+    // Apply stores last so the presentation paths cannot erase their ownership.
+    for (name, files) in &stores {
+        owned.extend(
+            files
+                .pages
+                .iter()
+                .chain(&files.ports)
+                .map(|path| (path, name.as_str())),
+        );
+    }
+    for (name, files) in &stores {
+        owned.extend(files.store.iter().map(|path| (path, name.as_str())));
+    }
     let labels = needs
         .lines()
         .map(|line| {
@@ -57,6 +71,7 @@ pub(crate) fn write_report(root: &Path, round_one: &Path, output: &Path) -> std:
         .collect();
     fs::create_dir_all(output)?;
     for (name, mut records) in [
+        ("store-owners", stores.keys().cloned().collect()),
         ("crossings", crossings.rows()),
         ("playback-to-chooser", scan.playback_chooser_rows()),
         ("crossing-owner-evidence", crossings.owner_evidence_rows()),
@@ -113,26 +128,6 @@ fn columns<const N: usize>(line: &str) -> [&str; N] {
         .collect::<Vec<_>>()
         .try_into()
         .unwrap_or_else(|_| panic!("expected {N} tab-separated columns in {line:?}"))
-}
-
-fn owners<'a>(root: &Path, stores: &'a str) -> BTreeMap<String, &'a str> {
-    let mut owned = BTreeMap::new();
-    // Apply store ownership last so a presentation entry cannot erase it.
-    for file_types in [[2, 3].as_slice(), &[1]] {
-        for line in stores.lines() {
-            let row: [_; 4] = columns(line);
-            for &file_type in file_types {
-                let paths = row[file_type]
-                    .split(',')
-                    .filter(|path| *path != "-")
-                    .collect::<Vec<_>>();
-                for file in expand_owned_files(root, &paths) {
-                    owned.insert(file, row[0]);
-                }
-            }
-        }
-    }
-    owned
 }
 
 fn read_tree(

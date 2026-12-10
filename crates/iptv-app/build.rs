@@ -36,6 +36,7 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=AVFoundation");
         if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
             println!("cargo:rustc-link-lib=framework=SystemConfiguration");
+            emit_macos_dev_rpath();
             let source = "src/host/updates/macos_sparkle.m";
             println!("cargo:rerun-if-changed={source}");
             cc::Build::new()
@@ -98,4 +99,20 @@ fn simulator_entitlements(manifest: &str) {
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     std::fs::write(out.join("simulator.entitlements"), plist)
         .expect("write the simulator entitlements");
+}
+
+/// Embeds `IPTV_RS_MPV_LIB_DIR` as a dev rpath for local binaries and tests on macOS.
+///
+/// Homebrew's `rustup` wraps `cargo` in a `#!/bin/bash` shim, which causes
+/// macOS SIP to strip `DYLD_LIBRARY_PATH` exported by `target/dev-env.sh`.
+/// `tools/bundle-macos.py` strips build-machine rpaths when packaging `.app`.
+fn emit_macos_dev_rpath() {
+    println!("cargo:rerun-if-env-changed=IPTV_RS_MPV_LIB_DIR");
+    if let Ok(directory) = std::env::var("IPTV_RS_MPV_LIB_DIR")
+        && !directory.is_empty()
+    {
+        println!("cargo:rustc-link-arg=-Wl,-rpath");
+        println!("cargo:rustc-link-arg=-Xlinker");
+        println!("cargo:rustc-link-arg={directory}");
+    }
 }

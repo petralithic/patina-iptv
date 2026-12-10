@@ -603,9 +603,10 @@ def gate(plan, needs):
             or (draft and tier != "pr") or (deferred and not draft)):
         errors.append("draft selection is missing or invalid")
     elif draft:
-        errors.append("draft pull request: the selected fast checks ran"
-                      + (f"; {', '.join(deferred)} run when it is marked ready for review" if deferred else "")
-                      + ". Mark it ready for review for a mergeable result.")
+        message = "Validation deferred for draft pull request. Mark it ready for review to complete the gate."
+        if deferred:
+            message += f" Deferred lanes: {', '.join(deferred)}."
+        errors.append(message)
     candidate = plan.get("candidate_build")
     if type(candidate) is not bool:
         errors.append("unsigned candidate selection is missing or invalid")
@@ -1335,6 +1336,10 @@ def main():
             print(f"::error::{errors[0]}")
         for error in errors:
             print(error, file=sys.stderr)
+        if errors and (summary := os.environ.get("GITHUB_STEP_SUMMARY")):
+            with open(summary, "a", encoding="utf-8") as stream:
+                stream.write("## Validation gate\n\n")
+                stream.writelines(f"- {error}\n" for error in errors)
         return bool(errors)
     event = os.environ["EVENT"]
     tier = os.environ.get("TIER", "") or ("full" if event in ("schedule", "workflow_dispatch") else "pr")

@@ -146,6 +146,17 @@ class ToolCache(unittest.TestCase):
             self.assertTrue(upstream.restore('synthetic', destination))
         self.assertEqual(destination.read_bytes(), content)
 
+    def test_restore_cargo_tool_cli_without_github_output(self):
+        clean_env = {k: v for k, v in os.environ.items() if k != 'GITHUB_OUTPUT'}
+        destination = self.root / 'bin/cargo-synthetic'
+        cli_fail = subprocess.run(
+            [sys.executable, str(ROOT / 'tools/ci/restore-cargo-tool.py'), 'missing:key', str(destination)],
+            env=clean_env, capture_output=True, text=True,
+        )
+        self.assertNotEqual(cli_fail.returncode, 0)
+        self.assertNotIn('KeyError', cli_fail.stderr)
+        self.assertIn('Could not restore', cli_fail.stderr)
+
     def test_clean_shipping_builds_can_reuse_exact_tools_without_bulk_cargo_cache(self):
         setup = (ROOT / ".github/actions/setup/action.yml").read_text(encoding="utf-8")
         self.assertIn("cache: ${{ inputs.tool-cache }}", setup)
