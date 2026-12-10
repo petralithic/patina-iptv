@@ -1073,6 +1073,15 @@ fn long_ok_opens_the_recently_watched_strip_over_live_video() {
     assert!(focused(app, "Local B"), "the previous channel first");
     assert!(shows(app, &format!("id:{GUIDE}")) && shows(app, &format!("id:{CLEAR}")));
     assert_eq!(app.screen().count(CHANNEL).unwrap(), 2);
+    // Channel numbers show (the default): before each name for screen
+    // readers, and in a logo's place.
+    assert!(shows(app, "id:recent-strip >> label:/^\\d+  Local B$/"));
+    assert_eq!(
+        app.screen()
+            .count("id:recent-strip >> text:/^\\d+$/")
+            .unwrap(),
+        2
+    );
     assert!(!shows(app, &channel("Local A")), "A is on screen");
     assert!(
         !shows(app, "id:play-bar-play-pause"),
@@ -1162,6 +1171,43 @@ fn long_ok_opens_the_recently_watched_strip_over_live_video() {
     );
     assert!(shows(app, STRIP));
     persistent(app, &lifetime, player);
+}
+
+/// The strip's channels follow **Channel numbers**
+/// (`guide.show_channel_numbers`): with numbers on, a tile's name for
+/// screen readers starts with its number and a channel without a logo shows
+/// it; off, no number at all, and a plain block keeps the logo's place
+/// (#770, #777).
+#[test]
+fn the_recently_watched_strip_follows_channel_numbers() {
+    const NUMBERED: &str = "id:recent-strip >> label:/^\\d+  /";
+    const DIGITS: &str = "id:recent-strip >> text:/^\\d+$/";
+    const PLAIN: &str = "id:recent-strip-no-logo";
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, _) = tv_with(
+        home,
+        |s| {
+            s.set("guide.show_channel_numbers", Value::Bool(false))
+                .unwrap();
+        },
+        watched_c_then_b,
+    );
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+    hold(app, RemoteKey::Ok, 700, true);
+    step(app.wait_for("id:recent-strip >> label:/^Local B$/"));
+    assert_eq!(app.screen().count("id:recent-strip-channel").unwrap(), 2);
+    assert_eq!(app.screen().count(NUMBERED).unwrap(), 0, "no numbered name");
+    assert_eq!(
+        app.screen().count(DIGITS).unwrap(),
+        0,
+        "no number for a logo"
+    );
+    assert_eq!(
+        app.screen().count(PLAIN).unwrap(),
+        2,
+        "a plain block instead"
+    );
 }
 
 /// Info over full-screen video shows the info card alone; again, or over

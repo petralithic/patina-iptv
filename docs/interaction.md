@@ -103,6 +103,19 @@ under Settings.
   Favorites, Recently watched, and All channels in the guide, player channel
   list, and multiview picker. The player list follows the **Channel logos**
   setting used in the guide.
+- **Now:** **The guide opens on** (`channels.playlist_opens`, beside those
+  switches while Favorites is offered) chooses the list the guide shows when
+  Patina starts: All channels (the default) or Favorites. Favorites needs a
+  favorite in the playlist shown; without one the guide opens on All
+  channels. All playlists load one at a time, so until a row is picked
+  each one that loads may bring the first favorites. A channel resumed at
+  start still chooses its own list, as above: one Favorites lacks takes the
+  guide back to All channels (#773).
+- **Now:** with **Channel numbers** off (`guide.show_channel_numbers`) no
+  channel's name carries its number: the guide's rows, the channel list,
+  the banner and info card, the play bar, multiview's tiles and picker, the
+  History chooser, the swipe-to-zap preview and search results. Typed
+  numbers still tune (#773).
 - **Planned:** the same destinations in every layout class. A compact window
   may present them differently (for example a collapsed rail), but never drops
   one or reorders it.
@@ -484,7 +497,10 @@ shows (#770). From left to right it holds **TV guide**, the live channels
 watched before, and **Clear**. The channels are the runtime's watch history
 (`guide::favorites::recent_channels`, the list Right held opens), newest
 first, at most 15. The channel playing and blocked channels are left out. Each
-channel shows its logo (or its number) over its name. Clear is an icon whose
+channel shows its logo over its name. Without a logo it shows its number
+while **Channel numbers** is on (`guide.show_channel_numbers`), and a plain
+block when it is off; its name for screen readers carries the number only
+while numbers show. Clear is an icon whose
 accessible name is "Clear recently watched". There is no History item, because
 Right held is that list.
 

@@ -123,7 +123,8 @@ pub(crate) struct PanelsHooks {
     pub(crate) guide_data: Rc<dyn Fn() -> u64>,
     pub(crate) focus_now: Rc<dyn Fn() -> i32>,
     pub(crate) catalog: Rc<dyn Fn() -> Rc<dyn Schedule>>,
-    pub(crate) channel_number: Rc<dyn Fn(usize) -> u32>,
+    /// The number before a channel's name; none while numbers are hidden.
+    pub(crate) channel_number: Rc<dyn Fn(usize) -> Option<u32>>,
     pub(crate) channel_name: Rc<dyn Fn(usize) -> String>,
     pub(crate) takes_swipes: Rc<dyn Fn() -> bool>,
     pub(crate) touch_zap_apply: Rc<dyn Fn(SwipeOutcome, f32)>,
@@ -419,7 +420,7 @@ mod tests {
                     0,
                 ))
             }),
-            channel_number: Rc::new(|_| 0),
+            channel_number: Rc::new(|_| None),
             channel_name: Rc::new(|_| String::new()),
             takes_swipes: Rc::new(|| false),
             touch_zap_apply: Rc::new(|_, _| {}),

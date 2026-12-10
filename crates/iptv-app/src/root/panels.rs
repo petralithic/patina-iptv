@@ -136,7 +136,7 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
             guide_data: Rc::new(move || crate::root::shared::guide_data(owner)),
             focus_now: Rc::new(move || crate::root::guide::focus_now(owner)),
             catalog: Rc::new(crate::wiring::runtime_owner::schedule),
-            channel_number: Rc::new(move |ch| crate::guide::lists::number(owner, ch)),
+            channel_number: Rc::new(move |ch| crate::guide::lists::shown_number(owner, ch)),
             channel_name: Rc::new(crate::channel_name),
             takes_swipes: Rc::new(move || touch_zap_takes_swipes(owner)),
             touch_zap_apply: Rc::new(move |outcome, y| touch_zap_apply(owner, outcome, y)),

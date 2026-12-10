@@ -1,6 +1,7 @@
 //! The recently watched strip (#770) in the play bar's place: TV Guide,
-//! the live channels watched before this one, each a logo (or its number,
-//! without one) over its name, and Clear, scrolled sideways
+//! the live channels watched before this one, each a logo over its name
+//! (without a logo, its number while channel numbers show, else a plain
+//! block), and Clear, scrolled sideways
 //! (`iptv_presentation::play_bar::strip`). A TV's Long OK over live video
 //! opens it; the remote moves along it and OK acts on its focus. A press
 //! (a screen reader's) acts as OK on that item.
@@ -218,6 +219,7 @@ fn channel(
     let hooks = store.hooks();
     let channel = move || entry.with(|(channel, _)| *channel);
     let number = hooks.channel_number.clone();
+    let shown = computed(move || number(channel()));
     let channel_name = hooks.channel_name.clone();
     let label_number = hooks.channel_number.clone();
     let label_name = hooks.channel_name.clone();
@@ -232,9 +234,13 @@ fn channel(
         TILE_WIDTH,
     )
     .test_id("recent-strip-channel")
-    .label(move || format!("{}  {}", label_number(channel()), label_name(channel())))
+    .label(move || {
+        crate::kit::listing_labels::numbered(label_number(channel()), &label_name(channel()))
+    })
     .child(
-        // The logo's place stays when a channel has none: its number.
+        // The logo's place stays when a channel has none: its number while
+        // channel numbers show (`guide.show_channel_numbers`), else a plain
+        // block, so the tiles keep one shape.
         picture()
             .child(when(
                 move || logo.with(Option::is_some),
@@ -248,13 +254,23 @@ fn channel(
                 },
             ))
             .child(when(
-                move || logo.with(Option::is_none),
+                move || logo.with(Option::is_none) && shown.with(Option::is_some),
                 move || {
-                    let number = number.clone();
-                    text(move || number(channel()).to_string())
+                    text(move || shown.get().map(|n| n.to_string()).unwrap_or_default())
                         .text_size(px(OSD_COMPACT_DETAIL + 8.0))
                         .font_weight(FontWeight::BOLD)
                         .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA))
+                },
+            ))
+            .child(when(
+                move || logo.with(Option::is_none) && shown.with(Option::is_none),
+                move || {
+                    view()
+                        .test_id("recent-strip-no-logo")
+                        .w(px(LOGO_HEIGHT))
+                        .h_full()
+                        .rounded(px(RADIUS))
+                        .bg(tint(WHITE, RESTING_ALPHA))
                 },
             )),
     )

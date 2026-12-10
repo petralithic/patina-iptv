@@ -176,10 +176,9 @@ fn number_and_name(store: PanelsStore, channel: usize) -> String {
         return ch_name;
     }
     // As in the guide: its place in the list on screen.
-    format!(
-        "{}  {}",
+    crate::kit::listing_labels::numbered(
         (hooks.channel_number)(channel),
-        (hooks.channel_name)(channel)
+        &(hooks.channel_name)(channel),
     )
 }
 

@@ -167,7 +167,8 @@ pub(crate) struct ChooserHooks {
     pub(crate) playing_channel: Rc<dyn Fn() -> Option<usize>>,
     pub(crate) play_recent: Rc<dyn Fn(usize)>,
     pub(crate) guide_now: Rc<dyn Fn() -> i32>,
-    pub(crate) channel_number: Rc<dyn Fn(usize) -> u32>,
+    /// The number before a channel's name; none while numbers are hidden.
+    pub(crate) channel_number: Rc<dyn Fn(usize) -> Option<u32>>,
     pub(crate) cast_state: Rc<dyn Fn(CastQuery) -> bool>,
     pub(crate) cast_action: Rc<dyn Fn(CastAction)>,
     pub(crate) touch_zap: Rc<dyn Fn()>,
@@ -216,6 +217,8 @@ pub(crate) struct ChooserStore {
     open: Signal<Option<Open>>,
     discovery: Signal<Discovery>,
     remove_missing: Signal<Option<PendingMissingRemoval>>,
+    /// The open History rows' channels, numbered as they are drawn.
+    history_channels: Stored<Vec<usize>>,
     port: Stored<Rc<dyn ChooserPort>>,
     tasks: Stored<Rc<dyn TaskPort>>,
     hooks: Stored<ChooserHooks>,
@@ -232,6 +235,7 @@ impl ChooserStore {
             open: signal(None),
             discovery: signal(Discovery::Idle),
             remove_missing: signal(None),
+            history_channels: stored(Vec::new()),
             port: stored(Rc::new(port) as Rc<dyn ChooserPort>),
             tasks: stored(Rc::new(tasks) as Rc<dyn TaskPort>),
             hooks: stored(hooks),
@@ -250,35 +254,40 @@ impl ChooserStore {
         self.hooks.with(|h| h.clone())
     }
 
-    fn entries(&self, kind: Kind) -> (Vec<String>, Vec<String>, usize) {
+    /// The recently watched rows: their labels without the channel number,
+    /// which goes before them as they are drawn ([`Self::row`]) so it
+    /// follows the setting; their keys, channels and the playing row.
+    fn history(&self) -> (Vec<String>, Vec<String>, Vec<usize>, usize) {
         let port = self.port();
+        let hooks = self.hooks();
+        let now = (hooks.guide_now)();
+        let playing = (hooks.playing_channel)();
+        let (items, playing_row) = port.history_entries(playing, now);
+        let lang = port.language();
+        let labels = items
+            .iter()
+            .enumerate()
+            .map(|(row, item)| {
+                let marker = if playing_row == Some(row) {
+                    "  ▶"
+                } else {
+                    ""
+                };
+                let listing = iptv_presentation::listings::listing_text(item.listing.clone(), lang);
+                format!("{}{marker} · {listing}", item.name)
+            })
+            .collect();
+        let channels = items.iter().map(|i| i.channel).collect();
+        let keys = items.into_iter().map(|i| i.key).collect();
+        (labels, keys, channels, playing_row.unwrap_or(0))
+    }
+
+    fn entries(&self, kind: Kind) -> (Vec<String>, Vec<String>, usize) {
         let hooks = self.hooks();
         match kind {
             Kind::History => {
-                let now = (hooks.guide_now)();
-                let playing = (hooks.playing_channel)();
-                let (items, playing_row) = port.history_entries(playing, now);
-                let lang = port.language();
-                let labels = items
-                    .iter()
-                    .enumerate()
-                    .map(|(row, item)| {
-                        let marker = if playing_row == Some(row) {
-                            "  ▶"
-                        } else {
-                            ""
-                        };
-                        let listing =
-                            iptv_presentation::listings::listing_text(item.listing.clone(), lang);
-                        format!(
-                            "{}  {}{marker} · {listing}",
-                            (hooks.channel_number)(item.channel),
-                            item.name,
-                        )
-                    })
-                    .collect();
-                let keys = items.into_iter().map(|i| i.key).collect();
-                (labels, keys, playing_row.unwrap_or(0))
+                let (labels, keys, _, selected) = self.history();
+                (labels, keys, selected)
             }
             Kind::RemoveMissing => (Vec::new(), Vec::new(), 0),
             Kind::Leave => (
@@ -381,7 +390,13 @@ impl ChooserStore {
                 });
             }
             let label = match c.kind {
-                Kind::Cast | Kind::History | Kind::RemoveMissing => c.labels.get(index)?.clone(),
+                Kind::History => crate::kit::listing_labels::numbered(
+                    self.history_channels
+                        .with(|channels| channels.get(index).copied())
+                        .and_then(|channel| (hooks.channel_number)(channel)),
+                    c.labels.get(index)?,
+                ),
+                Kind::Cast | Kind::RemoveMissing => c.labels.get(index)?.clone(),
                 _ => self.entries(c.kind).0.get(index)?.clone(),
             };
             let checked = match c.kind {
@@ -411,7 +426,13 @@ impl ChooserStore {
     }
 
     pub(crate) fn open(&self, kind: Kind) {
-        let (labels, values, selected) = self.entries(kind);
+        let (labels, values, selected) = if kind == Kind::History {
+            let (labels, values, channels, selected) = self.history();
+            self.history_channels.with(|c| *c = channels);
+            (labels, values, selected)
+        } else {
+            self.entries(kind)
+        };
         if labels.is_empty() {
             return;
         }

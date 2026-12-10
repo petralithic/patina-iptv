@@ -762,7 +762,10 @@ fn assert_missing_playback_facts(window: Owner) {
     assert_eq!(root::guide::list_len(window), 0);
     assert_eq!(root::guide::list_entry(window), 0);
     assert_eq!(root::guide::list_entry_untracked(window), 0);
-    assert!(!root::guide::default_row(window));
+    assert_eq!(
+        root::guide::defaults(window),
+        (false, iptv_presentation::lists::Opening::Settled)
+    );
     assert_eq!(root::guide::bump_preview_wait(window), 0);
     assert!(!root::guide::preview_wait_matches(window, 0));
     assert!(!root::guide::focus_preview(window, true));

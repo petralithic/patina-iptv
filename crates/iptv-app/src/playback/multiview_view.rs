@@ -273,10 +273,9 @@ fn tile(store: MultiviewStore, kit: Kit, touch: TouchHook, index: usize) -> impl
                     text(move || {
                         (store.hooks().guide_data)();
                         channel().map_or(String::new(), |ch| {
-                            format!(
-                                "{}  {}",
+                            crate::kit::listing_labels::numbered(
                                 (store.hooks().channel_number)(ch),
-                                (store.hooks().channel_name)(ch)
+                                &(store.hooks().channel_name)(ch),
                             )
                         })
                     })

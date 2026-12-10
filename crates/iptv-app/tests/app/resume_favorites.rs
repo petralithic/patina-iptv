@@ -6,6 +6,8 @@
 //! The list is decided once: the viewer's later choices and favorite
 //! edits are left alone, a hidden channel focuses nothing in its place,
 //! and a PIN-locked channel moves the guide only once its PIN admits it.
+//! A guide asked to open on Favorites (`channels.playlist_opens`) still
+//! returns a resumed channel Favorites lacks to All channels.
 use crate::AppHeadlessExt;
 use crate::headless::Headless;
 use crate::isolated::Home;
@@ -58,6 +60,8 @@ struct Setup {
     hidden: bool,
     /// The resumed channel is protected by the parental PIN 2468.
     locked: bool,
+    /// **The guide opens on** Favorites (`channels.playlist_opens`).
+    opens_on_favorites: bool,
 }
 
 impl Setup {
@@ -69,6 +73,7 @@ impl Setup {
             resume_news: false,
             hidden: false,
             locked: false,
+            opens_on_favorites: false,
         }
     }
 }
@@ -116,6 +121,11 @@ fn launch(home: &Home, setup: Setup) -> Headless {
         ("parental.live_enabled", setup.locked),
     ] {
         settings.set(key, Value::Bool(value)).unwrap();
+    }
+    if setup.opens_on_favorites {
+        settings
+            .set("channels.playlist_opens", Value::choice("favorites"))
+            .unwrap();
     }
     std::fs::write(dir.join("settings.json"), settings.to_json_string()).unwrap();
     let mut store = crate::isolated::open_database(dir.join("iptv.sqlite")).unwrap();
@@ -231,6 +241,34 @@ fn another_playlists_favorite_returns_to_all_channels() {
     let Some(home) = isolated!() else { return };
     let mut app = resume(&home, Setup::new(Favorite::Elsewhere));
     // The merged list's focus stays where it was, as before.
+    step(app.wait_for("role:grid[All playlists]"));
+}
+
+/// The guide asked to open on Favorites (#773) still returns a resumed
+/// channel that Favorites lacks to All channels.
+#[test]
+fn a_resumed_channel_that_is_not_a_favorite_returns_to_all_channels_over_favorites_first() {
+    let Some(home) = isolated!() else { return };
+    let mut app = resume(
+        &home,
+        Setup {
+            opens_on_favorites: true,
+            ..Setup::new(Favorite::Not)
+        },
+    );
+    lands_in(&mut app, "All channels", "Local C");
+}
+
+#[test]
+fn another_playlists_favorite_returns_to_all_playlists_over_favorites_first() {
+    let Some(home) = isolated!() else { return };
+    let mut app = resume(
+        &home,
+        Setup {
+            opens_on_favorites: true,
+            ..Setup::new(Favorite::Elsewhere)
+        },
+    );
     step(app.wait_for("role:grid[All playlists]"));
 }
 

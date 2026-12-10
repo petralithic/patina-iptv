@@ -25,6 +25,7 @@ pub const WIRED: &[&str] = &[
     "channels.show_favorites",
     "channels.show_recent",
     "channels.show_all_channels",
+    "channels.playlist_opens",
     "general.clock",
     "guide.autoplay",
     "guide.switch_delay",

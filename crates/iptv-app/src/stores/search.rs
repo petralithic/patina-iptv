@@ -167,7 +167,8 @@ pub(crate) trait SearchPort {
         limit: usize,
     ) -> Vec<ProgramHit>;
     fn resolve_result_channel(&self, id: &ChannelId) -> Option<usize>;
-    fn channel_info(&self, id: &ChannelId) -> Option<(usize, String, String)>;
+    /// The channel, its number and its name.
+    fn channel_info(&self, id: &ChannelId) -> Option<(usize, u32, String)>;
     fn channel_name(&self, channel: usize) -> String;
     fn guide_epoch(&self) -> UnixTime;
     fn format_clock_minute(&self, minute: i32, now_minute: i32) -> String;
@@ -179,6 +180,8 @@ pub(crate) trait SearchPort {
 pub(crate) struct SearchHooks {
     pub(crate) data_version: Rc<dyn Fn() -> u64>,
     pub(crate) show_history: Rc<dyn Fn() -> bool>,
+    /// Channels show their numbers (`guide.show_channel_numbers`), observed.
+    pub(crate) channel_numbers_shown: Rc<dyn Fn() -> bool>,
     pub(crate) favorites: Rc<dyn Fn() -> BTreeSet<usize>>,
     pub(crate) playing_channel: Rc<dyn Fn() -> Option<usize>>,
     pub(crate) now_minute: Rc<dyn Fn() -> i32>,
@@ -797,11 +800,13 @@ impl SearchStore {
         let (c, number, name) = self.port().channel_info(id)?;
         let star = (self.hooks().favorites)().contains(&c);
         let playing = (self.hooks().playing_channel)() == Some(c);
-        Some((
-            format!("{number}   {}{name}", if star { "★ " } else { "" }),
-            star,
-            playing,
-        ))
+        let name = format!("{}{name}", if star { "★ " } else { "" });
+        let line = if (self.hooks().channel_numbers_shown)() {
+            format!("{number}   {name}")
+        } else {
+            name
+        };
+        Some((line, star, playing))
     }
 
     pub(crate) fn program_row_line2(

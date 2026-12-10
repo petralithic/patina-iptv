@@ -467,6 +467,10 @@ const CONDITIONS: &[(&str, &str)] = &[
         "Visible if channels.show_all_playlists IsTrue",
     ),
     (
+        "channels.playlist_opens",
+        "Visible if channels.show_favorites IsTrue",
+    ),
+    (
         "guide.now_highlight_style",
         "Visible if guide.highlight_now IsTrue",
     ),

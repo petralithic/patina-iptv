@@ -136,6 +136,33 @@ fn favorites_and_recent_lists_keep_their_order() {
 }
 
 #[test]
+fn the_opening_waits_for_favorites_or_a_shown_playlist() {
+    use Opening::*;
+    assert_eq!(Pending.after_catalog(true, true), Favorites);
+    assert_eq!(Pending.after_catalog(false, true), Settled, "shown");
+    assert_eq!(
+        Pending.after_catalog(false, false),
+        Pending,
+        "still filling"
+    );
+    assert_eq!(
+        Settled.after_catalog(true, true),
+        Settled,
+        "a row was picked"
+    );
+    assert_eq!(Favorites.after_catalog(false, true), Favorites);
+}
+
+#[test]
+fn a_resumed_channel_favorites_lack_returns_to_all_channels() {
+    use Opening::*;
+    assert_eq!(Favorites.resumed_entry(false), Some(ALL));
+    assert_eq!(Favorites.resumed_entry(true), None, "Favorites has it");
+    assert_eq!(Pending.resumed_entry(false), None);
+    assert_eq!(Settled.resumed_entry(false), None);
+}
+
+#[test]
 fn rows_are_numbered_by_their_place_in_the_list() {
     let catalog: Rc<dyn Schedule> = Rc::new(Catalog::small());
     let kids = view(&catalog, ChannelList::build(5, &*catalog, &[], &[]));

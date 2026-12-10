@@ -28,7 +28,7 @@ callback	root/playlists.rs	summary	1
 callback	root/recordings.rs	hooks	11
 callback	root/recordings.rs	record_sports	1
 callback	root/recordings.rs	subscribe	1
-callback	root/search.rs	hooks	13
+callback	root/search.rs	hooks	14
 callback	root/settings_screen.rs	build_settings_store	20
 callback	root/sports.rs	install	23
 callback	root/sports_tune.rs	prompt	2

@@ -152,7 +152,7 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                 guide_data: Rc::new(move || crate::root::shared::guide_data(owner)),
                 focus_now: Rc::new(move || crate::root::guide::focus_now(owner)),
                 catalog: Rc::new(crate::wiring::runtime_owner::schedule),
-                channel_number: Rc::new(move |ch| crate::guide::lists::number(owner, ch)),
+                channel_number: Rc::new(move |ch| crate::guide::lists::shown_number(owner, ch)),
                 channel_name: Rc::new(crate::channel_name),
                 // The shared list version moves as any window plays a
                 // channel or history is cleared (favorites republished).
