@@ -211,7 +211,7 @@ pub(in crate::sports) fn inspection_observations(
             .read_to_end(&mut bytes)
             .ok()?;
         let entry = Schedule::decode(&bytes, &window, now)?;
-        let coverage = if now.saturating_sub(entry.fetched_at) < entry.ttl() {
+        let coverage = if entry.matchable(now) {
             FixtureCoverage::Partial
         } else {
             FixtureCoverage::Stale

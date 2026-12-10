@@ -566,6 +566,7 @@ mod tests {
             from: 0,
             to: 1,
             title: title.into(),
+            description: None,
             category: String::new(),
             explicit_end: true,
             broadcast: iptv_epg::Broadcast::Unknown,

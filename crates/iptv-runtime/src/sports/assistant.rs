@@ -7,7 +7,7 @@ use iptv_library::inspection::{ChannelRef, SportsEvidence, TimeWindow};
 use iptv_store_sqlite::Store;
 use zeroize::Zeroizing;
 
-use super::{SportsSnapshot, directory, source_query};
+use super::{SportsSnapshot, directory, retrieval::Retrieval, source_query};
 #[cfg(feature = "native")]
 use super::{fixture_links, fixtures, local};
 use crate::Runtime;
@@ -18,17 +18,22 @@ fn evidence(
     store: &Store,
     window: Interval,
     now: i64,
+    retrieval: &Retrieval<'_>,
 ) -> iptv_store_sqlite::Result<Result<SportsEvidence, InspectionError>> {
     let bounds = TimeWindow {
         from: window.start(),
         to: window.end(),
     };
-    store.sports_evidence(
+    store.sports_evidence_with_descriptions(
         &source_query(),
         bounds,
         now,
         None,
-        directory::is_sports_listing,
+        |title, category, start| retrieval.needs_description(title, category, start),
+        |title, category, description, start| {
+            directory::is_sports_listing(title, category)
+                || retrieval.may_retain(title, category, description, start)
+        },
     )
 }
 
@@ -63,10 +68,17 @@ pub fn inspect_catalog(
         return Err(AssistantError::Locked);
     }
     let window = assistant_window(now)?;
-    let evidence = evidence(&store, window, now)
+    let observed = fixture_cache_allowed(directory)
+        .then(|| fixtures::inspection_observations(directory, window, now));
+    let retrieval = Retrieval::new(
+        observed
+            .iter()
+            .flat_map(fixtures::Observations::fresh_records),
+    );
+    let evidence = evidence(&store, window, now, &retrieval)
         .map_err(|_| AssistantError::Library)?
         .map_err(|_| AssistantError::Library)?;
-    let (mut snapshot, _) = local::project(
+    let (mut snapshot, _) = local::project_with_fixtures(
         SportsEvidence {
             airings: evidence.airings.clone(),
             channels: Vec::new(),
@@ -76,6 +88,7 @@ pub fn inspect_catalog(
         },
         window,
         now,
+        &retrieval,
         |dismissal| store.sports_dismissed(dismissal),
     )
     .map_err(|_| AssistantError::Library)?;
@@ -83,12 +96,8 @@ pub fn inspect_catalog(
     snapshot.fixture_approvals = store
         .sports_fixture_approvals()
         .map_err(|_| AssistantError::Library)?;
-    if fixture_cache_allowed(directory) {
-        fixture_links::project(
-            &mut snapshot,
-            fixtures::inspection_observations(directory, window, now),
-            now,
-        );
+    if let Some(observed) = observed {
+        fixture_links::project(&mut snapshot, observed, now);
     }
     Ok(samples(
         &Redactor::from_catalog(&store)?,
@@ -147,7 +156,7 @@ impl Runtime {
             InspectionControl::default(),
             authorization.clone(),
             move |store| {
-                let evidence = match evidence(store, window, now)? {
+                let evidence = match evidence(store, window, now, &Retrieval::new([]))? {
                     Ok(evidence) => evidence,
                     Err(error) => return Ok(Err(error)),
                 };
