@@ -55,7 +55,7 @@ use iptv_core::sports::{
     Event, EventKey, EventStatus, FixtureCoverage, FixtureRef, Interval, LeagueKey, Team, TeamKey,
 };
 use iptv_runtime::Runtime;
-use iptv_runtime::commands::sports::{FixtureRecord, Role, SyntheticProvider};
+use iptv_runtime::commands::sports::{FixtureRecord, LogoCandidate, Role, SyntheticProvider};
 
 pub(crate) fn install_for_setup(runtime: &Runtime) {
     let now = crate::kit::clock::schedule_now_unix();
@@ -102,7 +102,7 @@ pub(crate) fn install_for_setup(runtime: &Runtime) {
         edition: None,
         broadcasts: Vec::new(),
         logos: if uses_art() {
-            vec![iptv_runtime::sports::fixtures::LogoCandidate {
+            vec![LogoCandidate {
                 team: TeamKey("nba/northport".into()),
                 href: format!("{ART_ORIGIN}/mark.png"),
                 variant: None,
