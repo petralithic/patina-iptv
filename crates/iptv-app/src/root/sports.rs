@@ -34,9 +34,15 @@ pub(crate) fn store(ui: Owner) -> Option<SportsStore> {
 
 fn offered_store(ui: Owner) -> Option<SportsStore> {
     let store = store(ui)?;
+    let window = ui.run(WindowSet::lookup);
     let viewport = ui.run(crate::kit::viewport::size);
-    (crate::root::player::surface(ui) == Some(0)
-        && shared.library_catalog_shown()
+    (window
+        .clone()
+        .player()
+        .is_some_and(|player| player.surface() == 0)
+        && window
+            .shared()
+            .is_some_and(|shared| shared.library_catalog_shown())
         && viewport.width.0 >= viewport.height.0)
         .then_some(store)
 }
@@ -47,7 +53,11 @@ pub(crate) fn offered(ui: Owner) -> bool {
 
 pub(crate) fn visible(ui: Owner) -> bool {
     offered_store(ui).is_some_and(SportsStore::is_open)
-        && crate::root::chrome::mode(ui) == crate::ViewMode::Guide
+        && ui
+            .run(WindowSet::lookup)
+            .chrome()
+            .map_or(crate::ViewMode::Guide, |chrome| chrome.mode())
+            == crate::ViewMode::Guide
 }
 
 pub(crate) fn restore_preview(ui: Owner) -> bool {
