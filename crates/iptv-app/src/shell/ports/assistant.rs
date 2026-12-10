@@ -8,7 +8,7 @@ use iptv_core::capabilities::FormFactor;
 use iptv_import::CancelToken;
 use iptv_runtime::{Runtime, assistant::AssistantError};
 use nsh_base::alert_dialog;
-use nsh_core::prelude::*;
+use nsh_core::{element::DialogCloser, prelude::*};
 
 use crate::host::{assistant, qr_scan};
 use crate::kit::{
@@ -40,7 +40,11 @@ async fn settings(
     owner: Rc<Runtime>,
     tv: bool,
 ) -> Result<(), AssistantError> {
-    let has_key = assistant::has_key(&owner).await?;
+    let (has_key, unreadable) = match assistant::has_key(&owner).await {
+        Ok(has_key) => (has_key, false),
+        Err(AssistantError::InvalidKey | AssistantError::CredentialStore) => (false, true),
+        Err(error) => return Err(error),
+    };
     let mut options = alert_dialog()
         .title(tr("Matching assistant"))
         .description(tr(
@@ -59,7 +63,7 @@ async fn settings(
             options = options.action("request", tr("Paste matching request"));
         }
     }
-    if has_key {
+    if has_key || unreadable {
         options = options.destructive("remove", tr("Remove API key"));
     }
     let choice = options.cancel("cancel", tr("Cancel")).show().await;
@@ -164,7 +168,10 @@ fn receive_key(panel: AssistantPanel, owner: Rc<Runtime>) {
             let approved = confirm(tr("Receive API key"), &question, tr("Save API key")).await;
             let _ = request.answer.send(approved && !stop.is_canceled());
         };
-        let (result, ()) = futures_util::future::join(transfer, dialog).await;
+        let result = match select(Box::pin(transfer), Box::pin(dialog)).await {
+            Either::Left((result, _)) => result,
+            Either::Right(((), transfer)) => transfer.await,
+        };
         if !stop.is_canceled() {
             panel.close();
             match result {
@@ -203,16 +210,18 @@ async fn propose(
     owner: &Runtime,
     request: zeroize::Zeroizing<String>,
 ) -> Result<(), AssistantError> {
-    let now = crate::guide::clock::wall_unix();
-    let (inspection, prompt) = owner.assistant_inspection(request, now).await?;
+    let now = unix_now()?;
+    let reviewed = owner.assistant_inspection(request, now).await?;
     let question = trf(
         "Send this request and redacted Sports samples to OpenAI? {request}",
-        &[("request", prompt.as_str().into())],
+        &[("request", reviewed.prompt().into())],
     );
     if !confirm(tr("Send matching request"), &question, tr("Send")).await {
         return Ok(());
     }
-    let proposals = assistant::propose(owner, inspection, prompt).await?;
+    let request = zeroize::Zeroizing::new(reviewed.prompt().to_owned());
+    let fresh = owner.assistant_inspection(request, unix_now()?).await?;
+    let proposals = assistant::propose(owner, fresh).await?;
     notify(&trf(
         "Rules proposed: {count}",
         &[("count", proposals.rules.len().into())],
@@ -220,14 +229,32 @@ async fn propose(
     Ok(())
 }
 
+struct DismissDialog(Option<DialogCloser>);
+
+impl Drop for DismissDialog {
+    fn drop(&mut self) {
+        if let Some(closer) = self.0.take() {
+            closer.close();
+        }
+    }
+}
+
+fn unix_now() -> Result<i64, AssistantError> {
+    crate::host::since_epoch()
+        .and_then(|now| i64::try_from(now.as_secs()).ok())
+        .ok_or(AssistantError::Library)
+}
+
 async fn confirm(title: &str, description: &str, action: &str) -> bool {
-    alert_dialog()
+    let answer = alert_dialog()
         .title(title.to_owned())
         .description(description.to_owned())
         .action("yes", action.to_owned())
         .cancel("no", tr("Cancel"))
         .close_on_escape(true)
-        .show()
+        .show();
+    let _close = DismissDialog(answer.closer());
+    answer
         .await
         .is_ok_and(|answer| answer.action.as_deref() == Some("yes"))
 }

@@ -28,7 +28,7 @@ pub(crate) fn build_settings_store(
     let assistant_owner = Rc::clone(&rt);
     let hooks = SettingsHooks {
         open_assistant: Rc::new(move || {
-            ui.run(|| crate::root::assistant::open(assistant, Rc::clone(&assistant_owner)))
+            ui.run(|| crate::shell::ports::assistant::open(assistant, Rc::clone(&assistant_owner)))
         }),
         request_parental_settings: Rc::new(move |done| {
             crate::wiring::navigation::request(ui, iptv_core::parental::Target::settings(), done);

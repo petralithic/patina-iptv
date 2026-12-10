@@ -6,7 +6,9 @@ mod model;
 
 #[cfg(feature = "native")]
 pub use crate::sports::assistant::inspect_catalog;
-pub use inspect::{Inspection, RedactedPrompt};
+pub use inspect::Inspection;
+use inspect::RedactedPrompt;
+pub(crate) use inspect::{MAX_SAMPLES, Redactor};
 #[cfg(feature = "native")]
 pub use model::ModelClient;
 
@@ -104,6 +106,42 @@ pub fn read_profile(input: impl Read) -> Result<SourceProfile, AssistantError> {
     Ok(profile)
 }
 
+/// A locally prepared model request tied to its catalog read authorization.
+pub struct PreparedRequest {
+    inspection: Inspection,
+    prompt: RedactedPrompt,
+    authority: Box<dyn Fn() -> bool + Send + Sync>,
+}
+
+impl PreparedRequest {
+    pub(crate) fn new(
+        inspection: Inspection,
+        prompt: RedactedPrompt,
+        authority: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            inspection,
+            prompt,
+            authority: Box::new(authority),
+        }
+    }
+
+    /// The reviewed text after local credential and address checks.
+    pub fn prompt(&self) -> &str {
+        self.prompt.as_str()
+    }
+
+    /// Whether this request may still be sent under its original local access.
+    pub fn is_current(&self) -> bool {
+        (self.authority)()
+    }
+
+    /// The redacted sample included in this request.
+    pub fn inspection(&self) -> &Inspection {
+        &self.inspection
+    }
+}
+
 impl crate::Runtime {
     /// Runs an explicit assistant action on this catalog owner's native worker.
     #[cfg(feature = "native")]
@@ -122,8 +160,39 @@ impl crate::Runtime {
         pending.await.map_err(|_| AssistantError::Library)?
     }
 
+    /// Captures a fresh administrative grant for a credential operation.
+    #[cfg(feature = "native")]
+    pub async fn assistant_admin_authority(
+        &self,
+    ) -> Result<impl Fn() -> bool + Clone + Send + Sync + use<>, AssistantError> {
+        use std::sync::atomic::Ordering;
+
+        self.parental_refresh_targets(Vec::new())
+            .await
+            .map_err(|_| AssistantError::Library)?;
+        let has_pin = self.parental_has_pin();
+        let snapshot = self.parental_snapshot();
+        let current = self.assistant_authority();
+        let admissible = move || {
+            current()
+                && snapshot.policy_current()
+                && snapshot.epoch.load(Ordering::SeqCst) == snapshot.at
+                && snapshot.settings_epoch.load(Ordering::SeqCst) == snapshot.settings_at
+                && (!has_pin
+                    || snapshot.access.granted(
+                        &iptv_core::parental::Target::settings(),
+                        crate::parental::now_ms(),
+                    ))
+        };
+        if admissible() {
+            Ok(admissible)
+        } else {
+            Err(AssistantError::Locked)
+        }
+    }
+
     /// Whether the current catalog owner still admits work.
-    pub fn assistant_authority(&self) -> impl Fn() -> bool + Send + Sync + use<> {
+    pub fn assistant_authority(&self) -> impl Fn() -> bool + Clone + Send + Sync + use<> {
         let services = self.services();
         move || services.is_current()
     }

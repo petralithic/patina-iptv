@@ -916,6 +916,7 @@ root/settings_screen.rs	root::shared::data_version
 root/settings_screen.rs	root::shared::library_version
 root/settings_screen.rs	root::shared::settings_version
 root/settings_screen.rs	root::updates::open
+root/settings_screen.rs	stores::assistant::AssistantPanel
 root/settings_screen.rs	stores::playlists::PlaylistsStore
 root/settings_screen.rs	stores::settings_screen::BackupCommand
 root/settings_screen.rs	stores::settings_screen::PlaylistControl
@@ -997,6 +998,7 @@ root/wizard.rs	stores::window::WindowSet
 root/wizard.rs	stores::window::WindowSet.wizard
 screens/airplay.rs	stores::cast::AirPlayEvent
 screens/airplay.rs	stores::cast::CastStore
+screens/assistant_view.rs	stores::assistant::AssistantPanel
 screens/cast_pairing.rs	stores::cast::CastStore
 screens/cast_pairing.rs	stores::cast::FirewallKind
 screens/cast_pairing.rs	stores::cast::PairingAction
@@ -1128,6 +1130,7 @@ shell/app.rs	root::updates::hooks
 shell/app.rs	root::vod::source_vods
 shell/app.rs	root::vod::where_watched
 shell/app.rs	root::wizard::open_add
+shell/app.rs	stores::assistant::AssistantPanel
 shell/app.rs	stores::backup::BackupHooks
 shell/app.rs	stores::backup::BackupStore
 shell/app.rs	stores::cast::CastStore
@@ -1212,6 +1215,7 @@ shell/back.rs	root::updates::back
 shell/back.rs	root::updates::dismiss_notice
 shell/back.rs	root::vod::return_from_player
 shell/back.rs	stores::window::WindowSet
+shell/back.rs	stores::window::WindowSet.assistant
 shell/back.rs	stores::window::WindowSet.backup
 shell/back.rs	stores::window::WindowSet.custom_groups
 shell/back.rs	stores::window::WindowSet.device_sync
@@ -1321,6 +1325,7 @@ shell/input/modal_actions.rs	root::sports::store
 shell/input/modal_actions.rs	root::updates::key
 shell/input/modal_actions.rs	root::updates::notice_key
 shell/input/modal_actions.rs	stores::window::WindowSet
+shell/input/modal_actions.rs	stores::window::WindowSet.assistant
 shell/input/modal_actions.rs	stores::window::WindowSet.backup
 shell/input/modal_actions.rs	stores::window::WindowSet.chooser
 shell/input/modal_actions.rs	stores::window::WindowSet.custom_groups
@@ -1376,6 +1381,7 @@ shell/overlays.rs	root::sports::visible
 shell/overlays.rs	root::updates::notice_open
 shell/overlays.rs	root::updates::overlay_open
 shell/overlays.rs	stores::window::WindowSet
+shell/overlays.rs	stores::window::WindowSet.assistant
 shell/overlays.rs	stores::window::WindowSet.backup
 shell/overlays.rs	stores::window::WindowSet.custom_groups
 shell/overlays.rs	stores::window::WindowSet.device_sync
@@ -1397,6 +1403,7 @@ shell/ports.rs	stores::ports::KeyboardPort
 shell/ports.rs	stores::ports::NoticePort
 shell/ports.rs	stores::ports::StoreNotice
 shell/ports.rs	stores::ports::TaskPort
+shell/ports/assistant.rs	stores::assistant::AssistantPanel
 shell/ports/backup.rs	stores::backup::BackupPort
 shell/ports/backup.rs	stores::backup::BackupSession
 shell/ports/backup.rs	stores::backup::ExportOutcome
@@ -1539,6 +1546,7 @@ stores/updates.rs	stores::ports::StoreNotice
 stores/updates.rs	stores::ports::TaskPort
 stores/vod.rs	stores::ports::BoxFuture
 stores/vod.rs	stores::ports::TaskPort
+stores/window.rs	stores::assistant::AssistantPanel
 stores/window.rs	stores::backup::BackupStore
 stores/window.rs	stores::cast::CastStore
 stores/window.rs	stores::channels_list::ChannelsListStore

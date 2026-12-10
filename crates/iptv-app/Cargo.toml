@@ -17,7 +17,7 @@ test = false
 
 [[bin]]
 name = "patina-cli"
-path = "src/agent_main.rs"
+path = "src/host/native/agent_main.rs"
 test = false
 
 [features]

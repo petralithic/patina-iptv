@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$Check, [switch]$Release, [switch]$Run,
+param([switch]$Check, [switch]$Release, [switch]$Run, [switch]$CliOnly,
       [ValidateSet("full", "native")][string]$Tier = "full")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -50,11 +50,13 @@ try {
     }
     $buildArgs = @('build', '--locked', '--timings', '-p', 'iptv-app')
     if ($Release) { $buildArgs += '--release' }
+    if ($CliOnly) { $buildArgs += @('--bin', 'patina-cli') }
     if (!$Check) {
         & cargo @buildArgs
         if ($LASTEXITCODE -ne 0) { throw 'Windows app build failed' }
     }
     Copy-Item -LiteralPath (Join-Path $root 'target/mpv/libmpv-2.dll') -Destination $output
-    Write-Host "Built $output/iptv-app.exe"
+    if ($CliOnly) { Write-Host "Built $output/patina-cli.exe" }
+    else { Write-Host "Built $output/iptv-app.exe" }
     if ($Run) { & (Join-Path $output 'iptv-app.exe') }
 } finally { Pop-Location }

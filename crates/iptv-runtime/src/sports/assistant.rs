@@ -9,7 +9,7 @@ use super::{SportsSnapshot, directory, source_query};
 #[cfg(feature = "native")]
 use super::{fixture_links, fixtures, local};
 use crate::Runtime;
-use crate::assistant::{AssistantError, Inspection, RedactedPrompt};
+use crate::assistant::{AssistantError, Inspection, MAX_SAMPLES, PreparedRequest, Redactor};
 use crate::inspection::{InspectionControl, InspectionError, authorized_query};
 
 fn evidence(
@@ -31,17 +31,17 @@ fn evidence(
 }
 
 fn samples(
-    store: &Store,
+    redactor: &Redactor,
     evidence: &SportsEvidence,
     snapshot: &SportsSnapshot,
-) -> Result<Inspection, AssistantError> {
+) -> Inspection {
     let unresolved = snapshot.events.iter().filter(|event| {
         snapshot.fixture_event_keys().contains(&event.key)
             && !snapshot.options.iter().any(|option| {
                 option.option.event == event.key && option.option.status == WatchStatus::Confirmed
             })
     });
-    Inspection::from_evidence(store, evidence, unresolved, &BacktestReport::default())
+    redactor.inspection(evidence, unresolved, &BacktestReport::default())
 }
 
 #[cfg(feature = "native")]
@@ -88,7 +88,11 @@ pub fn inspect_catalog(
             now,
         );
     }
-    samples(&store, &evidence, &snapshot)
+    Ok(samples(
+        &Redactor::from_catalog(&store)?,
+        &evidence,
+        &snapshot,
+    ))
 }
 
 #[cfg(feature = "native")]
@@ -127,16 +131,19 @@ impl Runtime {
         &self,
         prompt: Zeroizing<String>,
         now: i64,
-    ) -> Result<(Inspection, RedactedPrompt), AssistantError> {
+    ) -> Result<PreparedRequest, AssistantError> {
         let window = assistant_window(now)?;
         let snapshot = self
             .query_sports(window, now, InspectionControl::default())
             .await
             .map_err(|_| AssistantError::Library)?;
+        let authorization = self.parental_snapshot();
+        let dependencies = authorization.clone();
+        let owner = self.assistant_authority();
         authorized_query(
             self,
             InspectionControl::default(),
-            self.parental_snapshot(),
+            authorization.clone(),
             move |store| {
                 let evidence = match evidence(store, window, now)? {
                     Ok(evidence) => evidence,
@@ -145,16 +152,34 @@ impl Runtime {
                 let channels = evidence
                     .airings
                     .iter()
+                    .take(MAX_SAMPLES)
                     .map(|airing| airing.channel.clone())
                     .collect::<Vec<_>>();
-                let outcome = samples(store, &evidence, &snapshot)
-                    .and_then(|sample| Ok((sample, RedactedPrompt::from_catalog(store, &prompt)?)));
-                Ok(Ok((outcome, channels)))
+                let result = Redactor::from_catalog(store).and_then(|redactor| {
+                    Ok((
+                        samples(&redactor, &evidence, &snapshot),
+                        redactor.prompt(&prompt)?,
+                    ))
+                });
+                let mut grants = Vec::new();
+                for channel in &channels {
+                    grants.extend(crate::store_service::ParentalRepo::inspection_dependencies(
+                        store,
+                        &dependencies,
+                        channel,
+                    )?);
+                }
+                Ok(Ok((result, channels, grants)))
             },
-            |(_, channels): &(_, Vec<ChannelRef>)| channels.clone(),
+            |(_, channels, _): &(_, Vec<ChannelRef>, _)| channels.clone(),
         )
         .await
-        .map_err(|_| AssistantError::Library)?
-        .0
+        .map_err(|_| AssistantError::Library)
+        .and_then(|(result, _, grants)| {
+            let (inspection, prompt) = result?;
+            Ok(PreparedRequest::new(inspection, prompt, move || {
+                owner() && authorization.inspection_current(&grants)
+            }))
+        })
     }
 }

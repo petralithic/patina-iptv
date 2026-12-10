@@ -1,6 +1,7 @@
 //! Live implementations of the shared shell service ports and per-store
 //! runtime ports.
 
+pub(crate) mod assistant;
 pub(crate) mod backup;
 pub(crate) mod cast;
 pub(crate) mod chooser;

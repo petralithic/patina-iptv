@@ -5,7 +5,6 @@
 //! admission, capacity reservation, and playback) while keeping feature stores
 //! independent of each other.
 
-pub(crate) mod assistant;
 pub(crate) mod backup;
 pub(crate) mod cast;
 pub(crate) mod channels_list;

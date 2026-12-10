@@ -24,8 +24,17 @@ pub(crate) async fn save(
     .await
 }
 
-pub(crate) async fn remove() -> Result<(), AssistantError> {
-    blocking(platform::remove).await
+pub(crate) async fn remove(
+    admitted: impl FnOnce() -> bool + Send + 'static,
+) -> Result<(), AssistantError> {
+    blocking(move || {
+        if admitted() {
+            platform::remove()
+        } else {
+            Err(AssistantError::Locked)
+        }
+    })
+    .await
 }
 
 async fn blocking<T: Send + 'static>(

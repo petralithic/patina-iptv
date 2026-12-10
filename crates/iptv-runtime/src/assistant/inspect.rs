@@ -1,18 +1,20 @@
 //! Emits only bounded, redacted display fields and derived metrics.
 
+use std::collections::HashSet;
+
 use iptv_core::sports::{Event, profile::BacktestReport};
 use iptv_library::inspection::{SportsAiring, SportsEvidence};
 use iptv_providers::{
     Secret,
     model::{EmbyAuth, SourceConfig, StreamLocator},
 };
-use iptv_store_sqlite::Store;
+use iptv_store_sqlite::{ChannelOrder, ChannelQuery, Store};
 use serde::Serialize;
 use zeroize::Zeroizing;
 
 use super::AssistantError;
 
-const MAX_SAMPLES: usize = 48;
+pub(crate) const MAX_SAMPLES: usize = 48;
 const MAX_DISPLAY_BYTES: usize = 256;
 const MAX_TRANSCRIPT_BYTES: usize = 1024;
 
@@ -49,57 +51,28 @@ struct RuleStats {
     fixtures_eligible: u32,
 }
 
-impl Inspection {
-    pub(crate) fn from_evidence<'a>(
-        store: &Store,
+#[derive(Default)]
+pub(crate) struct Redactor {
+    terms: HashSet<Secret>,
+    bytes: usize,
+    incomplete: bool,
+}
+
+impl Redactor {
+    pub(crate) fn inspection<'a>(
+        &self,
         evidence: &SportsEvidence,
         unresolved: impl Iterator<Item = &'a Event>,
         stats: &BacktestReport,
-    ) -> Result<Self, AssistantError> {
-        let redactor = Redactor::from_catalog(store)?;
-        let mut samples = Vec::new();
-        for airing in evidence.airings.iter().take(MAX_SAMPLES) {
-            let Some(row) = store
-                .channel(airing.channel.source, &airing.channel.content)
-                .map_err(|_| AssistantError::Library)?
-            else {
-                continue;
-            };
-            let mut stream = Redactor(Vec::new());
-            match row.channel.stream {
-                StreamLocator::Url {
-                    url,
-                    headers,
-                    properties,
-                } => {
-                    stream.address(&url);
-                    for (_, value) in headers.into_iter().chain(properties) {
-                        stream.secret(&value);
-                        if let Some((_, credential)) = value.split_once(' ') {
-                            stream.secret(credential);
-                        }
-                    }
-                }
-                StreamLocator::Stalker { cmd, .. } => {
-                    stream.secret(&cmd);
-                    for item in cmd.split_whitespace() {
-                        stream.address(item);
-                    }
-                }
-                StreamLocator::Xtream { .. } | StreamLocator::Emby { .. } => {}
-            }
-            if let Some(url) = row.channel.catch_up.and_then(|catch_up| catch_up.source) {
-                stream.address(&url);
-            }
-            if let Some(sample) = redactor.sample(airing)
-                && stream.field(&sample.channel, MAX_DISPLAY_BYTES).is_some()
-                && stream.field(&sample.title, MAX_DISPLAY_BYTES).is_some()
-            {
-                samples.push(sample);
-            }
-        }
+    ) -> Inspection {
+        let samples = evidence
+            .airings
+            .iter()
+            .take(MAX_SAMPLES)
+            .filter_map(|airing| self.sample(airing))
+            .collect();
         let unresolved_fixtures = unresolved
-            .filter_map(|event| redactor.fixture(event))
+            .filter_map(|event| self.fixture(event))
             .take(MAX_SAMPLES)
             .collect();
         let rule_stats = stats
@@ -107,7 +80,7 @@ impl Inspection {
             .iter()
             .filter_map(|stats| {
                 Some(RuleStats {
-                    rule_id: redactor.field(&stats.rule_id, MAX_DISPLAY_BYTES)?,
+                    rule_id: self.field(&stats.rule_id, MAX_DISPLAY_BYTES)?,
                     explained: stats.explained,
                     contradicted: stats.contradicted,
                     ambiguous: stats.ambiguous,
@@ -117,30 +90,28 @@ impl Inspection {
             })
             .take(MAX_SAMPLES)
             .collect();
-        Ok(Self {
+        Inspection {
             samples,
             unresolved_fixtures,
             rule_stats,
-        })
+        }
     }
-}
 
-struct Redactor(Vec<Secret>);
-
-impl Redactor {
-    fn from_catalog(store: &Store) -> Result<Self, AssistantError> {
+    pub(crate) fn from_catalog(store: &Store) -> Result<Self, AssistantError> {
         let failed = |_| AssistantError::Library;
         let sources = store.sources().map_err(failed)?;
         const MAX_REDACTION_SOURCES: usize = 64;
         if sources.len() > MAX_REDACTION_SOURCES {
             return Err(AssistantError::Redacted);
         }
-        let mut redactor = Self(Vec::new());
+        let mut redactor = Self::default();
+        let mut remaining_channels = 20_000_u32;
         for source in sources {
             let record = store
                 .source(source.id)
                 .map_err(failed)?
                 .ok_or(AssistantError::Library)?;
+            redactor.add_channel_secrets(store, source.id, &mut remaining_channels)?;
             for guide in store.guide_sources(source.id).map_err(failed)? {
                 redactor.address(guide.url.expose());
             }
@@ -196,13 +167,88 @@ impl Redactor {
                 }
             }
         }
+        if redactor.incomplete {
+            return Err(AssistantError::Redacted);
+        }
         Ok(redactor)
     }
 
-    fn secret(&mut self, value: &str) {
-        if !value.is_empty() {
-            self.0.push(Secret::new(value.to_lowercase()));
+    fn add_channel_secrets(
+        &mut self,
+        store: &Store,
+        source: iptv_library::SourceId,
+        remaining: &mut u32,
+    ) -> Result<(), AssistantError> {
+        const PAGE: u32 = 128;
+        let mut query = ChannelQuery {
+            include_hidden: true,
+            order: ChannelOrder::Provider,
+            limit: Some(PAGE),
+            ..ChannelQuery::default()
+        };
+        loop {
+            let rows = store
+                .load_channels(source, &query)
+                .map_err(|_| AssistantError::Library)?;
+            let count = rows.len() as u32;
+            *remaining = remaining
+                .checked_sub(count)
+                .ok_or(AssistantError::Redacted)?;
+            for row in rows {
+                match row.channel.stream {
+                    StreamLocator::Url {
+                        url,
+                        headers,
+                        properties,
+                    } => {
+                        self.address(&url);
+                        for (_, value) in headers.into_iter().chain(properties) {
+                            self.secret(&value);
+                            if let Some((_, credential)) = value.split_once(' ') {
+                                self.secret(credential);
+                            }
+                        }
+                    }
+                    StreamLocator::Stalker { cmd, .. } => {
+                        self.secret(&cmd);
+                        for item in cmd.split_whitespace() {
+                            self.address(item);
+                        }
+                    }
+                    StreamLocator::Xtream { .. } | StreamLocator::Emby { .. } => {}
+                }
+                if let Some(url) = row.channel.catch_up.and_then(|catch_up| catch_up.source) {
+                    self.address(&url);
+                }
+                if self.incomplete {
+                    return Err(AssistantError::Redacted);
+                }
+            }
+            if count < PAGE {
+                return Ok(());
+            }
+            query.offset += count;
         }
+    }
+
+    fn secret(&mut self, value: &str) {
+        const MAX_DICTIONARY_BYTES: usize = 8 * 1024 * 1024;
+        const MAX_TERMS: usize = 200_000;
+        // A complete value longer than any export field cannot occur in it.
+        // Addresses are split separately to catch their credential fragments.
+        if value.is_empty() || value.len() > MAX_TRANSCRIPT_BYTES || self.incomplete {
+            return;
+        }
+        let value = Secret::new(value.to_lowercase());
+        if self.terms.contains(&value) {
+            return;
+        }
+        self.bytes += value.expose().len();
+        if self.bytes > MAX_DICTIONARY_BYTES || self.terms.len() >= MAX_TERMS {
+            self.incomplete = true;
+            return;
+        }
+        self.terms.insert(value);
     }
 
     fn address(&mut self, value: &str) {
@@ -246,7 +292,7 @@ impl Redactor {
         }
         let normalized = Zeroizing::new(text.to_lowercase());
         if self
-            .0
+            .terms
             .iter()
             .any(|secret| normalized.contains(secret.expose()))
         {
@@ -310,18 +356,18 @@ fn sensitive_token(token: &str) -> bool {
 }
 
 /// A locally checked request for use with the redacted inspection.
-pub struct RedactedPrompt(String);
+pub(crate) struct RedactedPrompt(String);
 
-impl RedactedPrompt {
-    pub(crate) fn from_catalog(store: &Store, text: &str) -> Result<Self, AssistantError> {
-        Redactor::from_catalog(store)?
-            .field(text, MAX_TRANSCRIPT_BYTES)
-            .map(Self)
+impl Redactor {
+    pub(crate) fn prompt(&self, text: &str) -> Result<RedactedPrompt, AssistantError> {
+        self.field(text, MAX_TRANSCRIPT_BYTES)
+            .map(RedactedPrompt)
             .ok_or(AssistantError::Redacted)
     }
+}
 
-    /// The text remaining after local credential and address checks.
-    pub fn as_str(&self) -> &str {
+impl RedactedPrompt {
+    pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
 }
@@ -356,13 +402,98 @@ mod tests {
             "Fix username=generated",
         ] {
             assert!(matches!(
-                RedactedPrompt::from_catalog(&store, prompt),
+                Redactor::from_catalog(&store).unwrap().prompt(prompt),
                 Err(AssistantError::Redacted)
             ));
         }
 
-        let prompt = RedactedPrompt::from_catalog(&store, "Fix Søby vs. Northport at 18:00 ᴸᶦᵛᵉ")
+        let prompt = Redactor::from_catalog(&store)
+            .unwrap()
+            .prompt("Fix Søby vs. Northport at 18:00 ᴸᶦᵛᵉ")
             .expect("ordinary sports text remains available for rule authoring");
         assert_eq!(prompt.as_str(), "Fix Søby vs. Northport at 18:00 ᴸᶦᵛᵉ");
+    }
+    #[test]
+    fn a_stream_credential_is_redacted_from_other_channels_and_the_prompt() {
+        use iptv_library::inspection::ChannelRef;
+        use iptv_providers::model::{Channel, M3uSourceConfig};
+        use iptv_providers::{ContentId, SecretUrl};
+
+        let mut store = Store::open_in_memory().unwrap();
+        let source = store
+            .add_source(&Source {
+                name: "Generated lineup".into(),
+                config: SourceConfig::M3u(M3uSourceConfig {
+                    location: SecretUrl::new("https://example.test/playlist.m3u"),
+                    user_agent: None,
+                    referrer: None,
+                    origin: None,
+                }),
+            })
+            .unwrap();
+        let channel = |name: &str, headers| Channel {
+            name: name.into(),
+            id: ContentId::from_stored(name),
+            provider_id: None,
+            number: None,
+            logo: None,
+            groups: Vec::new(),
+            stream: StreamLocator::Url {
+                url: "https://example.test/live/generated-stream".into(),
+                headers,
+                properties: Vec::new(),
+            },
+            epg_id: None,
+            epg_name: None,
+            epg_shift_minutes: None,
+            catch_up: None,
+            radio: false,
+        };
+        let private = channel(
+            "Foxes",
+            vec![("Authorization".into(), "Bearer synthetic passphrase".into())],
+        );
+        let other = channel("Rooks", vec![]);
+        store
+            .replace_catalog(source, &[], &[private, other.clone()], &[], &[])
+            .unwrap();
+        let fixture = |title: &str| SportsAiring {
+            channel: ChannelRef {
+                source,
+                content: other.id.clone(),
+            },
+            source_incarnation: String::new(),
+            source_name: String::new(),
+            channel_name: other.name.clone(),
+            station_name: None,
+            station: None,
+            station_verified: true,
+            from: 0,
+            to: 1,
+            title: title.into(),
+            category: String::new(),
+            explicit_end: true,
+            broadcast: iptv_epg::Broadcast::Unknown,
+            fresh_until: None,
+            revision: String::new(),
+        };
+        let evidence = SportsEvidence {
+            airings: vec![
+                fixture("Show synthetic passphrase at 18:00"),
+                fixture("Rooks vs Owls"),
+            ],
+            channels: Vec::new(),
+            complete: true,
+            stale: false,
+            follows: Vec::new(),
+        };
+        let redactor = Redactor::from_catalog(&store).unwrap();
+        assert!(matches!(
+            redactor.prompt("Use synthetic passphrase"),
+            Err(AssistantError::Redacted)
+        ));
+        let sample = redactor.inspection(&evidence, std::iter::empty(), &BacktestReport::default());
+        assert_eq!(sample.samples.len(), 1);
+        assert_eq!(sample.samples[0].title, "Rooks vs Owls");
     }
 }

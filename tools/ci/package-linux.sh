@@ -51,10 +51,10 @@ python3 tools/mpv-runtime-unix/runtime.py notices --runtime "$runtime" \
 cat > "$stage/usr/bin/patina" <<'RUN'
 #!/bin/sh
 set -e
-cd /opt/patina
 case "${1:-}" in
-  agent|profile) exec ./patina-cli "$@" ;;
+  agent|profile) exec /opt/patina/patina-cli "$@" ;;
 esac
+cd /opt/patina
 RUN
 printf 'exec "./%s" "$@"\n' "$exe" >> "$stage/usr/bin/patina"
 chmod +x "$stage/usr/bin/patina"
@@ -90,6 +90,9 @@ deploy_appdir() {
 set -e
 export APPDIR="$(dirname "$(readlink -f "$0")")"
 export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+case "${1:-}" in
+  agent|profile) exec "$APPDIR/usr/bin/patina-cli" "$@" ;;
+esac
 for hook in "$APPDIR"/apprun-hooks/*.sh; do
   [ ! -f "$hook" ] || source "$hook"
 done
@@ -99,9 +102,6 @@ if [[ -n ${APPIMAGE:-} && -f $APPIMAGE ]] && image_id=$(stat -Lc '%d:%i' -- "$AP
   export PATINA_APPIMAGE_ID=$image_id
 fi
 cd "$APPDIR/usr/bin"
-case "${1:-}" in
-  agent|profile) exec ./patina-cli "$@" ;;
-esac
 RUN
   printf 'exec "./%s" "$@"\n' "$exe" >> "$appdir/AppRun"
   chmod +x "$appdir/AppRun"

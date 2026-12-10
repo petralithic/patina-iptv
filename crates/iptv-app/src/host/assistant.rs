@@ -5,7 +5,7 @@ use iptv_core::sports::profile::SourceProfile;
 use iptv_import::CancelToken;
 use iptv_runtime::{
     Runtime,
-    assistant::{AssistantError, Inspection, RedactedPrompt},
+    assistant::{AssistantError, PreparedRequest},
 };
 use zeroize::Zeroizing;
 
@@ -25,11 +25,12 @@ use std::time::Duration;
 pub(crate) async fn paste_key(owner: &Runtime) -> Result<(), AssistantError> {
     #[cfg(not(target_family = "wasm"))]
     {
+        let authority = owner.assistant_admin_authority().await?;
         let text = Zeroizing::new(nsh_core::prelude::clipboard_text().await);
         let key = AssistantKey::new(Zeroizing::new(text.trim().as_bytes().to_vec()))
             .ok_or(AssistantError::InvalidKey)?;
         owner
-            .run_assistant_task(credential::save(key, owner.assistant_authority()))
+            .run_assistant_task(credential::save(key, authority))
             .await
     }
     #[cfg(target_family = "wasm")]
@@ -41,7 +42,12 @@ pub(crate) async fn paste_key(owner: &Runtime) -> Result<(), AssistantError> {
 
 pub(crate) async fn remove_key(owner: &Runtime) -> Result<(), AssistantError> {
     #[cfg(not(target_family = "wasm"))]
-    return owner.run_assistant_task(credential::remove()).await;
+    {
+        let authority = owner.assistant_admin_authority().await?;
+        owner
+            .run_assistant_task(credential::remove(authority))
+            .await
+    }
     #[cfg(target_family = "wasm")]
     {
         let _ = owner;
@@ -51,9 +57,17 @@ pub(crate) async fn remove_key(owner: &Runtime) -> Result<(), AssistantError> {
 
 pub(crate) async fn has_key(owner: &Runtime) -> Result<bool, AssistantError> {
     #[cfg(not(target_family = "wasm"))]
-    return owner
-        .run_assistant_task(async { Ok(credential::load().await?.is_some()) })
-        .await;
+    {
+        let authority = owner.assistant_admin_authority().await?;
+        owner
+            .run_assistant_task(async move {
+                if !authority() {
+                    return Err(AssistantError::Locked);
+                }
+                Ok(credential::load().await?.is_some())
+            })
+            .await
+    }
     #[cfg(target_family = "wasm")]
     {
         let _ = owner;
@@ -63,8 +77,7 @@ pub(crate) async fn has_key(owner: &Runtime) -> Result<bool, AssistantError> {
 
 pub(crate) async fn propose(
     owner: &Runtime,
-    inspection: Inspection,
-    prompt: RedactedPrompt,
+    prepared: PreparedRequest,
 ) -> Result<SourceProfile, AssistantError> {
     #[cfg(not(target_family = "wasm"))]
     {
@@ -78,14 +91,14 @@ pub(crate) async fn propose(
                     return Err(AssistantError::Library);
                 }
                 iptv_runtime::assistant::ModelClient::new()?
-                    .propose(&key, &inspection, &prompt)
+                    .propose(&key, &prepared)
                     .await
             })
             .await
     }
     #[cfg(target_family = "wasm")]
     {
-        let _ = (owner, inspection, prompt);
+        let _ = (owner, prepared);
         Err(AssistantError::ModelUnavailable)
     }
 }
@@ -97,7 +110,7 @@ pub(crate) async fn send(
 ) -> Result<(), AssistantError> {
     #[cfg(not(target_family = "wasm"))]
     {
-        let authority = owner.assistant_authority();
+        let authority = owner.assistant_admin_authority().await?;
         owner
             .run_assistant_task(async move {
                 let code = Zeroizing::new(code);
@@ -111,7 +124,8 @@ pub(crate) async fn send(
                 if stop.is_canceled() || !authority() {
                     return Err(AssistantError::Library);
                 }
-                let (cancel, watch) = relay_cancellation(stop);
+                let stop_before_send = stop.clone();
+                let (cancel, watch) = relay_cancellation(stop, authority.clone());
                 let result = send_key(
                     TransportMode::Network,
                     &ticket,
@@ -119,6 +133,7 @@ pub(crate) async fn send(
                     &key,
                     Duration::from_secs(15),
                     cancel,
+                    move || authority() && !stop_before_send.is_canceled(),
                 )
                 .await;
                 watch.abort();
@@ -134,11 +149,20 @@ pub(crate) async fn send(
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn relay_cancellation(stop: CancelToken) -> (SyncCancel, tokio::task::JoinHandle<()>) {
+fn relay_cancellation(
+    stop: CancelToken,
+    authority: impl Fn() -> bool + Send + 'static,
+) -> (SyncCancel, tokio::task::JoinHandle<()>) {
     let cancel = SyncCancel::new();
     let signal = cancel.clone();
     let watcher = tokio::spawn(async move {
-        stop.canceled().await;
+        let mut check = tokio::time::interval(Duration::from_millis(250));
+        while authority() {
+            tokio::select! {
+                () = stop.canceled() => break,
+                _ = check.tick() => {}
+            }
+        }
         signal.cancel();
     });
     (cancel, watcher)
@@ -157,7 +181,7 @@ pub(crate) async fn receive(
 ) -> Result<(), AssistantError> {
     #[cfg(not(target_family = "wasm"))]
     {
-        let authority = owner.assistant_authority();
+        let authority = owner.assistant_admin_authority().await?;
         owner
             .run_assistant_task(async move {
                 let receiver = tokio::select! {
@@ -174,7 +198,7 @@ pub(crate) async fn receive(
                     return Ok(());
                 }
 
-                let (cancel, watch) = relay_cancellation(stop.clone());
+                let (cancel, watch) = relay_cancellation(stop.clone(), authority.clone());
                 let commit_stop = stop.clone();
                 let transfer = receiver
                     .receive(

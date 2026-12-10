@@ -143,6 +143,7 @@ pub async fn send_key(
     key: &AssistantKey,
     wait: Duration,
     cancel: SyncCancel,
+    admitted: impl FnOnce() -> bool,
 ) -> Result<(), SyncError> {
     let address = ticket_address(ticket, TicketPurpose::AssistantKey)?;
     let endpoint = bind(mode, false).await?;
@@ -165,6 +166,9 @@ pub async fn send_key(
             WireMessage::AssistantKeyReady => {}
             WireMessage::Refused(reason) => return Err(SyncError::Refused(reason)),
             _ => return Err(SyncError::Protocol("expected assistant key approval")),
+        }
+        if !admitted() {
+            return Err(SyncError::Refused(Refusal::Declined));
         }
         timeout(TRANSFER_TIMEOUT, async {
             write_key(&mut send, key).await?;
@@ -249,7 +253,8 @@ mod tests {
                 "Generated tablet",
                 &key,
                 WAIT,
-                SyncCancel::new()
+                SyncCancel::new(),
+                || true,
             ),
         );
         receive.unwrap();
@@ -277,10 +282,37 @@ mod tests {
                 "Generated tablet",
                 &key,
                 WAIT,
-                SyncCancel::new()
+                SyncCancel::new(),
+                || true,
             ),
         );
         assert_eq!(receive, Err(SyncError::Refused(Refusal::Declined)));
+        assert_eq!(send, Err(SyncError::Refused(Refusal::Declined)));
+    }
+
+    #[tokio::test]
+    async fn revoked_sender_authority_prevents_egress_after_receiver_approval() {
+        let receiver = KeyReceiver::start(MODE, "Generated TV").await.unwrap();
+        let ticket = receiver.ticket().clone();
+        let key = generated_key();
+        let (receive, send) = tokio::join!(
+            receiver.receive(
+                WAIT,
+                SyncCancel::new(),
+                |_| ready(true),
+                |_| async { panic!("revoked sender authority cannot transmit a key") },
+            ),
+            send_key(
+                MODE,
+                &ticket,
+                "Generated tablet",
+                &key,
+                WAIT,
+                SyncCancel::new(),
+                || false,
+            ),
+        );
+        assert!(receive.is_err());
         assert_eq!(send, Err(SyncError::Refused(Refusal::Declined)));
     }
 
@@ -306,7 +338,8 @@ mod tests {
                 "Generated tablet",
                 &key,
                 WAIT,
-                SyncCancel::new()
+                SyncCancel::new(),
+                || true,
             ),
         );
         assert_eq!(receive, Err(SyncError::Canceled));
