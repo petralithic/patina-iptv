@@ -12,7 +12,7 @@ use iptv_import::CancelToken;
 use iptv_presentation::search::SportsHit;
 use iptv_runtime::inspection::InspectionControl;
 use iptv_runtime::sports::fixtures::{
-    EspnNbaEndpoints, FixtureConsent, FixtureCoverage, FixtureWindow,
+    ArtworkPolicy, EspnNbaEndpoints, FixtureConsent, FixtureCoverage, FixtureWindow,
 };
 use iptv_runtime::sports::{SportsOption, SportsSnapshot};
 use nsh_core::prelude::*;
@@ -357,6 +357,27 @@ pub(crate) fn install(runtime: Rc<iptv_runtime::Runtime>) -> Option<SportsRoute>
     let query_bucket = bind_clock(store, active, clock);
     let fixtures_visible = computed(move || route.visible() && reminders::foreground());
     let fixtures_changed = bind_fixtures(fixtures_visible, store, Rc::clone(&runtime), clock);
+    let artwork = reviewed_nba_artwork();
+    crate::wiring::sports_artwork::provide_team_artwork(
+        store,
+        Rc::clone(&runtime),
+        fixtures_visible,
+        fixtures_changed,
+        clock,
+        move || {
+            index.with(|snapshot| {
+                snapshot
+                    .as_ref()
+                    .map(|snapshot| snapshot.artwork_team_links().clone())
+                    .unwrap_or_default()
+            })
+        },
+        move || {
+            artwork
+                .clone()
+                .filter(|_| store.fixture_consent() == Some(true))
+        },
+    );
     effect(move || {
         let is_active = active.get();
         if let Some(token) = index_request.borrow_mut().take() {
@@ -514,6 +535,18 @@ fn install_reviewed_nba_provider(runtime: &iptv_runtime::Runtime) {
     {
         let _ = runtime.set_espn_nba_endpoints(Some(endpoints));
     }
+}
+
+fn reviewed_nba_artwork() -> Option<ArtworkPolicy> {
+    let origins: Vec<_> = option_env!("PATINA_APPROVED_NBA_ARTWORK_ORIGINS")?
+        .split(',')
+        .map(str::trim)
+        .collect();
+    ArtworkPolicy::new(
+        "espn",
+        option_env!("PATINA_APPROVED_NBA_ARTWORK_REVISION")?,
+        &origins,
+    )
 }
 
 fn bind_clock(store: SportsStore, active: Memo<bool>, clock: Memo<i64>) -> Memo<i64> {
