@@ -336,8 +336,8 @@ pub(super) fn parse(raw_title: &str, raw_category: &str, broadcast: Broadcast) -
                 return None;
             }
             body.strip_prefix("new ")
-                .or_else(|| body.strip_suffix(" new"))
                 .and_then(identify_pair)
+                .or_else(|| body.strip_suffix(" new").and_then(identify_pair))
         })
     };
     let teams = pair.map_or_else(Vec::new, Vec::from);
@@ -364,10 +364,11 @@ pub(super) fn fold_matchup(text: &str) -> String {
     for delimiter in [":", " - ", "–", "—"] {
         if let Some((prefix, body)) = text.split_once(delimiter) {
             let prefix = iptv_search::fold(prefix);
-            let candidate = strip_title_markers(&prefix);
-            let candidate = candidate.strip_prefix("new ").unwrap_or(candidate);
+            let unmarked = strip_title_markers(&prefix);
+            let candidate = unmarked.strip_prefix("new ").unwrap_or(unmarked);
             if title_league(candidate).is_some_and(|(_, rest)| rest.is_empty()) {
-                return format!("{candidate} {}", fold_body(body));
+                let marker = if prefix == unmarked { "" } else { "live " };
+                return format!("{marker}{candidate} {}", fold_body(body));
             }
         }
     }
@@ -521,6 +522,29 @@ mod tests {
             assert!(listing.teams.is_empty());
             assert_ne!(listing.kind, AiringKind::FirstRun);
         }
+    }
+
+    #[test]
+    fn a_live_league_prefix_marks_the_guide_airing_live() {
+        for title in [
+            "Live NBA: Northport at Lake City",
+            "Live NBA - Northport at Lake City",
+        ] {
+            let listing = parse(title, "", Broadcast::Unknown).unwrap();
+            assert_eq!(listing.league.0, "nba");
+            assert_eq!(listing.teams.len(), 2);
+            assert_eq!(listing.kind, AiringKind::FirstRun);
+        }
+    }
+
+    #[test]
+    fn a_new_suffix_does_not_strip_the_start_of_a_team_name() {
+        let listing = parse("NFL: New Harbor at High Plains New", "", Broadcast::New).unwrap();
+        let [away, home] = listing.teams.as_slice() else {
+            panic!("expected an exact matchup");
+        };
+        assert_eq!(away.key.0, "nfl:new-harbor");
+        assert_eq!(home.key.0, "nfl:high-plains");
     }
 
     #[test]

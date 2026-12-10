@@ -166,7 +166,8 @@ pub struct FixtureSnapshot {
 pub(super) struct Observations {
     pub records: Vec<FixtureRecord>,
     pub coverage: BTreeMap<LeagueKey, FixtureCoverage>,
-    // Window freshness alone does not renew rows retained across partial responses.
+    // Owner-validated proof can outlast display freshness, and a partial response
+    // does not renew retained rows.
     pub fresh_authority: Option<BTreeSet<FixtureRef>>,
 }
 
@@ -201,13 +202,15 @@ impl Observations {
 
     pub(super) fn fresh_records(&self) -> impl Iterator<Item = &FixtureRecord> {
         self.records.iter().filter(|record| {
-            matches!(
-                self.coverage.get(&record.event.league),
-                Some(FixtureCoverage::Complete | FixtureCoverage::Partial)
-            ) && self
-                .fresh_authority
-                .as_ref()
-                .is_none_or(|set| set.contains(&record.identity))
+            self.fresh_authority.as_ref().map_or_else(
+                || {
+                    matches!(
+                        self.coverage.get(&record.event.league),
+                        Some(FixtureCoverage::Complete | FixtureCoverage::Partial)
+                    )
+                },
+                |set| set.contains(&record.identity),
+            )
         })
     }
 }

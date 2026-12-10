@@ -241,11 +241,7 @@ fn is_placeholder(airing: &SportsAiring) -> bool {
 fn fixture_airing_kind(airing: &SportsAiring, names: NameEvidence) -> AiringKind {
     let title = directory::fold_matchup(&airing.title);
     let category = iptv_search::fold(&airing.category);
-    let kind = directory::listing_kind(
-        directory::strip_title_markers(&title),
-        &category,
-        airing.broadcast,
-    );
+    let kind = directory::listing_kind(&title, &category, airing.broadcast);
     if is_placeholder(airing) {
         AiringKind::Placeholder
     } else if matches!(kind, AiringKind::Unknown | AiringKind::FirstRun) {

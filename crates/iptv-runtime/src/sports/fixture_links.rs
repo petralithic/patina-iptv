@@ -123,10 +123,11 @@ pub(super) fn project(snapshot: &mut SportsSnapshot, fixtures: fixtures::Observa
     let mut active = BTreeMap::<FixtureRef, Vec<&SportsFixtureApproval>>::new();
     let mut verified = Vec::new();
     let mut published_mappings = BTreeMap::new();
-    if fixtures
-        .coverage
-        .values()
-        .any(|coverage| matches!(coverage, Complete | Partial))
+    if !candidates.is_empty()
+        || fixtures
+            .coverage
+            .values()
+            .any(|coverage| matches!(coverage, Complete | Partial))
     {
         let airings: BTreeMap<&SportsDismissal, &SportsOption> = snapshot
             .options

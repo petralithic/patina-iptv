@@ -31,6 +31,7 @@ impl Scheduled<'_> {
 pub(super) struct Retrieval<'a> {
     schedule: Vec<Scheduled<'a>>,
     by_name: BTreeMap<String, Vec<usize>>,
+    title_side_names: BTreeSet<String>,
     by_free_name: BTreeMap<String, Vec<usize>>,
     kickoffs: Vec<i64>,
 }
@@ -59,6 +60,7 @@ impl<'a> Retrieval<'a> {
     pub(super) fn new(records: impl IntoIterator<Item = &'a FixtureRecord>) -> Self {
         let mut schedule = Vec::new();
         let mut by_name = BTreeMap::<String, Vec<usize>>::new();
+        let mut title_side_names = BTreeSet::new();
         let mut by_free_name = BTreeMap::<String, Vec<usize>>::new();
         for record in records {
             let [first, second] = record.event.participants.as_slice() else {
@@ -71,7 +73,7 @@ impl<'a> Retrieval<'a> {
                 continue;
             }
             let scope = record.event.league.0.as_str();
-            let team_names = |index: usize, team: &iptv_core::sports::Team| {
+            let mut team_names = |index: usize, team: &iptv_core::sports::Team| {
                 let abbreviations: BTreeSet<_> = record
                     .matchup_abbreviations
                     .get(index)
@@ -94,6 +96,7 @@ impl<'a> Retrieval<'a> {
                 names.extend(
                     directory::known_names(scope, team).flat_map(|name| name_variants(name, scope)),
                 );
+                title_side_names.extend(names.iter().cloned());
                 let free_names: BTreeSet<_> = names
                     .difference(&abbreviations)
                     .filter(|name| name.chars().count() >= 4)
@@ -129,6 +132,7 @@ impl<'a> Retrieval<'a> {
         Self {
             schedule,
             by_name,
+            title_side_names,
             by_free_name,
             kickoffs,
         }
@@ -343,8 +347,8 @@ impl<'a> Retrieval<'a> {
             for prefix in 0..=omitted {
                 let suffix = omitted - prefix;
                 let name = &side[starts[prefix]..starts[words - suffix] - 1];
-                // Abbreviations and short tokens work only as an exact side.
-                if self.by_free_name.contains_key(name) {
+                // A title side can contain a short team name and a ranking.
+                if self.title_side_names.contains(name) {
                     names.push(name);
                 }
             }
@@ -701,6 +705,28 @@ mod tests {
             search.find("Copperville vs Visitor", "", "", Some(&oversized), KICKOFF),
             Match::Unknown
         ));
+    }
+
+    #[test]
+    fn ranked_title_sides_accept_short_team_names() {
+        for (name, opponent, abbreviation, title) in [
+            (
+                "Duke",
+                "North Carolina",
+                "DUKE",
+                "#1 Duke vs North Carolina",
+            ),
+            ("Iowa", "Ohio State", "IOWA", "No. 4 Iowa vs Ohio State"),
+            ("LSU", "Alabama", "LSU", "#10 LSU vs Alabama"),
+        ] {
+            let mut game = fixture("generated-ranked-game", "ncaab", [name, opponent]);
+            game.matchup_abbreviations = vec![vec![abbreviation.into()], Vec::new()];
+            let search = Retrieval::new([&game]);
+            assert!(matches!(
+                search.find(title, "", "", None, KICKOFF),
+                Match::Unique(record, NameEvidence::Title) if record.identity == game.identity
+            ));
+        }
     }
 
     #[test]

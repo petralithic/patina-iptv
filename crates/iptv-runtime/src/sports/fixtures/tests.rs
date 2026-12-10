@@ -668,6 +668,35 @@ fn live_airing_proof_survives_refresh_handoff_until_the_schedule_changes() {
 }
 
 #[test]
+fn live_fixture_is_delayed_in_the_snapshot_during_the_proof_grace() {
+    let (_directory, owner, executor) = runtime();
+    let scope = window();
+    let initial = parse_scoreboard(
+        &json_board(vec![fixture("generated-delayed", NOW, Some(0))], true),
+        &scope,
+    )
+    .unwrap();
+    allow(
+        &owner,
+        Script(Arc::new(Mutex::new(VecDeque::from([Ok(initial)])))),
+    );
+    executor
+        .block_on(owner.refresh_sports_fixtures(scope.clone(), NOW))
+        .unwrap();
+
+    let expired_at = NOW + 60;
+    let snapshot = owner.cached_sports_fixtures(&scope, expired_at);
+    assert_eq!(snapshot.coverage, FixtureCoverage::Stale);
+    assert!(snapshot.records[0].event.scores.is_none());
+    let observed = crate::sports::observe_fixtures(
+        &owner.sports_state().fixtures,
+        scope.interval(),
+        expired_at,
+    );
+    assert_eq!(observed.fresh_records().count(), 1);
+}
+
+#[test]
 fn failed_live_refresh_ends_the_proof_grace_immediately() {
     let (_directory, owner, executor) = runtime();
     let scope = window();
@@ -723,8 +752,11 @@ fn reopening_sports_cannot_restore_expired_live_proof_authority() {
     let cache = &owner.sports_state().fixtures;
     assert_eq!(
         cache.get(&scope, next_minute).coverage,
-        FixtureCoverage::Complete
+        FixtureCoverage::Stale
     );
+    let mut matchable = 0;
+    cache.visit_fresh(&scope, next_minute, |_| matchable += 1);
+    assert_eq!(matchable, 1);
     owner.set_sports_fixtures_visible(false);
     assert_eq!(
         cache.get(&scope, next_minute).coverage,

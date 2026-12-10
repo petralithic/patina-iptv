@@ -342,7 +342,7 @@ impl State {
             };
         };
         let age = now.saturating_sub(entry.fetched_at);
-        let delayed = !entry.matchable(now);
+        let delayed = entry.degraded || !(0..entry.refresh_after()).contains(&age);
         FixtureSnapshot {
             records: if age >= RETENTION {
                 Vec::new()
