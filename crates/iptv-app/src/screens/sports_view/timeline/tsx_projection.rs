@@ -273,6 +273,7 @@ fn build_rows(
     rows: &[TeamRow],
     store: SportsStore,
 ) {
+    let artwork = super::super::team_artwork::TeamArtwork::current();
     let scores = store.scores();
     let window = band.window();
     for row in rows {
@@ -303,7 +304,9 @@ fn build_rows(
                 .name
                 .clone()
                 .unwrap_or_else(|| tr("Other sports").to_owned()),
-            logo_src: None,
+            logo_src: artwork
+                .and_then(|artwork| artwork.logo(&row.key))
+                .map(|src| src.to_string()),
             initials: row.initials.clone(),
             mark_color: None,
             playing: None,

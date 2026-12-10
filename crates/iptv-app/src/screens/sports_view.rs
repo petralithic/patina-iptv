@@ -1,7 +1,9 @@
 //! The Sports destination uses the normal window's video rectangle and guide style.
 
 mod scene_projection;
+mod team_artwork;
 mod timeline;
+pub(crate) use team_artwork::provide_team_artwork;
 
 use iptv_core::sports::{
     Event, FixtureCoverage, FollowState, GuideCoverage, SportsFollow, WatchOption,

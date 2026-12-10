@@ -2,10 +2,13 @@
 
 mod tsx_projection;
 
+use std::rc::Rc;
+
 use iptv_core::sports::{Event, EventKey, Interval};
 use iptv_presentation::sports::{GroupKey, RowKey, Timeline, rows};
 use nsh_core::prelude::*;
 
+use super::team_artwork::TeamArtwork;
 use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::{CHANNEL, MEDIUM, RULER, SANS};
 use crate::kit::guide_appearance::{self as look, Look};
@@ -434,6 +437,7 @@ fn team_row(
     let key = row.key.clone();
     let selected = computed(move || store.focus().row.as_ref() == Some(&key));
     let name = row.name;
+    let logo_key = row.key.clone();
     let fallback: fn() -> &'static str = if row.key == RowKey::Unscheduled {
         || tr("Time to be announced")
     } else {
@@ -452,20 +456,10 @@ fn team_row(
                 .gap(move || size.px(10.0))
                 .flex_row()
                 .items_center()
-                .child(row.initials.map(|mark| {
-                    look::logo_well(size, || true)
-                        .bg(move || rgb(kit.with_theme(|t| t.guide().cell)))
-                        .accessibility_elements_hidden(true)
-                        .child(
-                            text(mark)
-                                .font_family(SANS)
-                                .font_weight(MEDIUM)
-                                .text_size(move || size.text_px(RULER))
-                                .text_color(
-                                    move || rgb(kit.with_theme(|theme| theme.accent.light)),
-                                ),
-                        )
-                }))
+                .child(
+                    row.initials
+                        .map(|mark| team_mark(logo_key, mark, kit, size)),
+                )
                 .child(
                     text(move || name.as_deref().unwrap_or_else(fallback).to_owned())
                         .font_family(SANS)
@@ -489,6 +483,65 @@ fn team_row(
                     cell,
                 )
             }),
+        ))
+}
+
+fn team_mark(key: RowKey, initials: String, kit: Kit, size: Scale) -> View {
+    let artwork = TeamArtwork::current();
+    let logo = computed(move || artwork.and_then(|artwork| artwork.logo(&key)));
+    let loaded = signal(None::<Rc<str>>);
+    look::logo_well(size, || true)
+        .bg(move || rgb(kit.with_theme(|t| t.guide().cell)))
+        .accessibility_elements_hidden(true)
+        .child(
+            text(initials)
+                .font_family(SANS)
+                .font_weight(MEDIUM)
+                .text_size(move || size.text_px(RULER))
+                .text_color(move || rgb(kit.with_theme(|theme| theme.accent.light)))
+                .opacity(move || {
+                    if logo
+                        .get()
+                        .is_some_and(|logo| loaded.get().as_ref() == Some(&logo))
+                    {
+                        0.0_f32
+                    } else {
+                        1.0_f32
+                    }
+                }),
+        )
+        .child(each(
+            move || logo.get().into_iter().collect::<Vec<_>>(),
+            Rc::clone,
+            move |source, _| {
+                let source = source.get_untracked();
+                let success = Rc::clone(&source);
+                let error = Rc::clone(&source);
+                image(nsh_core::element::ImageSrc::from(source.to_string()))
+                    .test_id("sports-team-logo")
+                    .absolute()
+                    .inset_0()
+                    .w_full()
+                    .h_full()
+                    .object_fit(ResizeMode::Contain)
+                    .on_load(move |_: &nsh_core::Size<DevicePixels>| {
+                        loaded.set(Some(Rc::clone(&success)));
+                    })
+                    .on_error(move |_: &str| {
+                        loaded.update(|current| {
+                            if current.as_ref() == Some(&error) {
+                                *current = None;
+                            }
+                        });
+                    })
+                    .opacity(move || {
+                        if loaded.get().as_ref() == Some(&source) {
+                            1.0_f32
+                        } else {
+                            0.0_f32
+                        }
+                    })
+            },
         ))
 }
 
