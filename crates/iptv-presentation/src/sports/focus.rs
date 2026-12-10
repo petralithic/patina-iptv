@@ -33,6 +33,13 @@ impl Focus {
         }
     }
 
+    /// Places the selected game's visible cell near the navigation anchor.
+    /// Vertical navigation keeps the requested time even across distant games.
+    pub fn event_viewport_anchor(&self) -> Option<i64> {
+        self.interval
+            .map(|interval| self.anchor.clamp(interval.start(), interval.end() - 1))
+    }
+
     /// Select a visible game through the pointer, row navigation, or an explicit jump.
     pub fn select(&mut self, row: &Row<'_>, event: &Event) {
         if let Some(event) = row

@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 
 use super::{
     Pane, ROW, RowKey, SportsStore, TEAM_WIDTH, TICK_STEP, TeamRow, Timeline, VIEW_SECONDS,
-    event_time, ruler_parts, sport_title,
+    ViewportFocus, event_time, ruler_parts, sport_title,
 };
 use crate::kit::{
     clock,
@@ -66,12 +66,8 @@ pub(super) fn project(
     let pointer_target = stored(None::<(RowKey, EventKey)>);
     let previous_view = stored(None);
     let follow_focus = computed(move || {
-        let focus = store.focus();
         (
-            focus.group,
-            focus.row,
-            focus.event,
-            focus.anchor,
+            store.focus(),
             store.pan_reset(),
             matches!(store.pane(), Pane::Grid),
         )
@@ -140,21 +136,21 @@ pub(super) fn project(
     };
 
     effect(move || {
-        let (group, row, event, anchor, reset, grid) = follow_focus.get();
+        let (focus, reset, grid) = follow_focus.get();
         let plot = offset.get();
         let scale = pixels_per_second();
         if plot == 0.0 || !grid {
             return;
         }
         untracked(|| {
-            let view = (group, reset);
-            let snap = previous_view
-                .with(|previous| previous.replace(view.clone()).as_ref() != Some(&view));
+            let (anchor, snap) =
+                previous_view.with(|previous| ViewportFocus::position(previous, &focus, reset));
             let from_pointer =
                 pointer_target
                     .with(Option::take)
                     .is_some_and(|(pointer_row, pointer_event)| {
-                        row.as_ref() == Some(&pointer_row) && event.as_ref() == Some(&pointer_event)
+                        focus.row.as_ref() == Some(&pointer_row)
+                            && focus.event.as_ref() == Some(&pointer_event)
                     });
             if !snap && (from_pointer || !kit.keys_shown()) {
                 return;
@@ -171,10 +167,10 @@ pub(super) fn project(
                     }
                 });
             let current_top = scroll_top.get_untracked();
-            let top = if row.is_some() {
+            let top = if focus.row.is_some() {
                 let lane = rows.with_untracked(|rows| {
                     rows.iter()
-                        .take_while(|item| Some(&item.key) != row.as_ref())
+                        .take_while(|item| Some(&item.key) != focus.row.as_ref())
                         .filter(|item| item.key != RowKey::Unscheduled)
                         .map(|item| item.lanes)
                         .sum::<usize>()

@@ -23,26 +23,7 @@ fn fixture_browsing_waits_for_consent_and_back_returns_to_setup() {
     ) else {
         return;
     };
-    let mut config = EngineConfig {
-        viewport: Size::new(px(1280.0), px(720.0)),
-        ..EngineConfig::new(nsh_core::element::Root::of::<iptv_app::App>())
-    };
-    config.environment.idiom = Idiom::Desktop;
-    #[cfg(all(
-        feature = "sports-hub-tsx",
-        any(target_os = "linux", target_os = "macos", windows)
-    ))]
-    {
-        config.app = nsh_engine::Bundle::source(
-            include_str!(concat!(env!("OUT_DIR"), "/patina.js")).to_owned(),
-        )
-        .into();
-        config.ui_sets.extend([
-            nsh_base::registry_of([nsh_base::parts::core as nsh_base::parts::Part]),
-            iptv_app::registry(),
-        ]);
-    }
-    let mut app = Headless::start_controlled(config).unwrap();
+    let mut app = open_setup();
     let from_setup = "id:wizard-welcome-sports";
     let consent = "id:sports-screen >> role:button[Turn on NBA fixture data]";
     step(app.press(from_setup));
@@ -66,6 +47,107 @@ fn fixture_browsing_waits_for_consent_and_back_returns_to_setup() {
     step(app.press_key("escape"));
     step(app.wait_for_gone("id:sports-screen", Duration::from_secs(3)));
     step(app.wait_for(from_setup));
+}
+
+#[cfg(all(
+    feature = "sports-hub-tsx",
+    any(target_os = "linux", target_os = "macos", windows)
+))]
+#[test]
+fn nba_shows_the_next_game_in_the_grid_when_the_schedule_arrives_hours_before_tipoff() {
+    fn here() {}
+    let Some(_home) = crate::isolated::run_with_env(
+        std::any::type_name_of_val(&here),
+        &[
+            ("PATINA_SPORTS_HUB", "1"),
+            ("PATINA_TEST_SPORTS_FIXTURES", "late"),
+        ],
+    ) else {
+        return;
+    };
+    let mut app = open_setup();
+    step(app.press("id:wizard-welcome-sports"));
+    step(app.press("id:sports-groups >> role:tab[NBA]"));
+    step(app.press("id:sports-screen >> role:button[Turn on NBA fixture data]"));
+    wait_for_text(
+        &mut app,
+        FOCUSED_GAME,
+        "Northport – Lake City",
+        Duration::from_secs(5),
+    );
+    step(app.wait_until(
+        "the upcoming fixture is inside the Sports grid viewport",
+        Duration::from_secs(5),
+        fixture_in_grid,
+    ));
+    step(app.press("id:sports-screen >> role:button[Now]"));
+    step(app.wait_until(
+        "Now shows the overnight timeline before the upcoming fixture",
+        Duration::from_secs(5),
+        |screen| {
+            screen.matches("id:sports-guide-grid").unwrap()
+                && shows_text(screen, FOCUSED_GAME, "Northport – Lake City")
+                && !fixture_in_grid(screen)
+        },
+    ));
+}
+
+#[cfg(all(
+    feature = "sports-hub-tsx",
+    any(target_os = "linux", target_os = "macos", windows)
+))]
+fn fixture_in_grid(screen: &nsh_testing::Screen) -> bool {
+    let nodes = screen.layout_nodes();
+    let Some(grid) = nodes
+        .iter()
+        .find(|node| !node.hidden && node.test_id.as_deref() == Some("sports-guide-grid"))
+    else {
+        return false;
+    };
+    let Some(plot) = nodes.iter().find(|node| {
+        !node.hidden
+            && node.scroll.as_ref().is_some_and(|scroll| scroll.horizontal)
+            && node.bounds.origin.x.0 > grid.bounds.origin.x.0
+            && node.bounds.origin.y.0 > grid.bounds.origin.y.0
+    }) else {
+        return false;
+    };
+    nodes.iter().any(|node| {
+        let left = node.bounds.origin.x.0.max(plot.bounds.origin.x.0);
+        let right = (node.bounds.origin.x.0 + node.bounds.size.width.0)
+            .min(plot.bounds.origin.x.0 + plot.bounds.size.width.0);
+        !node.hidden
+            && node
+                .test_id
+                .as_ref()
+                .is_some_and(|id| id.starts_with("sports-cell/"))
+            && right - left >= 32.0
+            && node.bounds.origin.y.0 >= grid.bounds.origin.y.0
+            && node.bounds.origin.y.0 + 16.0 < grid.bounds.origin.y.0 + grid.bounds.size.height.0
+    })
+}
+
+fn open_setup() -> Headless {
+    let mut config = EngineConfig {
+        viewport: Size::new(px(1280.0), px(720.0)),
+        ..EngineConfig::new(nsh_core::element::Root::of::<iptv_app::App>())
+    };
+    config.environment.idiom = Idiom::Desktop;
+    #[cfg(all(
+        feature = "sports-hub-tsx",
+        any(target_os = "linux", target_os = "macos", windows)
+    ))]
+    {
+        config.app = nsh_engine::Bundle::source(
+            include_str!(concat!(env!("OUT_DIR"), "/patina.js")).to_owned(),
+        )
+        .into();
+        config.ui_sets.extend([
+            nsh_base::registry_of([nsh_base::parts::core as nsh_base::parts::Part]),
+            iptv_app::registry(),
+        ]);
+    }
+    Headless::start_controlled(config).unwrap()
 }
 
 pub(super) const FOCUSED_GAME: &str = "sports-focused-event";

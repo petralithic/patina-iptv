@@ -5,7 +5,7 @@ mod tsx_projection;
 use std::rc::Rc;
 
 use iptv_core::sports::{Event, EventKey, Interval};
-use iptv_presentation::sports::{GroupKey, RowKey, Timeline, rows};
+use iptv_presentation::sports::{Focus, GroupKey, RowKey, Timeline, rows};
 use nsh_core::prelude::*;
 
 use crate::kit::facts::{Kit, TouchHook};
@@ -136,6 +136,45 @@ impl Viewport {
     }
 }
 
+/// Distinguishes opening a schedule from the viewer's explicit jump to Now.
+struct ViewportFocus {
+    focus: Focus,
+    reset: u64,
+    at_now: bool,
+}
+
+impl ViewportFocus {
+    fn position(previous: &mut Option<Self>, focus: &Focus, reset: u64) -> (i64, bool) {
+        let event_anchor = focus.event_viewport_anchor();
+        let group_changed = previous
+            .as_ref()
+            .is_none_or(|previous| previous.focus.group != focus.group);
+        let now_requested = !group_changed
+            && previous
+                .as_ref()
+                .is_some_and(|previous| previous.reset != reset);
+        let first_game = event_anchor.is_some()
+            && previous
+                .as_ref()
+                .is_some_and(|previous| previous.focus.event_viewport_anchor().is_none());
+        let at_now = now_requested
+            || previous
+                .as_ref()
+                .is_some_and(|previous| previous.at_now && previous.focus == *focus);
+        *previous = Some(Self {
+            focus: focus.clone(),
+            reset,
+            at_now,
+        });
+        let at = if at_now {
+            focus.anchor
+        } else {
+            event_anchor.unwrap_or(focus.anchor)
+        };
+        (at, group_changed || now_requested || first_game)
+    }
+}
+
 fn model(store: SportsStore) -> (Memo<Vec<TeamRow>>, Memo<Timeline>) {
     let group = computed(move || store.focus().group);
     let events = computed(move || group.with(|group| store.group_events(group)));
@@ -181,22 +220,22 @@ pub(super) fn grid(
     let previous = stored(None);
     effect(move || {
         let focus = store.focus();
-        let position = projection.with(|projection| projection.offset(focus.anchor));
         let w = viewport.width.get();
         if w <= 0.0 {
             return;
         }
-        let at = (focus.group.clone(), store.pan_reset());
-        let group_changed = previous.with(|last| last.replace(at.clone()).as_ref() != Some(&at));
+        let reset = store.pan_reset();
+        let (at, snap) = previous.with(|previous| ViewportFocus::position(previous, &focus, reset));
+        let position = projection.with(|projection| projection.offset(at));
         untracked(|| {
             let anchor = position.or_else(|| projection.with(|p| p.offset(store.now())));
             if let Some(anchor) = anchor {
                 let screen = anchor as f32 * viewport.scale() - viewport.offset.get_untracked();
-                if group_changed || (kit.keys_shown() && !(0.0..(0.83 * w)).contains(&screen)) {
+                if snap || (kit.keys_shown() && !(0.0..(0.83 * w)).contains(&screen)) {
                     viewport.move_to(anchor as f32 * viewport.scale() - w * 0.3);
                 }
             }
-            if kit.keys_shown()
+            if (snap || kit.keys_shown())
                 && let Some(row) = rows.with(|rows| {
                     rows.iter()
                         .position(|row| Some(&row.key) == focus.row.as_ref())

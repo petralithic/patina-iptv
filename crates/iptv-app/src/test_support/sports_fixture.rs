@@ -58,10 +58,18 @@ use iptv_runtime::Runtime;
 use iptv_runtime::commands::sports::{FixtureRecord, Role, SyntheticProvider};
 
 pub(crate) fn install_for_setup(runtime: &Runtime) {
-    if std::env::var_os("PATINA_TEST_SPORTS_FIXTURES").is_none_or(|value| value != "1") {
-        return;
-    }
     let now = crate::kit::clock::schedule_now_unix();
+    let (start, end, status, scores) = match std::env::var("PATINA_TEST_SPORTS_FIXTURES").as_deref()
+    {
+        Ok("1") => (now - 120, now + 2 * 3600, EventStatus::Live, Some([29, 24])),
+        Ok("late") => (
+            now + 17 * 3600,
+            now + 19 * 3600,
+            EventStatus::Scheduled,
+            None,
+        ),
+        _ => return,
+    };
     let teams = [
         ("Northport", "NP", "northport"),
         ("Lake City", "LC", "lake-city"),
@@ -85,9 +93,9 @@ pub(crate) fn install_for_setup(runtime: &Runtime) {
                     initials: initials.to_owned(),
                 })
                 .collect(),
-            interval: Interval::new(now - 120, now + 2 * 3600),
-            status: EventStatus::Live,
-            scores: Some([29, 24]),
+            interval: Interval::new(start, end),
+            status,
+            scores,
         },
         roles: vec![Role::Home, Role::Away],
         season: None,
