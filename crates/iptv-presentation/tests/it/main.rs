@@ -7,3 +7,4 @@ mod membership_scale;
 mod settings;
 mod sports_editions;
 mod sports_guide;
+mod sports_reminders;

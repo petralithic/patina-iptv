@@ -2,6 +2,7 @@
 
 pub mod editions;
 mod focus;
+pub mod reminders;
 mod timeline;
 
 use std::collections::{BTreeMap, BTreeSet};

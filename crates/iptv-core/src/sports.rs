@@ -2,6 +2,7 @@
 
 pub mod editions;
 mod evidence;
+pub mod reminders;
 
 pub use evidence::{
     Access, AiringIdentity, AiringKind, Evidence, StationTrust, TimingTrust, classify,
