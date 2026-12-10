@@ -92,11 +92,6 @@ pub fn read_profile(input: impl Read) -> Result<SourceProfile, AssistantError> {
                     }
                     TimeOffset { minutes } => minutes.unsigned_abs() > MAX_OFFSET_MINUTES as u16,
                     Alias { spelling, team } => !bounded(spelling) || !bounded(&team.0),
-                    Pin {
-                        event,
-                        channel,
-                        incarnation,
-                    } => !bounded(&event.0) || !bounded(channel) || !bounded(incarnation),
                     UnmarkedReplay { .. } => false,
                 }
         })

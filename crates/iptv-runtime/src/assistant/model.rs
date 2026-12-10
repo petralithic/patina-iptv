@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use iptv_core::sports::profile::{RuleAction, RuleOrigin, SourceProfile};
+use iptv_core::sports::profile::{RuleOrigin, SourceProfile};
 use iptv_net::{NetClient, NetConfig};
 use iptv_providers::http::{HttpRequest, Method};
 use iptv_sync::AssistantKey;
@@ -124,9 +124,6 @@ fn proposal(response: &[u8]) -> Result<SourceProfile, AssistantError> {
         .ok_or(AssistantError::InvalidProfile)?;
     let mut profile = read_profile(content.as_bytes())?;
     for rule in &mut profile.rules {
-        if matches!(rule.action, RuleAction::Pin { .. }) {
-            return Err(AssistantError::InvalidProfile);
-        }
         rule.origin = RuleOrigin::Assistant;
     }
     Ok(profile)
