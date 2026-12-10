@@ -21,6 +21,15 @@ use crate::kit::scale::Scale;
 use crate::theme::{FOCUS_ALPHA, LIST_TEXT, RADIUS, RADIUS_LARGE, RESTING_ALPHA};
 use crate::tint;
 
+const BACK_CHEVRON: &str = include_str!("../../sports-ui/back-chevron.svg");
+
+pub(crate) fn back_chevron_uri() -> &'static str {
+    static URI: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        nsh_core::platform::clipboard::data_uri("image/svg+xml", BACK_CHEVRON.as_bytes())
+    });
+    URI.as_str()
+}
+
 /// A round ‹ for pointer and touch navigation: out of the
 /// full-screen player, from the guide to its groups, from the groups to
 /// the rail. `side` across on `bg`, its press reaching `slop` around it,
@@ -32,7 +41,7 @@ pub fn round_back(
     label: impl Fn() -> &'static str + 'static,
     on_press: impl Fn() + 'static,
 ) -> View {
-    let chevron = ImageSrc::svg_markup(include_str!("../../sports-ui/back-chevron.svg"));
+    let chevron = ImageSrc::svg_markup(BACK_CHEVRON);
     round_icon(
         move || side,
         move || slop,

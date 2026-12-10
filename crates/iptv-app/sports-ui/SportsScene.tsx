@@ -1,6 +1,5 @@
 import { computed, effect, Image, Scroll, signal, Text, View, type TextStyle, type ViewRef, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
-import backChevron from "./back-chevron.svg";
 import { Guide, resolvePalette, type GuideAction, type GuidePalette, type GuideSnapshot, type PaletteOverrides } from "./Guide";
 
 type Maybe<T> = T | null;
@@ -37,6 +36,7 @@ type SceneHeader = Readonly<{
   time?: Maybe<string>;
   watch?: Maybe<string>;
   back: SceneAction;
+  backIcon: string;
   controls: readonly SceneAction[];
 }>;
 
@@ -192,7 +192,7 @@ export function SportsScene(props: {
               backgroundColor: palette().panel, alignItems: "center", justifyContent: "center",
             }}
           >
-            <Image src={backChevron} accessible={false} style={{ width: 26, height: 26, tintColor: palette().bright }} />
+            <Image src={header().backIcon} accessible={false} style={{ width: 26, height: 26, tintColor: palette().bright }} />
           </Button>
           <If when={preview().playing && preview().label}>
             <View style={{

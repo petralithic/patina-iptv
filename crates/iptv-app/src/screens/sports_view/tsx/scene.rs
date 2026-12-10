@@ -38,6 +38,7 @@ pub struct SceneHeader {
     #[prop(skip_none)]
     pub watch: Option<String>,
     pub back: SceneAction,
+    pub back_icon: String,
     pub controls: Vec<SceneAction>,
 }
 
