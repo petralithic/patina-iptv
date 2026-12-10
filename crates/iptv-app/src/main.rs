@@ -19,7 +19,10 @@ const APP_ID: &str = "com.hantekllc.iptvrs";
 fn register_components() {
     platform::set_components(iptv_app::components);
     #[cfg(feature = "sports-hub-tsx")]
-    platform::set_ui_sets(vec![iptv_app::registry()]);
+    platform::set_ui_sets(vec![
+        nsh_base::registry_of([nsh_base::parts::core as nsh_base::parts::Part]),
+        iptv_app::registry(),
+    ]);
 }
 
 #[cfg(all(

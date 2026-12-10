@@ -68,7 +68,7 @@ pub(crate) fn layer(
                                 .child(when(move || store.focus().group == GroupKey::Following, move || next_game(store, touch, size)))
                                 .child(
                                     when(move || !store.group_events(&store.focus().group).is_empty(), move || {
-                                        timeline::grid(store, kit, touch, size)
+                                        timeline::grid(store, kit, touch, size, covered)
                                     })
                                     .otherwise(move || empty(store, touch, size)),
                                 ),
