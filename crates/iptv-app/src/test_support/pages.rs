@@ -52,13 +52,14 @@ enum State {
     SettingsSports,
     SettingsFontSize,
     SettingsClearHistory,
+    SettingsPlayBar,
     SyncImport,
     SyncShare,
     RecentStrip,
 }
 
 /// Every page state by name, in the order [`page_state_names`] lists them.
-const STATES: [(&str, State); 16] = [
+const STATES: [(&str, State); 17] = [
     ("vod-empty", State::VodEmpty),
     ("vod-loaded", State::VodLoaded),
     ("vod-error", State::VodError),
@@ -72,6 +73,7 @@ const STATES: [(&str, State); 16] = [
     ("settings-sports", State::SettingsSports),
     ("settings-font-size", State::SettingsFontSize),
     ("settings-clear-history", State::SettingsClearHistory),
+    ("settings-play-bar", State::SettingsPlayBar),
     ("sync-import", State::SyncImport),
     ("sync-share", State::SyncShare),
     ("recent-strip", State::RecentStrip),
@@ -174,7 +176,8 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
                 State::SettingsGeneral
                 | State::SettingsSports
                 | State::SettingsFontSize
-                | State::SettingsClearHistory => {
+                | State::SettingsClearHistory
+                | State::SettingsPlayBar => {
                     mount_settings(state, settings, tasks, kit, touch).into_element()
                 }
                 State::SyncImport | State::SyncShare => {
@@ -308,6 +311,14 @@ fn mount_settings(
             store.tap_row(RowId::Key("appearance.font_size"));
         }
         State::SettingsClearHistory => store.tap_row(RowId::Key("history.clear")),
+        State::SettingsPlayBar => {
+            let playback = store
+                .shown_pages()
+                .iter()
+                .position(|page| *page == "playback")
+                .expect("the fixture offers Playback");
+            store.tap_page(playback);
+        }
         _ => {}
     }
     settings_view::layer(store, kit, touch, || false)

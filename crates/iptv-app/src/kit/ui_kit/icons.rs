@@ -26,6 +26,7 @@ pub enum Icon {
     Info,
     PictureSize,
     ChannelList,
+    Search,
     Multiview,
     Cast,
     /// A screen with a solid triangle rising into its open lower edge, the
@@ -52,9 +53,12 @@ pub enum Icon {
     ChannelPrevious,
 }
 
+const SEARCH: &str = "<circle cx='10.5' cy='10.5' r='6'/><path d='M15 15l5.5 5.5'/>";
+
 /// Strokes and fills, as SVG markup.
 fn body(icon: Icon) -> &'static str {
     match icon {
+        Icon::Search => SEARCH,
         Icon::Cast => {
             "<path d='M3 7.5V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-4'/>\
              <path d='M3 11a9 9 0 0 1 9 9M3 15.5a4.5 4.5 0 0 1 4.5 4.5'/>\
@@ -170,7 +174,7 @@ pub fn src(icon: Icon) -> ImageSrc {
 pub(crate) fn rail(item: iptv_presentation::browse::RailItem) -> ImageSrc {
     use iptv_presentation::browse::RailItem;
     let body = match item {
-        RailItem::Search => "<circle cx='10.5' cy='10.5' r='6'/><path d='M15 15l5.5 5.5'/>",
+        RailItem::Search => SEARCH,
         RailItem::Tv => "<rect x='3' y='5' width='18' height='12' rx='2'/><path d='M8 21h8'/>",
         RailItem::Sports => {
             "<circle cx='12' cy='12' r='9'/><path d='M3 12h18M12 3v18M5.6 5.6c6.1 1 11.8 6.7 12.8 12.8M18.4 5.6c-1 6.1-6.7 11.8-12.8 12.8'/>"

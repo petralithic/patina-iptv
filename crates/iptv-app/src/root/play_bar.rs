@@ -8,7 +8,9 @@ use iptv_presentation::channel_list::ListMode;
 use iptv_presentation::menu::Origin;
 use iptv_presentation::panels::QuickAction;
 use iptv_presentation::play_bar::Control;
-use iptv_presentation::play_bar::layout::{self as order, Arrangement as Layout, Input};
+use iptv_presentation::play_bar::layout::{
+    self as order, Arrangement as Layout, Input, Visibility,
+};
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::platform::Idiom;
 use nsh_core::prelude::*;
@@ -251,8 +253,21 @@ impl PlayBarCoord {
             )
     }
 
-    fn shown_control(self, control: Control) -> bool {
+    fn visibility(self) -> Visibility {
+        // Every window reads the same app-wide preferences, including
+        // when More refreshes its rows in a secondary player window.
+        self.0
+            .run(WindowSet::lookup)
+            .shared()
+            .map_or_else(Visibility::default, |shared| shared.play_bar_visibility())
+    }
+
+    fn offered(self, control: Control) -> bool {
         self.enabled(control) || self.explains(control)
+    }
+
+    fn shown_control(self, control: Control) -> bool {
+        self.visibility().shows(control) && self.offered(control)
     }
 
     fn enabled(self, control: Control) -> bool {
@@ -322,14 +337,15 @@ impl PlayBarCoord {
     fn layout_for_width(self, width: f32) -> Layout {
         use Control::*;
         let available = width - 2.0 * (bar_margin() + panel_padding());
+        let visibility = self.visibility();
         let offered: Vec<_> = order::GROUPS
             .iter()
             .flat_map(|group| group.iter().copied())
+            .filter(|&c| visibility.shows(c))
             .filter(|c| match c {
                 Pip => crate::playback::pip::supported(self.0) && self.enabled(Pip),
-                Record => self.enabled(Record),
                 More => false,
-                _ => self.shown_control(*c),
+                _ => self.offered(*c),
             })
             .collect();
         let input = match idiom() {
@@ -514,6 +530,9 @@ pub(crate) use more_tests::open_more_for_test;
 pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<WindowRef>) {
     let coord = PlayBarCoord(owner);
     coord.command(PlayBarCommand::Used);
+    if !coord.visibility().shows(control) {
+        return;
+    }
     if !coord.enabled(control) {
         if coord.explains(control)
             && let Some(reason) =
