@@ -360,6 +360,47 @@ class SparkleConfiguration(unittest.TestCase):
             f"final package-macos.sh invocation ({final_cmd}) must write to dist/ for smoke testing, got {final_effective!r}",
         )
 
+    @unittest.skipUnless(shutil.which("bash"), "package-macos.sh requires Bash")
+    def test_local_package_macos_fails_fast_when_prerequisites_missing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            bin_dir = tmp / "bin"
+            bin_dir.mkdir()
+            for util in ("bash", "dirname", "pwd"):
+                if found := shutil.which(util):
+                    (bin_dir / util).symlink_to(found)
+            (bin_dir / "python3").symlink_to(sys.executable)
+
+            cargo_stub = bin_dir / "cargo"
+            cargo_stub.write_text("#!/bin/sh\necho 'cargo 1.0.0 (synthetic)'\n", encoding="utf-8")
+            cargo_stub.chmod(0o755)
+            cargo_home = tmp / "cargo-home"
+            cargo_home.mkdir()
+
+            script = Path(__file__).parents[2] / "tools/package-macos.sh"
+            base_env = {"PATH": str(bin_dir), "HOME": str(tmp), "CARGO_HOME": str(cargo_home)}
+
+            # Missing nsh-cli should fail before fetching the runtime or compiling.
+            no_nsh = subprocess.run(
+                ["bash", str(script)],
+                env={**base_env, "NSH": str(tmp / "missing-nsh")},
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(no_nsh.returncode, 0)
+            self.assertIn("nsh-cli not found", no_nsh.stderr)
+
+            # With nsh present, missing packaging tools should fail together up front.
+            fake_nsh = bin_dir / "nsh"
+            fake_nsh.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fake_nsh.chmod(0o755)
+            missing = subprocess.run(
+                ["bash", str(script)],
+                env={**base_env, "NSH": str(fake_nsh)},
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("missing macOS packaging prerequisite(s): pkgconf cargo-about cargo-deny", missing.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
