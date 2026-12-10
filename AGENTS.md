@@ -57,6 +57,10 @@ See [docs/README.md](docs/README.md) for the full documentation map.
   - Verify `IPTV_TEST_BOUNDARY_DELAY_MS`-reproducible flake fixes fail-before
     and pass-after. Never mask races with retries, `#[ignore]`, or blind
     timeout bumps (`#496`).
+- **Name the flake category.** A PR that fixes a flaky test states its
+  category from [docs/test-stability.md](docs/test-stability.md) in the PR
+  body, or adds the category to that doc in the same PR, with its
+  fail-before/pass-after evidence.
 - **Minimize test executables.** Add integration scenarios as modules in an
   existing harness (`tests/it/` or `tests/app/`) rather than new top-level
   `tests/*.rs` targets (budget enforced by `tools/ci/test-check-plan.py`). Use
