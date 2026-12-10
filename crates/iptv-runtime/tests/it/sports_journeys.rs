@@ -1,0 +1,410 @@
+//! Guide-backed Sports publication, proof and persistence through the runtime entry points.
+use crate::{common, support::block_on};
+use iptv_core::organization::BlockKind;
+use iptv_core::sports::{Interval, TeamKey, WatchStatus};
+use iptv_epg::{Broadcast, ChannelKey, EpgRef, FeedId, MatchKind, ProgramData, StoreOptions};
+use iptv_guide::EpgSchedule;
+use iptv_import::{EpgImport, EpgSourceConfig, GuideSink, ListedChannel};
+use iptv_providers::{
+    ContentId, SecretUrl,
+    model::{CatchUp, CatchUpKind},
+};
+use iptv_runtime::inspection::{ChannelRef, InspectionControl, InspectionError};
+use iptv_runtime::sports::{FollowState, GuideCoverage, SportsFollow, SportsSnapshot};
+use iptv_runtime::{Ports, Runtime, model::DatabaseKey};
+use iptv_store_sqlite::{
+    EpgFeedMeta, EpgOverride, EpgStage, EpgWindow, GuideSource, SourceId, Store,
+};
+use std::rc::Rc;
+use std::sync::Arc;
+
+const NOW: i64 = 1_794_009_600;
+const HOUR: i64 = 3_600;
+const FEED: FeedId = FeedId(1);
+const KEY: [u8; 32] = [0x65; 32];
+const ARENA: [&str; 2] = ["generated-1", "generated-2"];
+const FIRST: &str = "NBA: Northport vs Lake City";
+const NEXT: &str = "NBA: Northport vs Summit";
+const NON_SPORT: &str = "Generated Documentary";
+
+type Listing<'a> = (&'a str, i64, Option<i64>, &'a str);
+
+struct App {
+    owner: Runtime,
+    store: Store,
+    source: SourceId,
+    catalog: common::Catalog,
+    directory: tempfile::TempDir,
+}
+
+fn feed() -> GuideSource {
+    GuideSource {
+        feed: FEED,
+        provider_index: None,
+        url: SecretUrl::new("https://generated.invalid/guide.xml"),
+        name: None,
+        enabled: true,
+        shift_minutes: 0,
+    }
+}
+
+impl App {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open_encrypted(
+            directory.path().join("iptv.sqlite"),
+            &DatabaseKey::from_bytes(KEY),
+        )
+        .unwrap();
+        store.set_clock(|| NOW);
+        let source = store
+            .add_source(&common::m3u_source("Generated Sports lineup"))
+            .unwrap();
+        let mut catalog = common::catalog(2, 1, "generated");
+        for (i, channel) in catalog.channels.iter_mut().enumerate() {
+            channel.id = ContentId::from_stored(ARENA[i]);
+            channel.name = format!("Generated Arena {}", i + 1);
+            channel.epg_id = Some(ARENA[i].into());
+            channel.catch_up = Some(CatchUp {
+                kind: CatchUpKind::Append,
+                days: Some(3),
+                source: Some("?start={utc}&duration={duration}".into()),
+                correction_secs: 0,
+            });
+        }
+        common::replace(&mut store, source, &catalog);
+        store.set_guide_sources(source, &[feed()]).unwrap();
+        let owner = Runtime::new(Ports::new(directory.path().into(), |_| {
+            Ok(DatabaseKey::from_bytes(KEY))
+        }));
+        owner.bind_tasks(drop, |_| Box::pin(std::future::pending()));
+        owner.start_services();
+        Self {
+            owner,
+            store,
+            source,
+            catalog,
+            directory,
+        }
+    }
+
+    fn publish(&mut self, listings: &[Listing<'_>], matched: [MatchKind; 2], observed: i64) {
+        let mut stage = EpgStage::create_in_store(&self.store, self.directory.path()).unwrap();
+        stage
+            .begin_feed(FEED, 1, StoreOptions::default(), observed)
+            .unwrap();
+        for &(channel, start, stop, title) in listings {
+            stage
+                .program(
+                    channel,
+                    &ProgramData {
+                        start,
+                        stop,
+                        title,
+                        broadcast: if title == FIRST || title == NEXT {
+                            Broadcast::Live
+                        } else {
+                            Broadcast::Unknown
+                        },
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+        }
+        stage.finish_feed().unwrap();
+        let import = EpgImport {
+            bindings: ARENA
+                .iter()
+                .zip(matched)
+                .map(|(&channel, kind)| {
+                    (
+                        ChannelKey::new(channel),
+                        EpgRef {
+                            source: FEED,
+                            epg_id: channel.into(),
+                            kind,
+                        },
+                    )
+                })
+                .collect(),
+            listed: vec![(
+                FEED,
+                ARENA
+                    .iter()
+                    .map(|name| ListedChannel {
+                        id: (*name).into(),
+                        name: Some((*name).into()),
+                    })
+                    .collect(),
+            )],
+            ..Default::default()
+        };
+        let meta = EpgFeedMeta {
+            config: EpgSourceConfig::new(FEED, feed().url),
+            fetched_at: observed,
+            etag: None,
+            last_modified: None,
+            bytes: 1024,
+        };
+        self.store
+            .replace_epg(self.source, &mut stage, &import, &[meta], 0)
+            .unwrap();
+        self.store
+            .record_epg_feed_results(self.source, &[(FEED, None)])
+            .unwrap();
+        let epg = self
+            .store
+            .load_epg(self.source, &EpgWindow::from(NOW, 4))
+            .unwrap();
+        let stored = self.store.source(self.source).unwrap().unwrap();
+        let schedule =
+            EpgSchedule::from_catalog(&self.catalog.groups, &self.catalog.channels, epg, NOW)
+                .with_source_authority(Some(Arc::new(Runtime::stored_source_authority(&stored))));
+        iptv_runtime::stored::note_shown(&self.owner, Some(self.source));
+        self.owner.set_test_schedule(Rc::new(schedule));
+    }
+
+    fn query(&self, now: i64) -> SportsSnapshot {
+        block_on(self.owner.query_sports(
+            Interval::new(NOW, NOW + 2 * HOUR).unwrap(),
+            now,
+            InspectionControl::default(),
+        ))
+        .unwrap()
+    }
+}
+impl Drop for App {
+    fn drop(&mut self) {
+        assert!(self.owner.drain_services());
+    }
+}
+
+#[test]
+fn same_team_alternate_channels_keep_airing_proof_and_scoped_revocation() {
+    let mut app = App::new();
+    app.publish(
+        &[
+            (ARENA[0], NOW, Some(NOW + HOUR), FIRST),
+            (ARENA[0], NOW + HOUR, Some(NOW + 2 * HOUR), NON_SPORT),
+            (ARENA[1], NOW, Some(NOW + HOUR), NON_SPORT),
+            (ARENA[1], NOW + HOUR, Some(NOW + 2 * HOUR), NEXT),
+        ],
+        [MatchKind::TvgId; 2],
+        NOW,
+    );
+    let snapshot = app.query(NOW + 1);
+    assert_eq!(snapshot.coverage, GuideCoverage::Complete);
+    assert_eq!(snapshot.search("northport").len(), 2);
+    let first = snapshot.search("lake")[0];
+    let second = snapshot.search("summit")[0];
+    let pick = |event: &iptv_core::sports::Event| {
+        snapshot
+            .options
+            .iter()
+            .find(|option| option.option.event == event.key)
+            .unwrap()
+    };
+    let first_choice = pick(first);
+    let next_choice = pick(second);
+    assert_eq!(first_choice.option.status, WatchStatus::Confirmed);
+    assert_eq!(next_choice.option.status, WatchStatus::Confirmed);
+    assert_ne!(first_choice.option.channel, next_choice.option.channel);
+    let first_admission = block_on(app.owner.revalidate_sports(
+        first_choice.clone(),
+        NOW + 1,
+        InspectionControl::default(),
+    ))
+    .unwrap();
+    let later = NOW + HOUR + 1;
+    let next_admission = block_on(app.owner.revalidate_sports(
+        next_choice.clone(),
+        later,
+        InspectionControl::default(),
+    ))
+    .unwrap();
+    assert_eq!(app.owner.sports_live_row(&first_admission, NOW + 1), Ok(0));
+    assert_eq!(
+        app.owner.sports_live_row(&first_admission, later),
+        Err(InspectionError::StaleEvidence)
+    );
+    assert_eq!(app.owner.sports_live_row(&next_admission, later), Ok(1));
+    assert!(app.owner.sports_can_start_over(next_choice, later));
+    assert_eq!(
+        app.owner.sports_archive_row(&first_admission, later),
+        Ok((0, 0))
+    );
+    let saved = app.owner.dismiss_sports_option(first_choice);
+    assert_eq!(
+        app.owner.sports_live_row(&first_admission, NOW + 1),
+        Err(InspectionError::StaleEvidence)
+    );
+    block_on(saved).unwrap();
+    assert_eq!(app.owner.sports_live_row(&next_admission, later), Ok(1));
+    assert!(matches!(
+        block_on(app.owner.revalidate_sports(
+            first_choice.clone(),
+            NOW + 1,
+            InspectionControl::default()
+        )),
+        Err(InspectionError::PermissionDenied)
+    ));
+    assert_eq!(
+        app.query(later)
+            .options
+            .iter()
+            .find(|option| option.option.event == first.key)
+            .unwrap()
+            .option
+            .status,
+        WatchStatus::Restricted
+    );
+    iptv_runtime::stored::note_shown(&app.owner, Some(SourceId(app.source.0 + 999)));
+    assert_eq!(
+        app.owner.sports_live_row(&next_admission, later),
+        Err(InspectionError::ChannelMissing)
+    );
+}
+
+#[test]
+fn inferred_and_trimmed_ends_and_conflicting_manual_bindings_abstain() {
+    let mut app = App::new();
+    let listings = [
+        (ARENA[0], NOW, None, FIRST),
+        (ARENA[0], NOW + HOUR, Some(NOW + 2 * HOUR), NON_SPORT),
+        (ARENA[1], NOW, Some(NOW + HOUR + 120), NEXT),
+        (ARENA[1], NOW + HOUR, Some(NOW + 2 * HOUR), NON_SPORT),
+    ];
+    app.publish(&listings, [MatchKind::TvgId; 2], NOW);
+    let weak = app.query(NOW + 1);
+    assert_eq!(weak.coverage, GuideCoverage::Unknown);
+    assert_eq!(weak.options.len(), 2);
+    assert!(
+        weak.options
+            .iter()
+            .all(|option| option.option.status == WatchStatus::Possible)
+    );
+    assert!(matches!(
+        block_on(app.owner.revalidate_sports(
+            weak.options[0].clone(),
+            NOW + 1,
+            InspectionControl::default()
+        )),
+        Err(InspectionError::StaleEvidence)
+    ));
+
+    let id = ContentId::from_stored(ARENA[0]);
+    app.store
+        .set_epg_override(app.source, &id, Some(&EpgOverride::Disabled))
+        .unwrap();
+    let disabled = app.query(NOW + 1);
+    assert_eq!(
+        disabled.options.len(),
+        1,
+        "pending no-guide choice revokes the old binding"
+    );
+    app.store
+        .set_epg_override(
+            app.source,
+            &id,
+            Some(&EpgOverride::for_feed(FEED, ARENA[0])),
+        )
+        .unwrap();
+    let fixed = [
+        (ARENA[0], NOW, Some(NOW + HOUR), FIRST),
+        (ARENA[0], NOW + HOUR, Some(NOW + 2 * HOUR), NON_SPORT),
+        (ARENA[1], NOW, Some(NOW + 2 * HOUR), NON_SPORT),
+    ];
+    app.publish(&fixed, [MatchKind::Override, MatchKind::TvgId], NOW);
+    assert_eq!(
+        app.query(NOW + 1).options[0].option.status,
+        WatchStatus::Confirmed
+    );
+    app.store
+        .set_epg_override(
+            app.source,
+            &id,
+            Some(&EpgOverride::for_feed(FEED, "generated-station-not-loaded")),
+        )
+        .unwrap();
+    assert!(
+        app.query(NOW + 1).options.is_empty(),
+        "prior binding is superseded by explicit remap"
+    );
+}
+
+#[test]
+fn frozen_guide_does_not_renew_watch_and_follow_survives_backup() {
+    let mut app = App::new();
+    let listings = [
+        (ARENA[0], NOW, Some(NOW + 2 * HOUR), FIRST),
+        (ARENA[1], NOW, Some(NOW + 2 * HOUR), NON_SPORT),
+    ];
+    app.publish(&listings, [MatchKind::TvgId; 2], NOW);
+    let team = TeamKey("nba:northport".into());
+    let follows = block_on(
+        app.owner
+            .set_sports_follow(SportsFollow::Team(team.clone()), FollowState::Following),
+    )
+    .unwrap();
+    assert!(follows.teams.contains(&team));
+    let later = NOW + 48 * HOUR;
+    app.store.set_clock(|| NOW + 48 * HOUR);
+    app.publish(&listings, [MatchKind::TvgId; 2], later);
+    let frozen = app.query(later);
+    assert_eq!(frozen.coverage, GuideCoverage::Stale);
+    assert_eq!(frozen.options[0].option.status, WatchStatus::Stale);
+    assert!(frozen.follows.teams.contains(&team));
+
+    let backup = app.directory.path().join("generated-backup.sqlite");
+    app.store.snapshot_to(&backup).unwrap();
+    let backup = Store::open(backup).unwrap();
+    assert_eq!(
+        backup.sports_follows().unwrap(),
+        vec![iptv_store_sqlite::SportsPreference::Team(team.0)]
+    );
+    let loaded = backup
+        .load_epg(app.source, &EpgWindow::from(NOW, 4))
+        .unwrap();
+    assert_eq!(
+        loaded
+            .programs(&ChannelKey::new(ARENA[0]), NOW, NOW + 2 * HOUR)
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn complete_eligible_empty_is_distinct_from_an_all_blocked_lineup() {
+    let mut app = App::new();
+    app.publish(
+        &[
+            (ARENA[0], NOW, Some(NOW + 2 * HOUR), NON_SPORT),
+            (ARENA[1], NOW, Some(NOW + 2 * HOUR), NON_SPORT),
+        ],
+        [MatchKind::TvgId; 2],
+        NOW,
+    );
+    let local = app.query(NOW + 1);
+    assert_eq!(local.coverage, GuideCoverage::Complete);
+    assert!(local.events.is_empty());
+    for channel in ARENA {
+        app.store
+            .set_guide_block(app.source, BlockKind::Channel, channel, true)
+            .unwrap();
+    }
+    let blocked = app.query(NOW + 1);
+    assert_eq!(blocked.coverage, GuideCoverage::Unknown);
+    assert!(blocked.events.is_empty());
+
+    let result = app.owner.inspect_channel(
+        ChannelRef {
+            source: app.source,
+            content: ContentId::from_stored(ARENA[0]),
+        },
+        InspectionControl::default(),
+    );
+    assert!(
+        block_on(result).is_ok(),
+        "Sports hard-block filtering is narrower than generic inspection"
+    );
+}

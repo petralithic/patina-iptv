@@ -60,13 +60,22 @@ fn main() {
                 },
             )
             .unwrap();
+        let sports = std::env::var_os("PATINA_SPORTS_PREVIEW").is_some();
         let mut text = String::from("#EXTM3U\n");
-        for (i, name) in ["Synthetic One", "Synthetic Two", "Synthetic Three"]
-            .iter()
-            .enumerate()
-        {
+        let channels = if sports {
+            ["Local A", "Local B", "Local C"]
+        } else {
+            ["Synthetic One", "Synthetic Two", "Synthetic Three"]
+        };
+        for (i, name) in channels.iter().enumerate() {
+            let station = if sports {
+                let id = ["a", "b", "c"][i];
+                format!(" tvg-id=\"{id}\"")
+            } else {
+                String::new()
+            };
             text.push_str(&format!(
-                "#EXTINF:-1 group-title=\"Generated\",{name}\n{origin}/ch{i}/index.m3u8\n"
+                "#EXTINF:-1{station} group-title=\"Generated\",{name}\n{origin}/ch{i}/index.m3u8\n"
             ));
         }
         for (group_index, group) in ["Documentaries", "Music", "Sports"].iter().enumerate() {
@@ -104,6 +113,27 @@ fn main() {
                     )
                     .unwrap();
             }
+        }
+        if sports {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("the preview clock is after the Unix epoch")
+                .as_secs() as i64;
+            let guide = home().join("sports.xml");
+            std::fs::write(&guide, iptv_app::generated_sports_guide(now)).unwrap();
+            store
+                .set_guide_sources(
+                    source,
+                    &[iptv_store_sqlite::GuideSource {
+                        feed: iptv_epg::FeedId(408),
+                        provider_index: None,
+                        url: SecretUrl::new(guide.to_string_lossy()),
+                        name: Some("Generated Sports guide".into()),
+                        enabled: true,
+                        shift_minutes: 0,
+                    }],
+                )
+                .unwrap();
         }
         store.set_active_source(source).unwrap();
         let keys: Vec<_> = parsed

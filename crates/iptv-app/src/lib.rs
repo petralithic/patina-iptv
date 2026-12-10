@@ -28,6 +28,10 @@ pub mod sports_ui;
 mod stores;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) mod test_support;
+/// Synthetic guide shared by the native walkthrough and headless Sports tests.
+#[cfg(feature = "test-support")]
+pub use test_support::sports_fixture::generated_sports_guide;
+
 pub mod theme;
 mod ui;
 mod wiring;

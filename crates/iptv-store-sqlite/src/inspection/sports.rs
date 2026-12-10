@@ -1,7 +1,8 @@
 //! Bounded, coherent sports evidence reads over the effective guide.
 use super::{Result, digest, scope};
+use crate::epg::{PROGRAM_EXPLICIT_END, program_broadcast};
 use crate::{Store, StoreError};
-use iptv_epg::FeedId;
+use iptv_epg::{Broadcast, FeedId};
 use iptv_library::SourceId;
 use iptv_library::inspection::{CandidateRef, ChannelRef, InspectionError, Query, TimeWindow};
 use iptv_providers::ContentId;
@@ -29,12 +30,13 @@ pub struct SportsAiring {
     pub title: String,
     pub category: String,
     pub explicit_end: bool,
+    pub broadcast: Broadcast,
     pub fresh_until: Option<i64>,
     pub revision: String,
 }
 
 /// An explicit, exact rejection of one local option.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SportsDismissal {
     pub channel: ChannelRef,
     pub source_incarnation: String,
@@ -130,6 +132,7 @@ impl Store {
                     incarnation,
                     source_name,
                     feeds: BTreeMap::new(),
+                    hard_blocks: store.guide_blocks(source)?,
                     output: &mut output,
                 };
                 let limited = selected.len() > remaining;
@@ -146,7 +149,7 @@ impl Store {
                     break;
                 }
             }
-            output.complete &= channels_examined > 0;
+            output.complete &= !output.channels.is_empty();
             Ok(Ok(output))
         })
     }
@@ -167,7 +170,11 @@ impl Store {
             Value::Integer(limit as i64),
         ];
         let allowed = self.inspection_live_filter("ch", "o", &mut args);
-        let requested = if channel.is_some() { "ch.id=?2" } else { "?2=''" };
+        let requested = if channel.is_some() {
+            "ch.id=?2"
+        } else {
+            "?2=''"
+        };
         let mut statement = self.conn.prepare_cached(&format!(
             "SELECT ch.id, substr(COALESCE(o.custom_name, ch.name), 1, 512)
              FROM channels ch LEFT JOIN channel_overlays o
@@ -257,9 +264,13 @@ impl Store {
 
     /// Records a correction only if its original source still exists unchanged.
     pub fn dismiss_sports_airing(&mut self, dismissal: &SportsDismissal) -> crate::Result<bool> {
-        if !self.source_policy(dismissal.channel.source)?.enabled
-            || self.source_incarnation(dismissal.channel.source)? != dismissal.source_incarnation
-        {
+        let source = dismissal.channel.source;
+        let policy = match self.source_policy(source) {
+            Ok(policy) => policy,
+            Err(StoreError::SourceNotFound(_)) => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        if !policy.enabled || self.source_incarnation(source)? != dismissal.source_incarnation {
             return Ok(false);
         }
         self.conn.execute(
@@ -286,6 +297,7 @@ struct Collect<'a> {
     source_name: String,
     feeds: BTreeMap<FeedId, FeedEvidence>,
     output: &'a mut SportsEvidence,
+    hard_blocks: iptv_core::organization::Blocks,
 }
 
 struct Binding {
@@ -311,19 +323,28 @@ impl Collect<'_> {
                     .store
                     .inspection_stored_feed_incarnation(self.source, feed)?;
                 let freshest = self.store.conn.query_row(
-                    "SELECT f.fetched_at FROM epg_feeds f
-                     JOIN epg_guides g ON g.source_id=f.source_id
+                    "SELECT f.fetched_at, p.advanced_at, r.error_kind IS NOT NULL
+                            OR g.last_error_kind IS NOT NULL
+                     FROM epg_feeds f JOIN epg_guides g ON g.source_id=f.source_id
+                     JOIN sports_guide_progress p ON p.source_id=f.source_id AND p.feed_id=f.feed_id
                      JOIN epg_feed_results r ON r.source_id=f.source_id AND r.feed_id=f.feed_id
-                     WHERE f.source_id=?1 AND f.feed_id=?2 AND r.error_kind IS NULL
-                           AND g.last_error_kind IS NULL AND g.replaced_at IS NOT NULL",
-                    params![self.source.0, feed.0],
-                    |row| row.get::<_, i64>(0),
+                     WHERE f.source_id=?1 AND f.feed_id=?2 AND p.incarnation=?3 AND g.replaced_at IS NOT NULL",
+                    params![self.source.0, feed.0, incarnation],
+                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, bool>(2)?)),
                 );
                 use rusqlite::OptionalExtension;
                 let fresh_until = freshest
                     .optional()?
-                    .filter(|instant| *instant <= self.now)
-                    .and_then(|instant| instant.checked_add(GUIDE_FRESH_SECONDS));
+                    .and_then(|(fetched, advanced, failed)| {
+                        if fetched > self.now || advanced > self.now {
+                            return None;
+                        }
+                        if failed {
+                            Some(self.now)
+                        } else {
+                            fetched.min(advanced).checked_add(GUIDE_FRESH_SECONDS)
+                        }
+                    });
                 entry.insert((incarnation, fresh_until))
             }
         };
@@ -331,21 +352,63 @@ impl Collect<'_> {
             self.output.stale = true;
             return Ok(None);
         };
-        // Automatic name and case-insensitive fallback matches do not establish
-        // station identity. An explicit override must name this particular feed.
-        let verified = self.store.conn.query_row(
-            "SELECT c.epg_id, o.epg_mode, o.epg_source, o.epg_channel
+        let mut station = self.store.conn.prepare_cached(
+            "SELECT o.epg_mode, o.epg_mode='xmltv' AND o.epg_source=?3 AND o.epg_channel=?4,
+                    o.epg_channel=?4 AND (NULLIF(o.epg_source,'') IS NULL OR o.epg_source=?3),
+                    c.epg_id=?4 AND NOT EXISTS (
+                        SELECT 1 FROM guide_sources g
+                        LEFT JOIN epg_feed_results r ON r.source_id=g.source_id AND r.feed_id=g.feed_id
+                        LEFT JOIN sports_guide_progress p ON p.source_id=g.source_id AND p.feed_id=g.feed_id
+                        LEFT JOIN epg_feeds f ON f.source_id=g.source_id AND f.feed_id=g.feed_id
+                        LEFT JOIN guide_feed_incarnations i ON i.source_id=g.source_id AND i.feed_id=g.feed_id
+                        LEFT JOIN store_meta m ON m.key='inspection.feed.' || g.source_id || '.' || g.feed_id
+                        WHERE g.source_id=c.source_id AND g.feed_id<>?3 AND g.enabled=1
+                          AND (r.feed_id IS NULL OR r.error_kind IS NOT NULL
+                            OR f.feed_id IS NULL OR f.url<>g.url OR f.shift_minutes<>g.shift_minutes
+                            OR m.value IS NULL OR m.value IS NOT i.incarnation
+                            OR f.fetched_at<=?5 OR f.fetched_at>?6
+                            OR p.incarnation IS NOT i.incarnation OR p.advanced_at<=?5 OR p.advanced_at>?6
+                            OR EXISTS (
+                                SELECT 1 FROM epg_feed_channels listed WHERE listed.source_id=g.source_id
+                                  AND listed.feed_id=g.feed_id AND listed.epg_channel=?4
+                            ))
+                    )
              FROM channels c LEFT JOIN channel_overlays o ON o.source_id=c.source_id AND o.channel_id=c.id
              WHERE c.source_id=?1 AND c.id=?2",
-            params![self.source.0, content],
-            |row| Ok(match kind {
-                MatchKind::Override => row.get::<_, Option<String>>(1)?.as_deref() == Some("xmltv")
-                    && row.get::<_, Option<u32>>(2)? == Some(feed.0)
-                    && row.get::<_, Option<String>>(3)?.as_deref() == Some(&epg_channel),
-                MatchKind::TvgId => row.get::<_, Option<String>>(0)?.as_deref() == Some(&epg_channel),
-                MatchKind::Name => false,
-            }),
         )?;
+        let oldest = self.now.saturating_sub(GUIDE_FRESH_SECONDS);
+        let current = station.query_row(
+            params![
+                self.source.0,
+                content,
+                feed.0,
+                epg_channel,
+                oldest,
+                self.now
+            ],
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, Option<bool>>(1)?,
+                    row.get::<_, Option<bool>>(2)?,
+                    row.get::<_, Option<bool>>(3)?,
+                ))
+            },
+        )?;
+        // An explicit no-guide decision applies even while the stored binding is
+        // being replaced. A reviewed feed selection can resolve an ambiguity.
+        let (mode, explicit_binding, manual_station, unique_exact_id) = current;
+        if mode.as_deref() == Some("none")
+            || mode.as_deref() == Some("xmltv")
+                && (kind != MatchKind::Override || manual_station != Some(true))
+        {
+            return Ok(None);
+        }
+        let verified = match kind {
+            MatchKind::Override => explicit_binding.unwrap_or(false),
+            MatchKind::TvgId => mode.is_none() && unique_exact_id.unwrap_or(false),
+            MatchKind::Name => false,
+        };
         Ok(Some(Binding {
             candidate: CandidateRef {
                 source: self.source,
@@ -359,9 +422,8 @@ impl Collect<'_> {
     }
 
     fn channel(&mut self, selected: SelectedChannel) -> crate::Result<()> {
-        if self
-            .store
-            .guide_channel_blocked(self.source, selected.key.content.as_str())?
+        if self.hard_blocks.channel(selected.key.content.as_str())
+            != iptv_core::organization::Block::None
         {
             return Ok(());
         }
@@ -386,7 +448,7 @@ impl Collect<'_> {
         let limit = MAX_AIRINGS - self.output.airings.len();
         let mut statement = self.store.conn.prepare_cached(
             "SELECT p.start, p.stop, substr(p.title,1,?6), substr(p.category,1,?6),
-                    p.flags & 1, length(p.title)
+                    p.flags, length(p.title)
              FROM epg_bindings b JOIN epg_programs p ON p.channel_id=b.epg_channel_id
              WHERE b.source_id=?1 AND b.channel_key=?2 AND p.stop>?3 AND p.start<?4
              ORDER BY p.start LIMIT ?5",
@@ -409,7 +471,9 @@ impl Collect<'_> {
             let to = row.get::<_, i64>(1)?.saturating_add(offset);
             let title: String = row.get(2)?;
             let category = row.get::<_, Option<String>>(3)?.unwrap_or_default();
-            let explicit_end = row.get::<_, bool>(4)?;
+            let flags = row.get::<_, i64>(4)?;
+            let explicit_end = flags & PROGRAM_EXPLICIT_END != 0;
+            let broadcast = program_broadcast(flags);
             let length = row.get::<_, i64>(5)?;
             self.output.complete &= explicit_end
                 && from <= cursor
@@ -433,6 +497,7 @@ impl Collect<'_> {
                 title.clone(),
                 category.clone(),
                 explicit_end.to_string(),
+                flags.to_string(),
                 binding.verified.to_string(),
             ]);
             self.output.airings.push(SportsAiring {
@@ -447,6 +512,7 @@ impl Collect<'_> {
                 title,
                 category,
                 explicit_end,
+                broadcast,
                 fresh_until: binding.fresh_until,
                 revision,
             });

@@ -1,5 +1,6 @@
 //! Versioned local guide aliases. Fixture-provider IDs require a separate mapping.
 use iptv_core::sports::{AiringKind, LeagueKey, Team, TeamKey};
+use iptv_epg::Broadcast;
 
 pub(super) const NBA: &str = "nba";
 pub(super) const OTHER: &str = "other-sports";
@@ -166,14 +167,16 @@ fn league_and_body<'a>(title: &'a str, category: &str) -> Option<(&'static str, 
         })
 }
 
-pub(super) fn parse(title: &str, category: &str) -> Option<Listing> {
+pub(super) fn parse(title: &str, category: &str, broadcast: Broadcast) -> Option<Listing> {
     let title = iptv_search::fold(title);
     let category = iptv_search::fold(category);
     let (league, body) = league_and_body(&title, &category)?;
-    let kind = if has_word(
-        &title,
-        &["replay", "repeat", "encore", "classic", "tape", "delayed"],
-    ) {
+    let explicitly_live = body.starts_with("live ") || body.ends_with(" live");
+    let kind = if broadcast == Broadcast::PreviouslyShown
+        || has_word(
+            &title,
+            &["replay", "repeat", "encore", "classic", "tape", "delayed"],
+        ) {
         AiringKind::Replay
     } else if has_word(
         &title,
@@ -192,8 +195,10 @@ pub(super) fn parse(title: &str, category: &str) -> Option<Listing> {
         || title.contains("post game")
     {
         AiringKind::Studio
-    } else {
+    } else if broadcast == Broadcast::Live || explicitly_live {
         AiringKind::FirstRun
+    } else {
+        AiringKind::Unknown
     };
     let body = body.strip_prefix("live ").unwrap_or(body);
     let body = body.strip_suffix(" live").unwrap_or(body);

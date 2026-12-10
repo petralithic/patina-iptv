@@ -409,6 +409,15 @@ CREATE TABLE sports_follows (
     follow_key TEXT NOT NULL CHECK (length(follow_key) BETWEEN 1 AND 160),
     PRIMARY KEY (kind, follow_key)
 ) WITHOUT ROWID;
+-- table sports_guide_progress
+CREATE TABLE sports_guide_progress (
+    source_id INTEGER NOT NULL REFERENCES sources (id) ON DELETE CASCADE,
+    feed_id INTEGER NOT NULL,
+    incarnation TEXT NOT NULL,
+    horizon INTEGER NOT NULL,
+    advanced_at INTEGER NOT NULL,
+    PRIMARY KEY (source_id, feed_id)
+) WITHOUT ROWID;
 -- table store_meta
 CREATE TABLE store_meta (
     key TEXT PRIMARY KEY NOT NULL,

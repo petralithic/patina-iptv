@@ -2,7 +2,7 @@
 
 mod timeline;
 
-use iptv_core::sports::{Event, EventStatus, WatchStatus};
+use iptv_core::sports::{Event, EventStatus, WatchOption, WatchStatus};
 use iptv_presentation::sports::{GroupKey, Scores, event_title};
 use iptv_runtime::sports::{FollowState, GuideCoverage, SportsFollow};
 use nsh_core::element::ImageSrc;
@@ -111,6 +111,7 @@ fn header(
         fixture,
     } = preview;
     let idle = move || !playing();
+    let fixture_art = fixture.is_some();
     let focused = computed(move || store.focus().event.and_then(|key| store.event(&key)));
     view()
         .h(move || px(layout().height))
@@ -167,7 +168,16 @@ fn header(
                         .px(move || size.px(10.0))
                         .py(move || size.px(4.0))
                         .bg(tint(0, 170))
-                        .child(secondary(size, label).number_of_lines(1))
+                        .child(
+                            secondary(size, move || {
+                                if store.scores() == Scores::Hidden && !fixture_art {
+                                    tr("Current preview").to_owned()
+                                } else {
+                                    label()
+                                }
+                            })
+                            .number_of_lines(1),
+                        )
                 })),
         )
         .child(
@@ -218,7 +228,7 @@ fn header(
                                     |choice| {
                                         format!(
                                             "{} · {}",
-                                            choice.option.name,
+                                            channel_name(store, &choice.option),
                                             watch_label(choice.option.status)
                                         )
                                     },
@@ -396,10 +406,10 @@ fn dialog(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl I
                 .child(secondary(size, move || time.clone()))
                 .child(message.map(|message| secondary(size, move || message.to_owned())));
             match pane {
-                Pane::Details(key, at, _) => {
+                Pane::Details(key, selected, _) => {
                     let choices = store.choices(&key);
                     let actions = store.details_actions(&key);
-                    let at = at.min(actions.len().saturating_sub(1));
+                    let at = sports::details_index(&actions, selected.as_ref());
                     content = content.child(
                         scroll().child(
                             view()
@@ -408,8 +418,12 @@ fn dialog(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl I
                                     secondary(size, move || {
                                         format!(
                                             "{} · {} · {}",
-                                            choice.option.name,
-                                            choice.source,
+                                            channel_name(store, &choice.option),
+                                            if store.scores() == Scores::Visible {
+                                                choice.source.as_str()
+                                            } else {
+                                                tr("Playlist")
+                                            },
                                             watch_label(choice.option.status),
                                         )
                                     })
@@ -590,6 +604,25 @@ pub(super) fn watch_label(status: WatchStatus) -> &'static str {
     }
 }
 
+/// A lineup's free-form labels can include scores or game progress.
+fn channel_name(store: SportsStore, option: &WatchOption) -> String {
+    if store.scores() == Scores::Visible {
+        option.name.clone()
+    } else {
+        let choices = store.choices(&option.event);
+        let number = choices.iter().position(|choice| &choice.option == option);
+        number.map_or_else(
+            || tr("Local feed").to_owned(),
+            |index| {
+                trf(
+                    "Local feed {number}",
+                    &[("number", ((index + 1) as u32).into())],
+                )
+            },
+        )
+    }
+}
+
 fn details_label(
     store: SportsStore,
     key: &iptv_core::sports::EventKey,
@@ -598,22 +631,12 @@ fn details_label(
     match action {
         DetailsAction::Watch(option) if option.airing.contains(store.now()) => trf(
             "Watch on {channel}",
-            &[("channel", option.name.as_str().into())],
+            &[("channel", channel_name(store, option).as_str().into())],
         ),
         DetailsAction::Watch(_) => tr("Start from beginning").to_owned(),
         DetailsAction::Switch(option) => trf(
-            "Switch to {playlist}",
-            &[(
-                "playlist",
-                store
-                    .choices(key)
-                    .into_iter()
-                    .find(|choice| &choice.option == option)
-                    .map(|choice| choice.source)
-                    .unwrap_or_default()
-                    .as_str()
-                    .into(),
-            )],
+            "Switch playlist for {channel}",
+            &[("channel", channel_name(store, option).as_str().into())],
         ),
         DetailsAction::Follow(target, state) => {
             let name = match target {
@@ -637,7 +660,7 @@ fn details_label(
         }
         DetailsAction::Dismiss(option) => trf(
             "Wrong game on {channel}",
-            &[("channel", option.name.as_str().into())],
+            &[("channel", channel_name(store, option).as_str().into())],
         ),
         DetailsAction::Guide => tr("Open Live TV guide").to_owned(),
     }

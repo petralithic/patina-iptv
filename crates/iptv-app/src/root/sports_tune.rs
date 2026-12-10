@@ -2,13 +2,13 @@
 
 use std::{cell::Cell, rc::Rc, time::Duration};
 
-use iptv_core::{parental::Target, playback::PlaySource, sports::WatchOption};
+use iptv_core::{parental::Target, playback::PlaySource};
 use iptv_guide::playback::{Resolution, ResolutionAuthority};
 use iptv_runtime::{
     Runtime,
     inspection::InspectionControl,
     model::{LiveViewingCapacity, SourceId, StreamPurpose},
-    parental::{VerifiedGrant, ViewingAdmission},
+    parental::{SportsViewingKind, VerifiedGrant, ViewingAdmission},
     sports::{SportsAdmission, SportsOption},
 };
 use nsh_core::prelude::{
@@ -17,7 +17,7 @@ use nsh_core::prelude::{
 
 use crate::{
     Playback,
-    playback::player::{self, TuneGroup},
+    playback::player::{self, PreparedSports},
     root::live_tune::{LiveTuneEpoch, live_target},
     stores::window::WindowSet,
 };
@@ -28,6 +28,25 @@ pub(crate) enum SportsPlaybackAction {
     StartOver,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Destination {
+    Main,
+    NewTile,
+    ExistingTile(usize),
+}
+
+impl Destination {
+    fn surface(self, ui: Owner, channel: usize) -> Option<usize> {
+        match self {
+            Self::Main => Some(0),
+            Self::NewTile => crate::playback::multiview::sports_surface(ui, channel),
+            Self::ExistingTile(surface) => (crate::root::multiview::tile_on(ui, surface).is_some()
+                && player::target(ui, surface) == Some((channel, Playback::Live)))
+            .then_some(surface),
+        }
+    }
+}
+
 /// A window-local marker lets Back cancel Sports work without disturbing
 /// a regular guide or player action that has already superseded it.
 #[derive(Clone, Copy)]
@@ -36,6 +55,29 @@ struct Pending(Stored<Option<PendingWork>>);
 struct PendingWork {
     ticket: u64,
     control: InspectionControl,
+    stage: Option<Stage>,
+}
+
+#[derive(Clone, Copy)]
+struct Stage {
+    surface: usize,
+    revision: u64,
+    prior_session: u64,
+}
+
+impl Stage {
+    fn active(self, owner: &Runtime) -> bool {
+        owner.viewing_reservation_revision(self.surface) == Some(self.revision)
+    }
+
+    fn abandon(self, ui: Owner, owner: &Runtime) {
+        if owner.release_viewing_revision(self.surface, self.revision)
+            && self.surface == 0
+            && ui.is_live()
+        {
+            player::restore_after_sports_stage(ui, self.prior_session);
+        }
+    }
 }
 
 impl Drop for PendingWork {
@@ -49,6 +91,9 @@ pub(super) fn provide() {
 }
 
 pub(crate) fn cancel(ui: Owner) {
+    if !ui.is_live() {
+        return;
+    }
     let Some(pending) = ui.run(use_context::<Pending>) else {
         return;
     };
@@ -59,7 +104,41 @@ pub(crate) fn cancel(ui: Owner) {
         epoch.advance();
         crate::wiring::runtime_owner::runtime()
             .cancel_stream_resolution(StreamPurpose::SportsPreview);
+        if let Some(stage) = ticket.stage {
+            stage.abandon(ui, &crate::wiring::runtime_owner::runtime());
+        }
     }
+}
+
+pub(crate) fn staged_on_main(ui: Owner) -> bool {
+    ui.is_live()
+        && ui.run(use_context::<Pending>).is_some_and(|pending| {
+            pending.0.try_with(|work| {
+                work.as_ref()
+                    .and_then(|item| item.stage)
+                    .is_some_and(|stage| stage.surface == 0)
+            }) == Some(true)
+        })
+}
+
+/// Retry the same selection through fresh airing, access and capacity checks.
+pub(crate) fn retry(ui: Owner, surface: usize, choice: SportsOption, playback: Playback) {
+    let action = match playback {
+        Playback::Live => SportsPlaybackAction::WatchLive,
+        Playback::CatchUp { .. } => SportsPlaybackAction::StartOver,
+    };
+    let event = choice.option.event.clone();
+    let destination = if surface == 0 {
+        Destination::Main
+    } else {
+        Destination::ExistingTile(surface)
+    };
+    choose(ui, choice, action, destination, move || {
+        if let Some(store) = crate::root::sports::store(ui) {
+            store.show_details(event, true);
+            store.reload();
+        }
+    });
 }
 
 fn now() -> i64 {
@@ -79,6 +158,7 @@ struct Request {
     pending: Pending,
     choice: SportsOption,
     action: SportsPlaybackAction,
+    destination: Destination,
     control: InspectionControl,
     rejected: Cell<Option<Box<dyn FnOnce()>>>,
 }
@@ -89,22 +169,39 @@ impl Request {
             && Rc::ptr_eq(&self.owner, &crate::wiring::runtime_owner::runtime())
     }
 
-    fn finish(&self) {
+    fn staged(&self, stage: Stage) {
         self.pending.0.try_with(|pending| {
-            if pending
-                .as_ref()
-                .is_some_and(|item| item.ticket == self.ticket)
-            {
-                *pending = None;
+            if let Some(work) = pending.as_mut().filter(|work| work.ticket == self.ticket) {
+                work.stage = Some(stage);
             }
         });
     }
 
+    fn finish(&self) -> Option<PendingWork> {
+        self.pending
+            .0
+            .try_with(|pending| {
+                if pending
+                    .as_ref()
+                    .is_some_and(|item| item.ticket == self.ticket)
+                {
+                    pending.take()
+                } else {
+                    None
+                }
+            })
+            .flatten()
+    }
+
     fn reject(&self) {
-        self.finish();
-        if self.current()
-            && let Some(rejected) = self.rejected.take()
-        {
+        let pending = self.finish();
+        if !self.current() {
+            return;
+        }
+        if let Some(stage) = pending.and_then(|work| work.stage) {
+            stage.abandon(self.ui, &self.owner);
+        }
+        if let Some(rejected) = self.rejected.take() {
             self.ui.run(rejected);
         }
     }
@@ -145,12 +242,45 @@ pub(crate) fn select(
     action: SportsPlaybackAction,
     rejected: impl FnOnce() + 'static,
 ) {
+    choose(ui, choice, action, Destination::Main, rejected);
+}
+
+/// Whether this choice can be offered as another tile. Admission still
+/// revalidates the game and account capacity before mounting its stream.
+pub(crate) fn can_add_to_multiview(ui: Owner, choice: &SportsOption) -> bool {
+    let owner = crate::wiring::runtime_owner::runtime();
+    let Some(row) = owner.sports_option_current_row(choice) else {
+        return false;
+    };
+    choice.option.confirms_live(&choice.option.event, now())
+        && Destination::NewTile.surface(ui, row).is_some()
+}
+
+/// Adds a newly verified game while preserving the existing active stream.
+pub(crate) fn select_multiview(ui: Owner, choice: SportsOption, rejected: impl FnOnce() + 'static) {
+    choose(
+        ui,
+        choice,
+        SportsPlaybackAction::WatchLive,
+        Destination::NewTile,
+        rejected,
+    );
+}
+
+fn choose(
+    ui: Owner,
+    choice: SportsOption,
+    action: SportsPlaybackAction,
+    destination: Destination,
+    rejected: impl FnOnce() + 'static,
+) {
     let Some(epoch) = LiveTuneEpoch::of(ui).filter(|epoch| epoch.surface == 0) else {
         return;
     };
     let Some(pending) = ui.run(use_context::<Pending>) else {
         return;
     };
+    cancel(ui);
     let ticket = epoch.advance();
     let owner = crate::wiring::runtime_owner::runtime();
     owner.cancel_stream_resolution(StreamPurpose::SportsPreview);
@@ -159,6 +289,7 @@ pub(crate) fn select(
         *pending = Some(PendingWork {
             ticket,
             control: control.clone(),
+            stage: None,
         });
     });
     let request = Rc::new(Request {
@@ -169,6 +300,7 @@ pub(crate) fn select(
         pending,
         choice,
         action,
+        destination,
         control,
         rejected: Cell::new(Some(Box::new(rejected))),
     });
@@ -184,7 +316,8 @@ pub(crate) fn select(
         .max(0) as u64;
     // Promotion rechecks evidence too. An already-ready player need not wait
     // through the delay intended for opening a different stream.
-    let likely_promotion = playing_action(ui, &request.choice) == Some(action);
+    let likely_promotion =
+        destination == Destination::Main && playing_action(ui, &request.choice) == Some(action);
     if delay_ms == 0 || likely_promotion {
         verify(request, None, Waits::default(), None);
     } else {
@@ -255,6 +388,10 @@ fn admit(
         return;
     }
 
+    let Some(surface) = request.destination.surface(ui, channel) else {
+        request.reject();
+        return;
+    };
     let option = admission.option();
     let source = SourceId(option.channel.source);
     let target = Target::live(source.0, &option.channel.channel);
@@ -267,11 +404,12 @@ fn admit(
         request.reject();
         return;
     };
-    if owner.parental_allowed(&target)
+    if surface == 0
+        && owner.parental_allowed(&target)
         && player::can_reuse_sports(ui, channel, playback, &authority, option)
     {
         let already_previewed = player::sports_event_playing(ui, option) == Some(playback);
-        player::mark_sports_event(ui, option.clone(), playback);
+        player::mark_sports_event(ui, request.choice.clone(), playback);
         request.finish();
         if already_previewed {
             fullscreen(ui);
@@ -280,12 +418,12 @@ fn admit(
     }
 
     if playback == Playback::Live {
-        match owner.live_viewing_capacity(Some(0), source, &option.channel.channel) {
+        match owner.live_viewing_capacity(Some(surface), source, &option.channel.channel) {
             LiveViewingCapacity::Available => {}
             LiveViewingCapacity::Closing if !waits.capacity_waited => {
                 waits.capacity_waited = true;
                 let wait = owner.wait_for_live_viewing_capacity(
-                    Some(0),
+                    Some(surface),
                     source,
                     option.channel.channel.clone(),
                 );
@@ -342,28 +480,41 @@ fn admit(
         },
     };
 
-    let leaving = crate::root::player::playing_untracked(ui).and_then(|old| live_target(ui, old));
-    match owner.admit_and_reserve_viewing(
-        0,
-        Some((source, &option.channel.channel)),
-        playback == Playback::Live,
-        Some(&target),
-        leaving.as_ref(),
-        grant,
+    let Some(prior_session) = player::main_session(ui) else {
+        request.reject();
+        return;
+    };
+    let kind = if playback == Playback::Live {
+        SportsViewingKind::Live
+    } else {
+        SportsViewingKind::Archive
+    };
+    match owner.reserve_sports_viewing(
+        surface,
+        source,
+        &option.channel.channel,
+        kind,
+        grant.as_ref(),
     ) {
         ViewingAdmission::Admitted => {
-            #[cfg(feature = "test-support")]
-            crate::test_support::playback::record_tune_request(0);
-            player::start_sports_admitted(
-                ui,
-                channel,
-                playback,
-                TuneGroup::Current,
-                Guard {
-                    request,
-                    admission,
+            let Some(revision) = owner.viewing_reservation_revision(surface) else {
+                request.reject();
+                return;
+            };
+            let stage = Stage {
+                surface,
+                revision,
+                prior_session,
+            };
+            request.staged(stage);
+            prepare(
+                request,
+                admission,
+                stage,
+                (channel, playback),
+                grant,
+                Prepared {
                     authority,
-                    playback,
                     source: source_input,
                 },
             );
@@ -407,40 +558,118 @@ fn fullscreen(ui: Owner) {
     crate::root::panels::show_playing(ui);
 }
 
-/// Checks the same sealed airing and transport authority at the final player
-/// boundary, after a portal resolution or relay preparation may have yielded.
-pub(crate) struct Guard {
+/// The existing player remains the visible session while the candidate relay
+/// opens. The owner/airing and descriptor must still match before native dispatch.
+fn prepare(
     request: Rc<Request>,
     admission: SportsAdmission,
-    authority: ResolutionAuthority,
-    playback: Playback,
-    source: PlaySource,
-}
+    stage: Stage,
+    selected: (usize, Playback),
+    grant: Option<VerifiedGrant>,
+    prepared: Prepared,
+) {
+    let owner = &request.owner;
+    let option = admission.option();
+    let source_id = SourceId(option.channel.source);
+    let channel_key = option.channel.channel.clone();
+    let mut input = prepared.source;
+    owner.apply_user_agent(&mut input.headers);
+    input.allow_https_downgrade = owner.allows_https_downgrade();
 
-impl Guard {
-    pub(crate) fn admits(&self, channel: usize, playback: Playback) -> bool {
-        let owner = &self.request.owner;
-        let option = self.admission.option();
-        self.playback == playback
-            && self.request.selection(&self.admission) == Some((channel, playback))
-            && owner.parental_allowed(&Target::live(
-                option.channel.source,
-                &option.channel.channel,
-            ))
-            && Runtime::playback_authority(&*owner.schedule(), channel).as_ref()
-                == Some(&self.authority)
-    }
-
-    pub(crate) fn source(&self) -> (PlaySource, ResolutionAuthority) {
-        (self.source.clone(), self.authority.clone())
-    }
-
-    pub(crate) fn rejected(&self) {
-        self.request.reject();
-    }
-
-    pub(crate) fn published(&self) -> (WatchOption, Playback) {
-        self.request.finish();
-        (self.admission.option().clone(), self.playback)
-    }
+    let live = selected.1 == Playback::Live;
+    let continuation = async move {
+        let owner = &request.owner;
+        let source = if live {
+            owner
+                .prepare_live_source(
+                    stage.surface,
+                    source_id,
+                    channel_key.clone(),
+                    input.clone(),
+                    prepared.authority.clone(),
+                )
+                .await
+        } else {
+            owner
+                .prepare_independent_source(
+                    stage.surface,
+                    Some((source_id, channel_key.clone())),
+                    input.clone(),
+                    Some(prepared.authority.clone()),
+                )
+                .await
+        };
+        if !request.current() {
+            stage.abandon(request.ui, &request.owner);
+            return;
+        }
+        let ui = request.ui;
+        let ready = source.ok().filter(|_| {
+            let owner = &request.owner;
+            stage.active(owner)
+                && player::main_session(ui) == Some(stage.prior_session)
+                && request.selection(&admission) == Some(selected)
+                && request.destination.surface(ui, selected.0) == Some(stage.surface)
+                && Runtime::playback_authority(&*owner.schedule(), selected.0).as_ref()
+                    == Some(&prepared.authority)
+        });
+        let Some(source) = ready else {
+            request.reject();
+            return;
+        };
+        let target = Target::live(source_id.0, &channel_key);
+        if !request.owner.parental_allowed(&target)
+            && grant.is_none_or(|grant| {
+                grant.target() != &target || request.owner.parental_grant(grant).is_err()
+            })
+        {
+            request.reject();
+            return;
+        }
+        let prepared = PreparedSports {
+            choice: request.choice.clone(),
+            source,
+            input,
+            authority: prepared.authority,
+        };
+        if request.destination == Destination::NewTile
+            && !ui.run(|| {
+                crate::playback::multiview::commit_sports_tile(ui, selected.0, stage.surface)
+            })
+        {
+            request.reject();
+            return;
+        }
+        if stage.surface == 0 {
+            let old =
+                crate::root::player::playing_untracked(ui).and_then(|row| live_target(ui, row));
+            if let Some(old) = old.as_ref().filter(|old| *old != &target) {
+                request.owner.parental_content_left(old);
+            }
+            if live && !request.owner.parental_is_blocked(&target) {
+                request.owner.parental_unblocked_channel_played();
+            }
+        }
+        request.finish();
+        #[cfg(feature = "test-support")]
+        crate::test_support::playback::record_tune_request(stage.surface);
+        ui.run(|| {
+            if stage.surface == 0 {
+                player::start_sports_admitted(ui, selected.0, selected.1, prepared);
+            } else {
+                player::start_sports_tile(ui, stage.surface, selected.0, prepared);
+            }
+        });
+    };
+    #[cfg(feature = "test-support")]
+    let continuation = crate::test_support::playback::acknowledge(
+        stage.surface,
+        if live {
+            crate::test_support::playback::PlaybackContinuation::LivePreparation
+        } else {
+            crate::test_support::playback::PlaybackContinuation::IndependentPreparation
+        },
+        continuation,
+    );
+    crate::wiring::tasks::spawn_in_app(continuation);
 }

@@ -51,6 +51,7 @@ fn archived_relative(local: &Path, root: &Path) -> Result<PathBuf> {
 const STRIP_DOWNLOADED_GUIDE: &str = "
     DELETE FROM epg_descriptions;
     DELETE FROM epg_programs;
+    DELETE FROM sports_guide_progress;
     UPDATE epg_guides SET replaced_at = NULL, attempted_at = NULL,
         last_error_kind = NULL, ends_at = NULL;
     DELETE FROM store_meta WHERE key IN ('sync.identity_key', 'sync.paired_peers');

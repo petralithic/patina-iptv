@@ -77,6 +77,21 @@ fn run_retry(ui: Owner, stream: Stream, surface: usize, retry: Retry) {
     let mut due = false;
     stream.health.update(|h| due = h.due(retry, now));
     if due {
+        if super::airing::attempt(stream, retry.session).is_some() {
+            // A generic channel reconnect has no authority to replace an
+            // expired or changed game. The failure card retries the airing.
+            fail(
+                ui,
+                surface,
+                retry.session,
+                ErrorKind::Unavailable,
+                crate::kit::i18n::tr("Channel unavailable").into(),
+            );
+            return;
+        }
+        if surface == 0 && crate::root::sports_tune::staged_on_main(ui) {
+            return;
+        }
         if surface == 0 {
             resume_position(ui);
         }
@@ -251,6 +266,13 @@ pub fn retry_surface(ui: nsh_core::prelude::Owner, surface: usize) {
     let now = crate::root::shared::now_ms(ui);
     let mut session = 0;
     let stream = crate::root::player::player(ui).stream(surface);
+    if surface == 0
+        && let Some(attempt) =
+            super::airing::attempt(stream, stream.health.get_untracked().session())
+    {
+        crate::root::sports_tune::retry(ui, surface, attempt.choice, attempt.playback);
+        return;
+    }
     if stream.health.with_untracked(|h| {
         h.failure()
             .is_some_and(|f| f.kind == ErrorKind::HttpsDowngrade)

@@ -52,4 +52,4 @@ pub use store::{
 };
 pub use superscript::fold_superscripts;
 pub use time::{DAY, TimePolicy, UnixTime, format_xmltv_time, parse_xmltv_time};
-pub use xmltv::{EpisodeNum, Rating, XmltvChannel, XmltvItem, XmltvProgram};
+pub use xmltv::{Broadcast, EpisodeNum, Rating, XmltvChannel, XmltvItem, XmltvProgram};

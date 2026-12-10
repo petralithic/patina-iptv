@@ -17,6 +17,8 @@ use iptv_store_sqlite::{
 use std::{cell::Cell, rc::Rc, sync::mpsc, time::Duration};
 use support::block_on;
 
+mod sports;
+
 const NOW: i64 = 1_794_657_600; // 2026-11-14T12:00:00Z.
 const HOUR: i64 = 3600;
 const KEY: [u8; 32] = [0x71; 32];
