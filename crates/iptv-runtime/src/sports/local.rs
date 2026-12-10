@@ -43,6 +43,7 @@ pub(super) fn project_with_fixtures<E>(
             continue;
         };
         let local = from_guide(&airing, airing_interval, now);
+        let local_event = local.as_ref().map(|(event, _)| event.key.clone());
         let found = retrieval.find(
             &airing.title,
             &airing.category,
@@ -72,9 +73,6 @@ pub(super) fn project_with_fixtures<E>(
                 });
                 let proof = FixtureProof {
                     identity: record.identity.clone(),
-                    window,
-                    category: airing.category.clone(),
-                    station: airing.station_name.clone().unwrap_or_default(),
                     event: record.event.key.clone(),
                     kickoff,
                     teams: [first.key.clone(), second.key.clone()],
@@ -104,15 +102,33 @@ pub(super) fn project_with_fixtures<E>(
         if fixture.as_ref().is_none_or(|proof| !proof.direct) {
             insert(&mut events, event.clone());
         }
-        let option = option(
-            &event,
-            kind,
-            airing,
-            airing_interval,
-            now,
+        let dismissal = SportsDismissal {
+            channel: airing.channel.clone(),
+            source_incarnation: airing.source_incarnation.clone(),
+            event: event.key.0.clone(),
+            revision: airing.revision.clone(),
+        };
+        let prior_dismissal =
+            local_event
+                .filter(|local_key| *local_key != event.key)
+                .map(|local_key| SportsDismissal {
+                    event: local_key.0,
+                    ..dismissal.clone()
+                });
+        let proof = LocalProof {
+            dismissal,
+            prior_dismissal,
+            title: airing.title.clone(),
+            category: airing.category.clone(),
+            station: airing.station_name.clone().unwrap_or_default(),
+            window,
+            airing: airing_interval,
+            event,
             fixture,
-            &mut dismissed,
-        )?;
+            fresh_until: airing.fresh_until,
+            initially_confirmed: false,
+        };
+        let option = option(kind, airing, proof, now, &mut dismissed)?;
         snapshot.options.push(option);
     }
     for channel in evidence.channels.iter().filter(|channel| channel.unlisted) {
@@ -373,52 +389,38 @@ fn shifted_edition(name: &str) -> bool {
 }
 
 fn option<E>(
-    event: &Event,
     kind: AiringKind,
     airing: SportsAiring,
-    window: Interval,
+    mut proof: LocalProof,
     now: i64,
-    fixture: Option<FixtureProof>,
-    dismissed: impl FnOnce(&SportsDismissal) -> Result<bool, E>,
+    mut dismissed: impl FnMut(&SportsDismissal) -> Result<bool, E>,
 ) -> Result<SportsOption, E> {
-    let dismissal = SportsDismissal {
-        channel: airing.channel.clone(),
-        source_incarnation: airing.source_incarnation.clone(),
-        event: event.key.0.clone(),
-        revision: airing.revision.clone(),
-    };
-    let dismissed = dismissed(&dismissal)?;
-    let classify = if fixture.as_ref().is_some_and(|proof| proof.direct) {
+    let classify = if proof.fixture.as_ref().is_some_and(|fixture| fixture.direct) {
         classify_fixture_airing
     } else {
         classify
     };
     let mut option = decision(
-        event,
+        &proof.event,
         kind,
         &airing,
-        window,
+        proof.airing,
         Access::Eligible,
         now,
         classify,
     );
-    let initially_confirmed = option.status == WatchStatus::Confirmed;
-    if dismissed {
-        option.status = WatchStatus::Restricted;
+    proof.initially_confirmed = option.status == WatchStatus::Confirmed;
+    for identity in proof.dismissals() {
+        if dismissed(identity)? {
+            option.status = WatchStatus::Restricted;
+            break;
+        }
     }
     Ok(SportsOption {
         option,
         source_name: airing.source_name,
         canonical: None,
-        proof: Some(LocalProof {
-            dismissal,
-            title: airing.title,
-            airing: window,
-            event: event.clone(),
-            fixture,
-            fresh_until: airing.fresh_until,
-            initially_confirmed,
-        }),
+        proof: Some(proof),
     })
 }
 

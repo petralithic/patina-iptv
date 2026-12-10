@@ -129,7 +129,7 @@ pub(crate) fn sports_observation_key(parts: impl IntoIterator<Item = impl AsRef<
 pub(crate) fn recheck_sports_airing<F>(
     owner: &Runtime,
     control: InspectionControl,
-    dismissal: SportsDismissal,
+    (dismissal, prior): (SportsDismissal, Option<SportsDismissal>),
     window: TimeWindow,
     now: i64,
     verify: F,
@@ -157,7 +157,11 @@ where
                     Ok(value) => value,
                     Err(error) => return Ok(Err(error)),
                 };
-                Ok(verify(evidence, store.sports_dismissed(&dismissal)?))
+                let mut dismissed = store.sports_dismissed(&dismissal)?;
+                if !dismissed && let Some(prior) = prior {
+                    dismissed = store.sports_dismissed(&prior)?;
+                }
+                Ok(verify(evidence, dismissed))
             },
         )?;
         Ok(exact)

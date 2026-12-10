@@ -184,9 +184,6 @@ impl SportsSnapshot {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct FixtureProof {
     identity: iptv_core::sports::FixtureRef,
-    window: Interval,
-    category: String,
-    station: String,
     event: EventKey,
     kickoff: Interval,
     teams: [TeamKey; 2],
@@ -196,12 +193,22 @@ struct FixtureProof {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct LocalProof {
     dismissal: SportsDismissal,
+    prior_dismissal: Option<SportsDismissal>,
     title: String,
+    category: String,
+    station: String,
+    window: Interval,
     airing: Interval,
     event: Event,
     fixture: Option<FixtureProof>,
     fresh_until: Option<i64>,
     initially_confirmed: bool,
+}
+
+impl LocalProof {
+    fn dismissals(&self) -> impl Iterator<Item = &SportsDismissal> {
+        std::iter::once(&self.dismissal).chain(&self.prior_dismissal)
+    }
 }
 
 /// A source-specific local option with its original evidence envelope.
@@ -260,7 +267,7 @@ pub struct SportsAdmission {
     publication: u64,
     guide_edit: u64,
     import: crate::library::ImportRevision,
-    dismissal: fence::Admission,
+    dismissals: Vec<fence::Admission>,
 }
 
 impl std::fmt::Debug for SportsAdmission {
@@ -295,40 +302,49 @@ fn observe_fixtures(cache: &fixtures::Cache, window: Interval, now: i64) -> fixt
 }
 
 fn fixture_current(proof: &LocalProof, retrieval: &retrieval::Retrieval<'_>) -> bool {
-    let Some(fixture) = &proof.fixture else {
-        return true;
-    };
-    let retrieval::Match::Unique(record) = retrieval.find(
+    let matching = retrieval.find(
         &proof.title,
-        &fixture.category,
-        &fixture.station,
+        &proof.category,
+        &proof.station,
         proof.airing.start(),
-    ) else {
-        return false;
-    };
-    record.identity == fixture.identity
-        && record.event.key == fixture.event
-        && record.event.interval == Some(fixture.kickoff)
-        && record
-            .event
-            .participants
-            .iter()
-            .map(|team| &team.key)
-            .eq(fixture.teams.iter())
+    );
+    match (&proof.fixture, matching) {
+        (None, retrieval::Match::Unknown) => true,
+        (None, retrieval::Match::Unique(record)) => {
+            // A choice originally authorized by the guide alone remains
+            // valid only if fresh fixture evidence agrees with that choice.
+            record.event.league == proof.event.league
+                && fixture_links::automatic::same_pair(&proof.event, record)
+                && record.event.interval.is_some_and(|kickoff| {
+                    fixture_links::automatic::kickoff_matches(proof.airing.start(), kickoff.start())
+                        && kickoff.overlaps(proof.airing)
+                })
+        }
+        (Some(fixture), retrieval::Match::Unique(record)) => {
+            record.identity == fixture.identity
+                && record.event.key == fixture.event
+                && record.event.interval == Some(fixture.kickoff)
+                && record
+                    .event
+                    .participants
+                    .iter()
+                    .map(|team| &team.key)
+                    .eq(fixture.teams.iter())
+        }
+        _ => false,
+    }
 }
 
 fn recheck_fixture(cache: &fixtures::Cache, proof: &LocalProof, now: i64) -> bool {
-    let Some(fixture) = &proof.fixture else {
-        return true;
-    };
     let mut nearby = Vec::new();
-    for window in cache.windows(fixture.window) {
+    for window in cache.windows(proof.window) {
         cache.visit_fresh(&window, now, |record| {
-            if record
-                .event
-                .interval
-                .is_some_and(|interval| interval.start().abs_diff(proof.airing.start()) <= 90 * 60)
-            {
+            if record.event.interval.is_some_and(|interval| {
+                interval.start().abs_diff(proof.airing.start()) <= 90 * 60
+                    || proof.fixture.is_none()
+                        && record.event.league == proof.event.league
+                        && fixture_links::automatic::same_pair(&proof.event, record)
+            }) {
                 nearby.push(record.clone());
             }
         });
@@ -478,10 +494,10 @@ impl Runtime {
             }
             let retrieval = retrieval::Retrieval::new(observed.fresh_records());
             snapshot.options.retain(|choice| {
-                choice
-                    .proof
-                    .as_ref()
-                    .is_none_or(|proof| fixture_current(proof, &retrieval))
+                choice.proof.as_ref().is_none_or(|proof| {
+                    (proof.fixture.is_none() && !proof.initially_confirmed)
+                        || fixture_current(proof, &retrieval)
+                })
             });
             let broadcast_hints = broadcasters::current(hints, &observed, now);
             fixture_links::project(&mut snapshot, observed, now);
@@ -610,15 +626,16 @@ impl Runtime {
             if !proof.initially_confirmed || choice.option.status != WatchStatus::Confirmed {
                 return Err(InspectionError::StaleEvidence);
             }
-            let fence = self
-                .sports_state()
-                .dismissals
-                .admit(&proof.dismissal)
+            let dismissals = &self.sports_state().dismissals;
+            let fences = proof
+                .dismissals()
+                .map(|dismissal| dismissals.admit(dismissal))
+                .collect::<Option<Vec<_>>>()
                 .ok_or(InspectionError::StaleEvidence)?;
-            Ok((proof.clone(), fence))
+            Ok((proof.clone(), fences))
         });
         let fixtures = self.sports_state().fixtures.clone();
-        let pending = request.map(|(proof, fence)| {
+        let pending = request.map(|(proof, fences)| {
             let window = TimeWindow {
                 from: proof.airing.start(),
                 to: proof.airing.end(),
@@ -626,20 +643,20 @@ impl Runtime {
             let read = recheck_sports_airing(
                 self,
                 control,
-                proof.dismissal.clone(),
+                (proof.dismissal.clone(), proof.prior_dismissal.clone()),
                 window,
                 now,
                 move |evidence, dismissed| local::recheck(evidence, &proof, now, dismissed),
             );
-            (read, fence)
+            (read, fences)
         });
         async move {
-            let (read, dismissal) = pending?;
+            let (read, dismissals) = pending?;
             let fresh_until = read.await?;
             if !services.is_current() {
                 return Err(InspectionError::OwnerClosed);
             }
-            if !dismissal.current()
+            if !dismissals.iter().all(fence::Admission::current)
                 || choice
                     .proof
                     .as_ref()
@@ -659,7 +676,7 @@ impl Runtime {
                 publication,
                 guide_edit,
                 import,
-                dismissal,
+                dismissals,
             })
         }
     }
@@ -721,7 +738,7 @@ impl Runtime {
             || !std::rc::Weak::ptr_eq(&Rc::downgrade(&schedule), &approval.schedule)
             || crate::stored::guide_edit_revision(self, source) != approval.guide_edit
             || !crate::library::import_revision_is_current(self, source, &approval.import)
-            || !approval.dismissal.current()
+            || !approval.dismissals.iter().all(fence::Admission::current)
             || proof.fresh_until.is_none_or(|until| now >= until)
             || !recheck_fixture(&self.sports_state().fixtures, proof, now)
         {

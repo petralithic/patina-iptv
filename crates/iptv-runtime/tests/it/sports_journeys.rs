@@ -993,6 +993,12 @@ fn verify_partial_espn_fixture(
         .find(|choice| choice.option.status == WatchStatus::Confirmed)
         .unwrap();
     let local_key = local_choice.option.event.clone();
+    let local_admission = block_on(app.owner.revalidate_sports(
+        local_choice.clone(),
+        now,
+        InspectionControl::default(),
+    ))
+    .unwrap();
     let league = LeagueKey(league.into());
     let fixture = |id: &str, offset| FixtureRecord {
         identity: FixtureRef {
@@ -1093,6 +1099,26 @@ fn verify_partial_espn_fixture(
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].review_revision, "auto-espn-v1");
     assert_eq!(saved[0].airing.event, local_key.0);
+
+    // A guide-only proof and its sealed admission must also lose authority
+    // when there are now two plausible fixtures, even without a guide edit.
+    publish_fixtures(
+        &app.owner,
+        vec![first.clone(), fixture("generated-conflict", 180)],
+    );
+    assert!(matches!(
+        block_on(app.owner.revalidate_sports(
+            local_choice.clone(),
+            now,
+            InspectionControl::default()
+        )),
+        Err(InspectionError::StaleEvidence)
+    ));
+    assert!(matches!(
+        app.owner.sports_live_row(&local_admission, now),
+        Err(InspectionError::StaleEvidence)
+    ));
+    publish_fixtures(&app.owner, vec![first.clone()]);
 
     app.publish(
         &[
