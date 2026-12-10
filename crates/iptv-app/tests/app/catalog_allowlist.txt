@@ -467,3 +467,14 @@ iptv-runtime/src/sports/fixtures/scoreboard.rs	slug
 iptv-runtime/src/sports/fixtures/scoreboard.rs	type
 iptv-runtime/src/sports/local.rs	invalid local sports airing
 iptv-runtime/src/sports/reminders.rs	could not assign Sports reminder identity
+
+# Sports wire declarations and diagnostics.
+iptv-app/src/kit/ui_kit/icons.rs	<circle cx='12' cy='12' r='9'/><path d='M3 12h18M12 3v18M5.6 5.6c6.1 1 11.8 6.7 12.8 12.8M18.4 5.6c-1 6.1-6.7 11.8-12.8 12.8'/>
+iptv-app/src/screens/sports_view/tsx.rs	GuideAction
+iptv-app/src/screens/sports_view/tsx.rs	a Sports guide focus, activate, or scroll action
+iptv-app/src/screens/sports_view/tsx.rs	export type GuideAction = ({{ type: "focus" | "activate" }} & {cell}) | {{ type: "scroll"; left: number; top: number }};\n
+iptv-app/src/screens/sports_view/tsx/scene.rs	SportsSceneAction
+iptv-app/src/screens/sports_view/tsx/scene.rs	export type SportsSceneAction = {guide} | {{ type: "press"; id: string }};\n
+iptv-runtime/src/sports/fixtures/espn.rs	EspnNbaEndpoints
+iptv-runtime/src/sports/fixtures/espn.rs	EspnNbaProvider
+iptv-runtime/src/sports/fixtures/scoreboard.rs	Patina-Sports

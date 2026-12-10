@@ -34,7 +34,7 @@ pub(crate) fn store(ui: Owner) -> Option<SportsStore> {
     ui.run(SportsStore::current)
 }
 
-fn offered_store(ui: Owner) -> Option<SportsStore> {
+fn eligible_store(ui: Owner) -> Option<SportsStore> {
     let store = store(ui)?;
     let window = ui.run(WindowSet::lookup);
     let viewport = ui.run(crate::kit::viewport::size);
@@ -45,11 +45,29 @@ fn offered_store(ui: Owner) -> Option<SportsStore> {
             .clone()
             .player()
             .is_some_and(|player| player.surface() == 0)
-        && window
-            .shared()
-            .is_some_and(|shared| shared.library_catalog_shown())
         && viewport.width.0 >= viewport.height.0)
         .then_some(store)
+}
+
+fn offered_store(ui: Owner) -> Option<SportsStore> {
+    let store = eligible_store(ui)?;
+    ui.run(WindowSet::lookup)
+        .shared()
+        .is_some_and(|shared| shared.library_catalog_shown())
+        .then_some(store)
+}
+
+pub(crate) fn explore_offered(ui: Owner) -> bool {
+    eligible_store(ui).is_some_and(|store| store.fixture_consent().is_some())
+}
+
+pub(crate) fn explore(ui: Owner) {
+    if let Some(store) = eligible_store(ui)
+        && store.fixture_consent().is_some()
+    {
+        restore_preview_mode(ui);
+        store.explore();
+    }
 }
 
 pub(crate) fn offered(ui: Owner) -> bool {
@@ -57,7 +75,7 @@ pub(crate) fn offered(ui: Owner) -> bool {
 }
 
 pub(crate) fn visible(ui: Owner) -> bool {
-    offered_store(ui).is_some_and(SportsStore::is_open)
+    eligible_store(ui).is_some_and(|store| store.is_open() && (store.exploring() || offered(ui)))
         && ui
             .run(WindowSet::lookup)
             .chrome()
@@ -159,7 +177,8 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     let WindowSet::Main(stores) = WindowSet::of(ui)? else {
         return None;
     };
-    let (guide, search, shared) = (stores.guide, stores.search, stores.shared);
+    let (guide, search, shared, wizard) =
+        (stores.guide, stores.search, stores.shared, stores.wizard);
     install_reviewed_nba_provider(&runtime);
     let watch_enabled = watch_enabled();
     let index = signal(None::<Rc<SportsSnapshot>>);
@@ -272,6 +291,15 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                 search.search_again();
             }
         }),
+        add_playlist: Rc::new(move || {
+            if wizard.is_open() {
+                wizard.send(iptv_presentation::wizard::WizardEvent::Tap(
+                    iptv_presentation::wizard::Target::AddPlaylist,
+                ));
+            } else {
+                wizard.open_add();
+            }
+        }),
         follow: Rc::new(move |follow, state| {
             let runtime = Rc::clone(&follows_runtime);
             Box::pin(async move { runtime.set_sports_follow(follow, state).await.ok() })
@@ -284,6 +312,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     );
     owner.with(|value| *value = Some(store));
     provide_context(store);
+    effect(move || wizard.update_explore_sports(explore_offered(ui)));
 
     // The token must outlive disposal of UI-owned signals and handles.
     cleanup({
@@ -311,8 +340,8 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         }
     });
     let active = computed(move || {
-        let browsing = visible(ui) || search.is_open() && !search.picking();
-        reminders::foreground() && (browsing && offered(ui) || reminder_active.get())
+        let browsing = visible(ui) || offered(ui) && search.is_open() && !search.picking();
+        reminders::foreground() && (browsing || reminder_active.get())
     });
     let query_bucket = bind_clock(store, active, clock);
     let fixtures_visible =

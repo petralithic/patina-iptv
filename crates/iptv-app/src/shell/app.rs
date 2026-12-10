@@ -488,6 +488,8 @@ fn ready_app(
             request_restore: std::rc::Rc::new(move || {
                 backup.request_restore();
             }),
+            sports_available: std::rc::Rc::new(move || crate::root::sports::explore_offered(ui)),
+            explore_sports: std::rc::Rc::new(move || crate::root::sports::explore(ui)),
             request_sync: std::rc::Rc::new(move || {
                 if let Some(store) = ui.run(WindowSet::lookup).main(|main| main.device_sync) {
                     store.open_import();
@@ -1237,9 +1239,18 @@ fn ui_layers(
             touch,
             move || Overlay::GuideRepair.accessibility_covered(ui),
         ))
-        .child(wizard_view::layer(wizard, kit, touch, move || {
-            Overlay::Wizard.accessibility_covered(ui)
-        }))
+        .child(wizard_view::layer(
+            wizard,
+            kit,
+            touch,
+            move || Overlay::Wizard.accessibility_covered(ui),
+            move || {
+                Overlay::Sports.is_open(ui)
+                    && ui
+                        .run(crate::stores::sports::SportsStore::current)
+                        .is_some_and(crate::stores::sports::SportsStore::exploring)
+            },
+        ))
         .child(backup::layer(backup, kit, touch, move || {
             Overlay::RestoreReview.accessibility_covered(ui)
         }))

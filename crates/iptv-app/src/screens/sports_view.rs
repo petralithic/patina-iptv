@@ -231,38 +231,23 @@ fn header(
                     })
                     .test_id("sports-watch-state"),
                 )
-                .child(
+                .child(dynamic(move || {
                     view()
                         .flex_row()
                         .flex_wrap()
                         .gap(move || size.px(6.0))
-                        .children(
-                            Control::BASE
-                                .into_iter()
-                                .enumerate()
-                                .map(move |(at, action)| {
-                                    control(
-                                        size,
-                                        touch,
-                                        move || control_label(action, store).to_owned(),
-                                        move || store.pane() == Pane::Controls(at),
-                                        move || store.control(action),
-                                    )
-                                }),
-                        )
-                        .child(when(
-                            move || store.fixture_consent().is_some(),
-                            move || {
+                        .children(store.controls().iter().copied().enumerate().map(
+                            move |(at, action)| {
                                 control(
                                     size,
                                     touch,
-                                    move || control_label(Control::FixtureData, store).to_owned(),
-                                    move || store.pane() == Pane::Controls(Control::BASE.len()),
-                                    move || store.control(Control::FixtureData),
+                                    move || control_label(action, store).to_owned(),
+                                    move || store.pane() == Pane::Controls(at),
+                                    move || store.control(action),
                                 )
                             },
-                        )),
-                ),
+                        ))
+                })),
         )
 }
 
@@ -498,7 +483,9 @@ fn empty_label(store: SportsStore) -> String {
     let snapshot = store.snapshot();
     let guide = snapshot.guide;
     let group = store.focus().group;
-    if loading {
+    if store.exploring() && store.fixture_consent() != Some(true) {
+        tr("Enable sports fixture data?")
+    } else if loading {
         tr("Reading sports airings…")
     } else if store.fixture_consent() == Some(true)
         && matches!(&group, GroupKey::League(league) if league.0 == "nba")
@@ -645,6 +632,7 @@ fn control_label(control: Control, store: SportsStore) -> &'static str {
             tr("Turn off NBA fixture data")
         }
         Control::FixtureData => tr("Turn on NBA fixture data"),
+        Control::AddPlaylist => tr("Add a playlist"),
     }
 }
 

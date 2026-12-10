@@ -35,10 +35,16 @@ impl Overlay {
                 .run(crate::stores::window::WindowSet::lookup)
                 .main(|main| main.backup)
                 .is_some_and(|store| store.is_open()),
-            Overlay::Wizard => owner
-                .run(WindowSet::lookup)
-                .main(|main| main.wizard)
-                .is_some_and(|store| store.is_open()),
+            Overlay::Wizard => {
+                let exploring = owner
+                    .run(crate::stores::sports::SportsStore::current)
+                    .is_some_and(crate::stores::sports::SportsStore::exploring);
+                !(exploring && Overlay::Sports.is_open(owner))
+                    && owner
+                        .run(WindowSet::lookup)
+                        .main(|main| main.wizard)
+                        .is_some_and(|store| store.is_open())
+            }
             Overlay::Vod => owner
                 .run(crate::stores::window::WindowSet::lookup)
                 .main(|main| main.vod)

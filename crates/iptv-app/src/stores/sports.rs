@@ -67,6 +67,7 @@ pub(crate) enum Control {
     Search,
     Scores,
     FixtureData,
+    AddPlaylist,
 }
 
 impl Control {
@@ -77,6 +78,13 @@ impl Control {
         Self::Search,
         Self::Scores,
         Self::FixtureData,
+    ];
+    const EXPLORING: [Self; 5] = [
+        Self::Details,
+        Self::Now,
+        Self::Scores,
+        Self::FixtureData,
+        Self::AddPlaylist,
     ];
 }
 
@@ -140,6 +148,7 @@ pub(crate) struct Hooks {
     pub refresh_guide: Rc<dyn Fn()>,
     pub remind: ReminderEditor,
     pub fixture_consent: Rc<dyn Fn(bool)>,
+    pub add_playlist: Rc<dyn Fn()>,
     pub follow: Rc<dyn Fn(SportsFollow, FollowState) -> BoxFuture<Option<SportsFollows>>>,
 }
 
@@ -159,6 +168,7 @@ impl Default for Hooks {
             refresh_guide: Rc::new(|| {}),
             remind: Rc::new(|_, _| Box::pin(async { None })),
             fixture_consent: Rc::new(|_| {}),
+            add_playlist: Rc::new(|| {}),
             follow: Rc::new(|_, _| Box::pin(async { None })),
         }
     }
@@ -184,6 +194,7 @@ pub(crate) struct SportsStore {
     reminders: Signal<Option<Vec<Reminder>>>,
     reminder_pending: Signal<bool>,
     fixture_consent: Signal<Option<bool>>,
+    exploring: Signal<bool>,
 }
 
 impl SportsStore {
@@ -212,6 +223,7 @@ impl SportsStore {
             reminders: signal(None),
             reminder_pending: signal(false),
             fixture_consent: signal(None),
+            exploring: signal(false),
         }
     }
 
@@ -229,6 +241,7 @@ impl SportsStore {
     pub(crate) fn close(self) {
         self.cancel_pending_play();
         self.open.set(false);
+        self.exploring.set(false);
         self.panel.set(Pane::Grid);
         self.hooks.with(|hooks| (hooks.return_search)());
     }
@@ -288,8 +301,25 @@ impl SportsStore {
         self.fixture_consent.get()
     }
 
+    pub(crate) fn explore(self) {
+        if let Some(enabled) = self.fixture_consent() {
+            self.exploring.set(true);
+            self.show();
+            self.select_group(GroupKey::League(LeagueKey("nba".into())));
+            if !enabled {
+                self.panel.set(Pane::Controls(3));
+            }
+        }
+    }
+
+    pub(crate) fn exploring(self) -> bool {
+        self.exploring.get()
+    }
+
     pub(crate) fn controls(self) -> &'static [Control] {
-        if self.fixture_consent().is_some() {
+        if self.exploring() {
+            &Control::EXPLORING
+        } else if self.fixture_consent().is_some() {
             &Control::WITH_FIXTURES
         } else {
             &Control::BASE
@@ -390,7 +420,7 @@ impl SportsStore {
         let snapshot = self.snapshot();
         let mut keys: BTreeSet<_> = snapshot.events.iter().map(|e| e.league.clone()).collect();
         keys.extend(snapshot.follows.leagues.iter().cloned());
-        if self.fixture_consent() == Some(true) {
+        if self.fixture_consent() == Some(true) || self.exploring() {
             keys.insert(LeagueKey("nba".into()));
         }
         let mut groups = vec![GroupKey::Today, GroupKey::Following];
@@ -532,6 +562,10 @@ impl SportsStore {
                     self.fixture_consent.set(Some(!enabled));
                     self.reload();
                 }
+            }
+            Control::AddPlaylist => {
+                self.close();
+                self.hooks.with(|hooks| (hooks.add_playlist)());
             }
         }
     }
@@ -798,6 +832,7 @@ impl SportsStore {
     pub(crate) fn back(self) {
         self.hooks.with(|hooks| (hooks.cancel_play)());
         match self.pane() {
+            Pane::Grid | Pane::Controls(_) if self.exploring() => self.close(),
             Pane::Grid | Pane::Controls(_) => self.panel.set(Pane::Groups),
             Pane::Groups => self.close(),
             Pane::Details(..) | Pane::StartOver(_, _, false) => self.panel.set(Pane::Grid),
