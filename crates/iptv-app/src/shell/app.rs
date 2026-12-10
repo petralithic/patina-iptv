@@ -749,7 +749,7 @@ fn ready_app(
     });
     WindowSet::Main(Rc::clone(&stores)).provide(ui);
     crate::root::menu::bind(ui, menu);
-    LiveTuneEpoch::new(0).provide();
+    LiveTuneEpoch::install(0);
     crate::root::sports::install(Rc::clone(&rt));
     let touch = TouchHook::new(move || crate::root::chrome::touched(ui));
     let playback_diagnostics = settings_wiring::bind(ui);
@@ -1000,7 +1000,7 @@ fn install_secondary_window_stores(
     WindowSet::Secondary(Rc::clone(&stores)).provide(local);
     crate::root::menu::bind(local, local_menu);
     crate::root::panels::bind_offered(local);
-    LiveTuneEpoch::new(surface).provide();
+    LiveTuneEpoch::install(surface);
     effect(move || {
         if crate::root::chrome::mode(local) != ViewMode::Fullscreen {
             local_search.on_left_fullscreen();

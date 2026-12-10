@@ -31,17 +31,15 @@ pub(crate) struct LiveTuneEpoch {
 }
 
 impl LiveTuneEpoch {
-    pub(crate) fn new(surface: usize) -> Self {
-        Self {
+    pub(crate) fn install(surface: usize) -> Self {
+        let tune = Self {
             owner: Owner::current(),
             epoch: stored(0),
             surface,
-        }
-    }
-
-    pub(crate) fn provide(self) {
-        provide_context(self);
+        };
+        provide_context(tune);
         SportsTuning::provide_pending();
+        tune
     }
 
     pub(crate) fn of(owner: Owner) -> Option<Self> {
@@ -679,8 +677,7 @@ mod tests {
         let queue = Rc::new(TestQueue::default());
 
         let (main_owner, (main_epoch, main_store)) = create_root(|| {
-            let epoch = LiveTuneEpoch::new(0);
-            epoch.provide();
+            let epoch = LiveTuneEpoch::install(0);
             let store = ParentalStore::new(
                 StubParental { locked: true },
                 QueuePort(Rc::clone(&queue)),
@@ -713,8 +710,7 @@ mod tests {
         // Surface 1 (secondary window) uses `locked: false` so the callback WOULD
         // fire if disposal or epoch retirement were broken (non-tautological).
         let (child_owner, (child_epoch, child_store)) = create_root(|| {
-            let epoch = LiveTuneEpoch::new(0);
-            epoch.provide();
+            let epoch = LiveTuneEpoch::install(0);
             let store = ParentalStore::new(
                 StubParental { locked: false },
                 QueuePort(Rc::clone(&queue)),
@@ -756,8 +752,7 @@ mod tests {
 
         // An unlocked request whose ticket is superseded before pump must not fire.
         let (sub_owner, (sub_epoch, sub_store)) = create_root(|| {
-            let epoch = LiveTuneEpoch::new(0);
-            epoch.provide();
+            let epoch = LiveTuneEpoch::install(0);
             let store = ParentalStore::new(
                 StubParental { locked: false },
                 QueuePort(Rc::clone(&queue)),
