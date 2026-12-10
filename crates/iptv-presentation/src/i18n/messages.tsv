@@ -2075,10 +2075,12 @@ The model request failed
 The proposed rules are invalid
 The request could not be redacted
 This library has parental restrictions
-Use your OpenAI API key to propose Sports matching rules.
 Voice input is unavailable on this TV
 Voice requests use your TV’s speech service, which may process audio online.
 Send your OpenAI API key to {device}?
 Patina TV
+Start listening
+Allow microphone access to speak a request
+No speech was captured
 Paste matching request
 Waiting for TV approval

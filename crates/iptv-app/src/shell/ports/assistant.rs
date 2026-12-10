@@ -45,14 +45,8 @@ async fn settings(
         Err(AssistantError::InvalidKey | AssistantError::CredentialStore) => (false, true),
         Err(error) => return Err(error),
     };
-    let description = if tv && has_key {
-        tr("Voice requests use your TV’s speech service, which may process audio online.")
-    } else {
-        tr("Use your OpenAI API key to propose Sports matching rules.")
-    };
     let mut options = alert_dialog()
         .title(tr("Matching assistant"))
-        .description(description)
         .action_sheet();
     if tv {
         options = options.action("receive", tr("Receive API key"));
@@ -214,6 +208,15 @@ async fn speak(owner: &Runtime) -> Result<(), AssistantError> {
         notify(tr("Voice input is unavailable on this TV"));
         return Ok(());
     }
+    if !confirm(
+        tr("Speak a request"),
+        tr("Voice requests use your TV’s speech service, which may process audio online."),
+        tr("Start listening"),
+    )
+    .await
+    {
+        return Ok(());
+    }
     let listening = alert_dialog()
         .title(tr("Listening"))
         .description(tr("Describe a Sports matching rule you want to improve."))
@@ -226,11 +229,19 @@ async fn speak(owner: &Runtime) -> Result<(), AssistantError> {
             if let Some(closer) = closer {
                 closer.close();
             }
-            spoken?
+            spoken
         }
         Either::Right(_) => return Ok(()),
     };
-    propose(owner, spoken).await
+    match spoken {
+        Ok(spoken) => return propose(owner, spoken).await,
+        Err(assistant::SpeechError::NotAllowed) => {
+            notify(tr("Allow microphone access to speak a request"));
+        }
+        Err(assistant::SpeechError::NoSpeech) => notify(tr("No speech was captured")),
+        Err(_) => notify(tr("Voice input is unavailable on this TV")),
+    }
+    Ok(())
 }
 
 async fn propose(

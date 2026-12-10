@@ -7,6 +7,7 @@ use iptv_runtime::{
     Runtime,
     assistant::{AssistantError, PreparedRequest},
 };
+pub(crate) use nsh_extra::speech::SpeechError;
 use zeroize::Zeroizing;
 
 #[cfg(not(target_family = "wasm"))]
@@ -262,7 +263,7 @@ pub(crate) async fn voice_available() -> bool {
     false
 }
 
-pub(crate) async fn listen() -> Result<Zeroizing<String>, AssistantError> {
+pub(crate) async fn listen() -> Result<Zeroizing<String>, SpeechError> {
     #[cfg(not(target_family = "wasm"))]
     {
         use nsh_extra::speech::{SpeechEvent, SpeechRequest, recognize};
@@ -276,13 +277,15 @@ pub(crate) async fn listen() -> Result<Zeroizing<String>, AssistantError> {
                     text,
                     is_final: true,
                 } => final_text = Some(Zeroizing::new(text)),
-                SpeechEvent::End { error: Some(_) } => return Err(AssistantError::Redacted),
+                SpeechEvent::End { error: Some(error) } => return Err(error),
                 SpeechEvent::End { error: None } => break,
                 _ => {}
             }
         }
-        final_text.ok_or(AssistantError::Redacted)
+        final_text
+            .filter(|text| !text.trim().is_empty())
+            .ok_or(SpeechError::NoSpeech)
     }
     #[cfg(target_family = "wasm")]
-    Err(AssistantError::Redacted)
+    Err(SpeechError::Unavailable)
 }
