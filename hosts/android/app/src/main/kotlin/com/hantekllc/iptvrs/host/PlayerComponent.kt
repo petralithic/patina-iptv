@@ -245,6 +245,9 @@ class PlayerComponent(
     /** The viewer's track choices for the open stream. */
     private var choice = PlayerTracks.Choice()
 
+    /** The open stream's closed caption channels: each one found lists its track. */
+    private val captions = CaptionChannels { ticker.post { if (!away) emitTracks() } }
+
     /** The display's vsync period, for the frame gate. */
     private val vsync = VsyncPeriod(context)
     private val videoLog = Log.isLoggable(VIDEO_TAG, Log.DEBUG)
@@ -336,7 +339,7 @@ class PlayerComponent(
             .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
             .setMediaSourceFactory(
                 // HLS without content steering ([SteeringFreePlaylistParserFactory]).
-                PlayerMediaSources(context, http)
+                PlayerMediaSources(context, http, captions)
                     .setLoadErrorHandlingPolicy(LiveLoadPolicy()),
             ).build()
             .also { p ->
@@ -535,7 +538,7 @@ class PlayerComponent(
                 // Stopped in the background: the tracks come back with the stream.
                 if (away) return
                 applyChoice()
-                emit(PlayerTracks.event(tracks, choice))
+                emitTracks()
             }
 
             override fun onCues(cueGroup: CueGroup) {
@@ -760,7 +763,11 @@ class PlayerComponent(
         if (next == choice) return
         choice = next
         applyChoice()
-        emit(PlayerTracks.event(player.currentTracks, choice))
+        emitTracks()
+    }
+
+    private fun emitTracks() {
+        emit(PlayerTracks.event(player.currentTracks, choice, captions))
     }
 
     private fun setSource(source: PlayerSource?) {
@@ -790,8 +797,9 @@ class PlayerComponent(
         seekId = 0
         triedOtherFormat = false
         if (!keepFrame) rendered = false
-        // A new stream: default tracks, no old cues.
+        // A new stream: default tracks, no old cues or captions.
         choice = PlayerTracks.Choice()
+        captions.reset()
         applyChoice()
         subtitles.setCues(emptyList())
         if (!keepFrame) shutter.visibility = View.VISIBLE

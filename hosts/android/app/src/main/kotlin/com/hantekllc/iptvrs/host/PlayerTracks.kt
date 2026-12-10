@@ -33,11 +33,16 @@ internal object PlayerTracks {
 
     private fun positive(v: Float): Float? = v.takeIf { it > 0f && it.isFinite() }
 
-    /** The `tracks` event: supported tracks of each kind and what plays. */
+    /**
+     * The `tracks` event: supported tracks of each kind and what plays.
+     * Closed caption channels offered without a declaration count once
+     * [captions] says the video carries them ([ClosedCaptions.textLabel]).
+     */
     @OptIn(UnstableApi::class)
     fun event(
         tracks: Tracks,
         choice: Choice,
+        captions: CaptionChannels? = null,
     ): PlayerEvent.Tracks {
         val video = mutableListOf<PlayerEvent.Tracks.Video>()
         val audio = mutableListOf<PlayerEvent.Tracks.Audio>()
@@ -75,10 +80,11 @@ internal object PlayerTracks {
                         if (group.isTrackSelected(t) && audioSelected == null) audioSelected = id
                     }
                     C.TRACK_TYPE_TEXT -> {
+                        val label = ClosedCaptions.textLabel(f, captions) ?: continue
                         text +=
                             PlayerEvent.Tracks.Text(
                                 id = id,
-                                label = f.label ?: "",
+                                label = label,
                                 language = f.language ?: "",
                             )
                         if (group.isTrackSelected(t) && textSelected == null) textSelected = id
