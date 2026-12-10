@@ -66,7 +66,7 @@ pub(super) fn project(
         .collect();
     let mut active = BTreeMap::<FixtureRef, Vec<&SportsFixtureApproval>>::new();
     let mut verified = Vec::new();
-    let mut published_mappings = BTreeMap::new();
+    let mut published_mappings = BTreeMap::<_, Vec<_>>::new();
     if fixtures.coverage == fixtures::FixtureCoverage::Complete {
         let airings: BTreeMap<&SportsDismissal, &SportsOption> = snapshot
             .options
@@ -124,10 +124,10 @@ pub(super) fn project(
                 continue;
             }
             for (approval, option) in corroborated {
-                published_mappings.insert(
-                    (record.identity.clone(), option.option.event.clone()),
-                    (approval, option),
-                );
+                published_mappings
+                    .entry(record.identity.clone())
+                    .or_default()
+                    .push((approval, option));
                 verified.push(VerifiedLink {
                     first: option.option.event.clone(),
                     second: record.event.key.clone(),
@@ -157,16 +157,23 @@ pub(super) fn project(
             if canonical == &fixture_event.key {
                 continue;
             }
-            if let Some((approval, option)) =
-                published_mappings.get(&(record.identity.clone(), canonical.clone()))
+            if let Some(approvals) = published_mappings.get(&record.identity)
+                && let Some((approval, _)) = approvals
+                    .iter()
+                    .rev()
+                    .find(|(_, option)| &option.option.event == canonical)
             {
                 local.scores = scores_in_local_order(&record, approval);
-                if let Ok(proof) = option.proof()
-                    && same_teams(&local.participants, &proof.event.participants)
-                {
-                    for (team, key) in proof.event.participants.iter().zip(&approval.fixture_teams)
+                for (approval, option) in approvals {
+                    if links.canonical(&option.option.event) == Some(canonical)
+                        && let Ok(proof) = option.proof()
+                        && same_teams(&local.participants, &proof.event.participants)
                     {
-                        add_artwork_link(&mut artwork_links, &team.key, key);
+                        for (team, key) in
+                            proof.event.participants.iter().zip(&approval.fixture_teams)
+                        {
+                            add_artwork_link(&mut artwork_links, &team.key, key);
+                        }
                     }
                 }
                 snapshot.fixture_events.insert(canonical.clone());
@@ -267,5 +274,23 @@ fn scores_in_local_order(
         Some([second, first])
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conflicting_reviewed_artwork_team_stays_ambiguous() {
+        let mut links = BTreeMap::new();
+        let local = TeamKey("generated-local".into());
+        let fixture = TeamKey("generated-upstream".into());
+        add_artwork_link(&mut links, &local, &fixture.0);
+        add_artwork_link(&mut links, &local, &fixture.0);
+        assert_eq!(links[&local], Some(fixture.clone()));
+        add_artwork_link(&mut links, &local, "generated-other");
+        add_artwork_link(&mut links, &local, &fixture.0);
+        assert_eq!(links[&local], None);
     }
 }
