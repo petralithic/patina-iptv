@@ -10,9 +10,9 @@ text, all invented:
   CC1 (field 1, channel 1)  "SYNTHETIC CC1 CAPTION"
   CC3 (field 2, channel 1)  "SYNTHETIC CC3 CAPTION"
 
-CC2 and CC4 carry nothing. Each caption shows for about a second, then the
-screen clears, every two seconds, so a player that joins late still sees
-one. The output is deterministic for a given ffmpeg.
+By default CC2 and CC4 carry nothing. Pass `--channels 1,2,3,4` to exercise
+both services in each field. The captions repeat every two seconds so a
+player joining late still sees them. Output is deterministic for a given ffmpeg.
 
   python3 -I tools/make-cc-fixture.py OUT.ts [--seconds 4]
 
@@ -28,7 +28,6 @@ import tempfile
 
 FPS_NUM, FPS_DEN = 30000, 1001
 PERIOD = 60  # frames between captions (about 2 s)
-TEXT = {1: "SYNTHETIC CC1 CAPTION", 3: "SYNTHETIC CC3 CAPTION"}
 
 
 def odd(byte):
@@ -37,39 +36,45 @@ def odd(byte):
     return byte | (0x80 if bin(byte).count("1") % 2 == 0 else 0)
 
 
-def pairs(field, text):
-    """The byte pairs of one pop-on caption on channel 1 of `field`, then
-    an erase: control codes doubled, as broadcasters send them."""
-    misc = 0x14 if field == 1 else 0x15  # CEA-608: field 2 uses 0x15
+def caption_pairs(channel):
+    """Repeated pop-on controls and printable pairs for one 608 service."""
+    channel_bit = 0x08 if channel % 2 == 0 else 0
+    misc = (0x14 if channel <= 2 else 0x15) | channel_bit
     out = []
-    for code in [(misc, 0x20), (misc, 0x2E), (0x14, 0x60)]:  # RCL; ENM; PAC row 15
+    for code in [(misc, 0x20), (misc, 0x2E), (0x14 | channel_bit, 0x60)]:
         out += [code, code]
-    padded = text + (" " if len(text) % 2 else "")
-    out += [(ord(padded[i]), ord(padded[i + 1])) for i in range(0, len(padded), 2)]
+    text = f"SYNTHETIC CC{channel} CAPTION "
+    out += [(ord(text[i]), ord(text[i + 1])) for i in range(0, len(text), 2)]
     out += [(misc, 0x2F), (misc, 0x2F)]  # EOC: show it
-    return out
+    return out, [(misc, 0x2C), (misc, 0x2C)]
 
 
-def erase(field):
-    misc = 0x14 if field == 1 else 0x15
-    return [(misc, 0x2C), (misc, 0x2C)]  # EDM
-
-
-def schedule(frames):
-    """Per frame, the (field 1, field 2) byte pair to send; None pads."""
+def schedule(frames, channels):
+    """The two fields can carry one pair each per frame."""
     plan = [[None, None] for _ in range(frames)]
-    for start in range(0, frames, PERIOD):
-        for index, field in ((0, 1), (1, 3)):
-            show = pairs(1 if field == 1 else 2, TEXT[field])
-            clear = erase(1 if field == 1 else 2)
-            for i, pair in enumerate(show):
-                if start + i < frames:
-                    plan[start + i][index] = pair
-            for i, pair in enumerate(clear):
-                at = start + PERIOD // 2 + i
-                if at < frames:
-                    plan[at][index] = pair
+    for field, numbers in enumerate(((1, 2), (3, 4))):
+        services = [channel for channel in numbers if channel in channels]
+        for slot, channel in enumerate(services):
+            show, clear = caption_pairs(channel)
+            # Send the first caption, then the second. Each erase addresses
+            # its own service even after the field switched.
+            clear_at = 30 if len(services) == 1 else 40 + 16 * slot
+            for start in range(0, frames, PERIOD):
+                for offset, pairs in ((20 * slot, show), (clear_at, clear)):
+                    for i, pair in enumerate(pairs, start + offset):
+                        if i < frames:
+                            plan[i][field] = pair
     return plan
+
+
+def channels_arg(value):
+    try:
+        channels = {int(part) for part in value.split(",")}
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("expected comma-separated CC numbers") from error
+    if not channels <= {1, 2, 3, 4}:
+        raise argparse.ArgumentTypeError("caption channels range from 1 to 4")
+    return sorted(channels)
 
 
 def sei(field1, field2):
@@ -112,6 +117,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("out")
     parser.add_argument("--seconds", type=float, default=4.0)
+    parser.add_argument("--channels", type=channels_arg, default=[1, 3])
     args = parser.parse_args()
     frames = int(args.seconds * FPS_NUM / FPS_DEN)
     with tempfile.TemporaryDirectory() as tmp:
@@ -128,7 +134,7 @@ def main():
         )
         with open(raw, "rb") as f:
             stream = f.read()
-        plan = schedule(frames)
+        plan = schedule(frames, args.channels)
         out = bytearray()
         frame = 0
         for nal, kind in nal_units(stream):
@@ -149,7 +155,7 @@ def main():
             + ["-metadata", "service_name=Synthetic captions", args.out],
             check=True,
         )
-    print(f"wrote {args.out}: {frames} frames, CC1 and CC3")
+    print(f"wrote {args.out}: {frames} frames, " + ", ".join(f"CC{n}" for n in args.channels))
 
 
 if __name__ == "__main__":

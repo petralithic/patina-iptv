@@ -76,12 +76,14 @@ clean runs (pacing, soak), use the looping HLS channels.
 ### Closed captions
 
 `python3 -I tools/make-cc-fixture.py OUT.ts [--seconds N]` makes an H.264
-MPEG-TS clip with North American closed captions (CEA-608 in A/53 caption
-SEI): invented text on CC1 and CC3, nothing on CC2 and CC4. The desktop
-player's test plays the committed 4 s copy,
-`crates/iptv-player-mpv/fixtures/cc608.ts`. For a device, make a longer one,
-segment it for HLS if needed (`ffmpeg -i OUT.ts -c copy -f hls ...`) and
-serve both: Android lists CC1 and CC3 (#768), desktop lists CC1.
+MPEG-TS clip with synthetic CEA-608 captions on CC1 and CC3.
+Pass `--channels 1,2,3,4` for a clip with a distinct caption on each service,
+or use the committed clips in `crates/iptv-player-mpv/fixtures/`.
+`python3 tools/mpv-runtime/cc608_smoke.py --library PATH` verifies a
+candidate desktop runtime discovers and renders each service and leaves
+the subtitle list empty for captionless video. For device testing, make a
+longer clip, segment it for HLS if needed (`ffmpeg -i OUT.ts -c copy -f hls ...`),
+and serve the TS and HLS versions locally.
 
 ### Cadence fixtures
 

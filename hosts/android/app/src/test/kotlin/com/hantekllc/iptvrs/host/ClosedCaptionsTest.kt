@@ -63,6 +63,25 @@ class ClosedCaptionsTest {
     }
 
     @Test
+    fun badParityAndTextModeDoNotAdvertiseCaptions() {
+        val captions = CaptionChannels {}
+        val reader = captions.reader()
+        val text =
+            bytes(
+                pair(0, 0x1c, 0x2b), // CC2 resumes the separate text service
+                pair(0, 0x1c, 0x60), // its preamble does not resume captions
+                pair(1, 0x1d, 0x20).let { listOf(it[0], it[1] xor 0x80, it[2]) },
+            )
+        reader.read(text, 0, text.size)
+        assertFalse(captions.carries(2))
+        assertFalse(captions.carries(4))
+
+        val caption = bytes(pair(0, 0x1c, 0x20)) // resumes caption loading
+        reader.read(caption, 0, caption.size)
+        assertEquals(listOf(2), (1..4).filter { captions.carries(it) })
+    }
+
+    @Test
     fun eachChannelIsFoundOnceAndAResetForgetsThem() {
         var found = 0
         val captions = CaptionChannels { found++ }

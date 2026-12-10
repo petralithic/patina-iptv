@@ -976,13 +976,15 @@ fn closed_captions_in_the_video_are_a_subtitle_track() {
     });
     let tracks = p.events("tracks").pop().unwrap();
     let text = tracks["text"].as_array().unwrap();
-    assert_eq!(text.len(), 1, "{tracks}");
-    assert_eq!(text[0]["label"], "CC1", "{tracks}");
+    let cc1 = text
+        .iter()
+        .find(|t| t["label"] == "CC1")
+        .expect("the CC1 service is available");
     assert_eq!(
         tracks["selected"]["text"], "off",
         "until the viewer picks it"
     );
-    let id = text[0]["id"].as_str().unwrap().to_owned();
+    let id = cc1["id"].as_str().unwrap().to_owned();
     p.set("textTrack", json!(id));
     p.wait_prop(c"sid", &id);
     // The next caption whole (one may show as it loads: the decoder

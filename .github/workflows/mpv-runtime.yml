@@ -114,6 +114,8 @@ jobs:
           if ((Get-FileHash "$dist/test-tools/ffmpeg.exe" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $components.build.ffmpeg_sha256) { throw 'Synthetic media generator hash mismatch' }
           python tools/mpv-runtime/smoke.py --dll "$dist/runtime/libmpv-2.dll" --ffmpeg "$dist/test-tools/ffmpeg.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Synthetic TS/HLS runtime smoke failed' }
+          python tools/mpv-runtime/cc608_smoke.py --library "$dist/runtime/libmpv-2.dll"
+          if ($LASTEXITCODE -ne 0) { throw 'Synthetic closed-caption services failed' }
           python tools/mpv-runtime/relay_guard.py --library "$dist/runtime/libmpv-2.dll" --ffmpeg "$dist/test-tools/ffmpeg.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Native relay guard failed' }
   publish:
@@ -228,6 +230,7 @@ jobs:
           tar -xzf "$dist/test-tools-linux-x86_64.tar.gz" -C target/mpv-runtime-linux-tools
           python3 tools/mpv-runtime-unix/smoke.py --library target/mpv-runtime-linux/lib/libmpv.so.2 \
             --ffmpeg target/mpv-runtime-linux-tools/bin/ffmpeg
+          python3 tools/mpv-runtime/cc608_smoke.py --library target/mpv-runtime-linux/lib/libmpv.so.2
           python3 tools/mpv-runtime/relay_guard.py --library target/mpv-runtime-linux/lib/libmpv.so.2 \
             --ffmpeg target/mpv-runtime-linux-tools/bin/ffmpeg
       - name: App player tests against the candidate
@@ -340,6 +343,7 @@ jobs:
           tar -xzf "$dist/test-tools-macos-arm64.tar.gz" -C target/mpv-runtime-macos-tools
           /usr/bin/python3 tools/mpv-runtime-unix/smoke.py --library target/mpv-runtime-macos/lib/libmpv.2.dylib \
             --ffmpeg target/mpv-runtime-macos-tools/bin/ffmpeg
+          /usr/bin/python3 tools/mpv-runtime/cc608_smoke.py --library target/mpv-runtime-macos/lib/libmpv.2.dylib
           /usr/bin/python3 tools/mpv-runtime/relay_guard.py --library target/mpv-runtime-macos/lib/libmpv.2.dylib \
             --ffmpeg target/mpv-runtime-macos-tools/bin/ffmpeg
   macos-publish:

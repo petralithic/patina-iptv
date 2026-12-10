@@ -18,8 +18,8 @@ is below 1.0, a minor release may change behavior.
 
 - Closed captions on North American channels (CC1 to CC4, carried in the
   video) now appear in the subtitle list and show on screen. On Android, a
-  channel lists only the caption channels it carries; on desktop, the
-  captions are listed as CC1.
+  stream lists only the caption services it carries. Updated desktop player
+  runtimes also list each detected CC1–CC4 service separately.
 - Picture in picture from the main window now floats and stays above other
   windows on Hyprland, and restores the previous layout on exit.
 - On Linux, library recovery explains when the system keyring is missing or
