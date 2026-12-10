@@ -231,6 +231,51 @@ class ClosedCaptionsTest {
         assertEquals("Español", ClosedCaptions.textLabel(declared, null))
     }
 
+    @Test
+    fun digitalCaptionsKeepTheirOwnLabelOrShowTheServiceNumber() {
+        val builder = Format.Builder().setSampleMimeType(MimeTypes.APPLICATION_CEA708)
+        assertEquals("CEA-708 1", ClosedCaptions.textLabel(builder.setAccessibilityChannel(1).build(), null))
+        assertEquals("CEA-708 3", ClosedCaptions.textLabel(builder.setAccessibilityChannel(3).build(), null))
+        assertEquals("Guide", ClosedCaptions.textLabel(builder.setLabel("Guide").build(), null))
+    }
+
+    /** Builds an ATSC caption-service descriptor with up to 31 entries. */
+    private fun captionDescriptor(vararg entries: ByteArray): ByteArray =
+        byteArrayOf(0x86.toByte(), (1 + entries.size * 6).toByte(), (0xe0 or entries.size).toByte()) +
+            entries.reduce(ByteArray::plus)
+
+    private fun captionEntry(
+        language: String,
+        type: Int,
+        flags: Int,
+    ): ByteArray = language.toByteArray(Charsets.US_ASCII) + byteArrayOf(type.toByte(), flags.toByte(), 0xff.toByte())
+
+    @Test
+    fun progressiveTsListsEachDeclaredDigitalService() {
+        val declared = captionDescriptor(captionEntry("eng", 0x81, 0x7f), captionEntry("spa", 0x83, 0x3f))
+        assertEquals(
+            TsCaptionServices(
+                listOf(DigitalCaptionService(1, "eng", true), DigitalCaptionService(3, "spa", false)),
+                offerLegacy = false,
+            ),
+            tsCaptionServices(declared),
+        )
+    }
+
+    @Test
+    fun progressiveTsOffersLegacyFallbacksForMixedAndUndeclaredStreams() {
+        val legacy = captionEntry("eng", 0x7e, 0x3f)
+        val digital = captionEntry("spa", 0x83, 0x3f)
+        assertEquals(
+            TsCaptionServices(listOf(DigitalCaptionService(3, "spa", false)), offerLegacy = true),
+            tsCaptionServices(captionDescriptor(legacy, digital)),
+        )
+        val fallback = TsCaptionServices(emptyList(), offerLegacy = true)
+        assertEquals(fallback, tsCaptionServices(byteArrayOf()))
+        assertEquals(fallback, tsCaptionServices(captionDescriptor(legacy)))
+        assertEquals(fallback, tsCaptionServices(captionDescriptor(digital).copyOf(5)))
+    }
+
     /**
      * A caption format as Media3 1.11.1's MPEG-2 `UserDataReader.createTracks`
      * (package-private) builds it: a new id, the rest copied.
