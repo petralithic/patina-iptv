@@ -378,6 +378,12 @@ fn partial_and_failed_refresh_keep_last_good_fixtures_then_complete_absence_repl
         "partial absence must retain last good event"
     );
     assert_eq!(partial.coverage, FixtureCoverage::Partial);
+    owner
+        .sports_state()
+        .fixtures
+        .visit_fresh(&window(), NOW + 60, |_| {
+            panic!("retained unobserved fixtures cannot corroborate current airings")
+        });
     assert_eq!(
         fetch(NOW + 120),
         Err(FixtureError::RateLimited(Duration::from_secs(120)))
@@ -769,7 +775,8 @@ fn espn_discovers_by_day_and_shares_only_same_league_days_and_team_directory() {
         for date in ["20261106", "20261107", "20261108"] {
             assert!(requests.iter().any(|request| {
                 request.contains(&format!(
-                    "/sports/{path}/scoreboard?dates={date}&limit=64{group} "
+                    "/sports/{path}/scoreboard?dates={date}&limit={}{group} ",
+                    if group == "&groups=50" { 128 } else { 64 }
                 ))
             }));
         }

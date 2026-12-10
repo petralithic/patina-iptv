@@ -21,6 +21,9 @@ use std::time::Duration;
 
 #[cfg(any(test, feature = "test-support"))]
 const GENERATED_PROVIDER: &str = "generated-scoreboard";
+// Full Division I basketball slates can exceed 2 MiB before normalization.
+pub(super) const COLLEGE_SCOREBOARD_BYTES: usize = 3 * 1024 * 1024;
+
 #[derive(Clone, Copy)]
 struct Namespace<'a> {
     league: &'static League,
@@ -62,7 +65,7 @@ impl ScoreboardMock {
         {
             return Err(FixtureError::Unsupported);
         }
-        let client = fixture_client(network, "Patina-Fixture-Evaluation", true)?;
+        let client = fixture_client(network, "Patina-Fixture-Evaluation", true, MAX_BODY)?;
         Ok(Self {
             origin: origin.to_owned(),
             client,
@@ -107,14 +110,15 @@ pub(super) fn fixture_client(
     network: &dyn Network,
     user_agent: &str,
     #[cfg_attr(not(debug_assertions), allow(unused_variables))] local: bool,
+    max_body: usize,
 ) -> Result<Client, FixtureError> {
     let config = NetworkConfig {
         user_agent: user_agent.into(),
         request_timeout: Duration::from_secs(3),
         read_timeout: Duration::from_secs(2),
         max_redirects: 0,
-        max_streamed_bytes: MAX_BODY as u64,
-        max_buffered_bytes: MAX_BODY,
+        max_streamed_bytes: max_body as u64,
+        max_buffered_bytes: max_body,
         allow_files: false,
         #[cfg(debug_assertions)]
         allow_private_fixture: local,
@@ -181,8 +185,8 @@ fn retry_after(value: Option<&str>, now: i64) -> u64 {
         .unwrap_or(60)
 }
 
-fn document(bytes: &[u8]) -> Result<Value, FixtureError> {
-    if bytes.len() > MAX_BODY {
+fn document(bytes: &[u8], max_body: usize) -> Result<Value, FixtureError> {
+    if bytes.len() > max_body {
         return Err(FixtureError::LimitExceeded);
     }
     serde_json::from_slice(bytes).map_err(|_| FixtureError::InvalidResponse)
@@ -209,7 +213,12 @@ pub(super) fn parse_scoreboard_for(
         league: league(&window.league().0).ok_or(FixtureError::Unsupported)?,
         provider,
     };
-    let json = document(bytes)?;
+    let max_body = if matches!(namespace.league.key, "ncaab" | "ncaawb") {
+        COLLEGE_SCOREBOARD_BYTES
+    } else {
+        MAX_BODY
+    };
+    let json = document(bytes, max_body)?;
     let rows = json["events"]
         .as_array()
         .ok_or(FixtureError::InvalidResponse)?;
@@ -471,7 +480,7 @@ pub(super) fn parse_teams_for(
     league: &'static League,
 ) -> Result<Vec<ProviderTeam>, FixtureError> {
     let namespace = Namespace { league, provider };
-    let json = document(bytes)?;
+    let json = document(bytes, MAX_BODY)?;
     let rows = json["sports"][0]["leagues"][0]["teams"]
         .as_array()
         .ok_or(FixtureError::InvalidResponse)?;
