@@ -314,7 +314,9 @@ pub(crate) fn restore(ui: nsh_core::prelude::Owner, mut kept: Kept, catalog: Rc<
     let now = crate::guide::clock::now_minute_in(&*catalog);
     let entries = entries_in(ui, &*catalog);
     let favorites = crate::guide::favorites::favorite_channels();
-    if kept.opening {
+    // The combined guide fills one playlist at a time: until the viewer
+    // picks a row, each one that loads may bring the first favorites.
+    if kept.opening || default_row {
         let favorites_first = crate::wiring::settings_wiring::read(ui)
             .choice(keys::PLAYLIST_OPENS, &Target::Global)
             == "favorites";
@@ -345,9 +347,10 @@ pub(crate) fn restore(ui: nsh_core::prelude::Owner, mut kept: Kept, catalog: Rc<
 }
 
 /// The first catalog the guide shows (at startup, or once a first
-/// playlist is added): Favorites when **The guide opens on** says so
-/// (`channels.playlist_opens`) and the playlist has favorites to list, from
-/// the top. Otherwise the list stays the usual one, All channels.
+/// playlist is added), and on the combined guide each playlist that loads
+/// before the viewer picks a row: Favorites when **The guide opens on**
+/// says so (`channels.playlist_opens`) and the playlists have favorites to
+/// list, from the top. Otherwise the list stays the usual one, All channels.
 fn opening_list(
     kept: &mut Kept,
     catalog: &dyn Schedule,

@@ -6,8 +6,9 @@
 //! - A list of favorites only (Favorites) marks no row with a star; the
 //!   other lists still do.
 //! - **The guide opens on** (`channels.playlist_opens`) Favorites opens
-//!   the guide there when the playlist has favorites, and on All channels
-//!   when it has none. By default it opens on All channels.
+//!   the guide there when the playlist has favorites (on the combined
+//!   guide, also when another playlist brings them a moment later), and on
+//!   All channels when it has none. By default it opens on All channels.
 use crate::AppHeadlessExt;
 use crate::headless::Headless;
 use crate::isolated::Home;
@@ -160,6 +161,79 @@ fn the_guide_asked_to_open_on_favorites_opens_there() {
         !app.screen()
             .matches("id:guide-ui >> label:Local B")
             .unwrap()
+    );
+}
+
+/// The combined guide fills one stored playlist at a time: its first
+/// screen can hold a playlist without any favorite while another one's
+/// favorites arrive a moment later.
+#[test]
+fn the_combined_guide_opens_on_favorites_another_playlist_brings() {
+    let Some(home) = isolated!() else { return };
+    let dir = crate::isolated::data_dir(home.path());
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut stored = Settings::new();
+    stored
+        .set("general.resume_last_channel", Value::Bool(false))
+        .unwrap();
+    let (key, value) = opens_on_favorites();
+    stored.set(key, value).unwrap();
+    std::fs::write(dir.join("settings.json"), stored.to_json_string()).unwrap();
+    let mut store = crate::isolated::open_database(dir.join("iptv.sqlite")).unwrap();
+    let mut sources = Vec::new();
+    for (name, playlist) in [
+        (
+            "Without favorites",
+            "#EXTM3U\n#EXTINF:-1 group-title=\"News\",Plain One\nhttp://example.test/p1\n",
+        ),
+        ("Synthetic rows", M3U),
+    ] {
+        let file = home.path().join(format!("{name}.m3u"));
+        std::fs::write(&file, playlist).unwrap();
+        let source = store
+            .add_source(&Source {
+                name: name.into(),
+                config: SourceConfig::M3u(M3uSourceConfig {
+                    location: SecretUrl::new(file.to_string_lossy()),
+                    user_agent: None,
+                    referrer: None,
+                    origin: None,
+                }),
+            })
+            .unwrap();
+        let m = iptv_providers::m3u::parse_m3u(playlist);
+        store
+            .replace_catalog(source, &m.groups, &m.channels.items, &[], &[])
+            .unwrap();
+        store
+            .set_source_policy(
+                source,
+                SourcePolicy {
+                    refresh_on_start: false,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        sources.push((source, m));
+    }
+    let (first, _) = &sources[0];
+    let (second, rows) = &sources[1];
+    store
+        .set_favorite(*second, &rows.channels.items[2].id, true)
+        .unwrap();
+    store.set_active_source(*first).unwrap();
+    store.set_all_playlists(true).unwrap();
+    drop(store);
+    let mut app = crate::cov_data::start();
+    // Both playlists are on screen.
+    step(app.wait_for_within("id:guide-row >> text:/Local C$/", Duration::from_secs(20)));
+    step(app.wait_for("role:grid[Favorites]"));
+    assert!(
+        !app.screen()
+            .matches("id:guide-row >> text:Plain One")
+            .unwrap(),
+        "{:?}",
+        app.screen().texts()
     );
 }
 
