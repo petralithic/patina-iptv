@@ -38,10 +38,13 @@ fn offered_store(ui: Owner) -> Option<SportsStore> {
     let store = store(ui)?;
     let window = ui.run(WindowSet::lookup);
     let viewport = ui.run(crate::kit::viewport::size);
-    (window
-        .clone()
-        .player()
-        .is_some_and(|player| player.surface() == 0)
+    let supported_host = crate::host::DESKTOP
+        || ui.run(crate::wiring::device::reported_android_form) == Some(FormFactor::Tv);
+    (supported_host
+        && window
+            .clone()
+            .player()
+            .is_some_and(|player| player.surface() == 0)
         && window
             .shared()
             .is_some_and(|shared| shared.library_catalog_shown())
@@ -139,12 +142,13 @@ fn restore_preview_mode(ui: Owner) {
 }
 
 fn enabled() -> bool {
-    let host = crate::wiring::device::host();
+    // Android reports the form factor after the app mounts. The installed
+    // store only becomes available to navigation and queries once offered.
     (cfg!(feature = "sports-hub")
         || crate::sports_ui::has_slot()
         || std::env::var_os("PATINA_SPORTS_HUB").is_some_and(|value| value == "1"))
         && !crate::host::is_tui_mode()
-        && (crate::host::DESKTOP || crate::host::ANDROID && host.form_factor == FormFactor::Tv)
+        && (crate::host::DESKTOP || crate::host::ANDROID)
 }
 
 /// Installs owner-bound Sports state only on an opted-in main window.
