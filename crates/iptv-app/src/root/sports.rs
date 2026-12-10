@@ -598,62 +598,68 @@ mod tests {
     use super::*;
     use crate::stores::{guide::GuideHooks, shared::SharedCommand};
 
+    #[component]
+    fn SportsRouteProbe() -> impl IntoElement {
+        let owner = Owner::current();
+        let shared = crate::root::shared::build_shared_store();
+        let chrome = crate::root::chrome::build_chrome_store(owner, shared.settings_facts());
+        let guide = GuideStore::new(
+            Rc::new(iptv_presentation::lists::ChannelList::new(0, Vec::new())),
+            GuideHooks::default(),
+        );
+        let viewport = crate::kit::viewport::provide(Size::new(px(1280.0), px(720.0)));
+        let window = Interval::new(0, 300).unwrap();
+        let sports = SportsStore::new(SportsHooks::default(), 120, window, window);
+        let route = SportsRoute {
+            store: sports,
+            guide,
+            chrome,
+            shared,
+            eligible: computed(eligible),
+            index: signal(None),
+        };
+        shared.apply(SharedCommand::SetLibraryCatalogShown(true));
+        let event = EventKey("generated-fixture".into());
+        sports.publish(Some(Snapshot {
+            events: vec![iptv_core::sports::Event {
+                key: event.clone(),
+                league: iptv_core::sports::LeagueKey("generated-league".into()),
+                participants: Vec::new(),
+                interval: Some(window),
+                status: iptv_core::sports::EventStatus::Live,
+                scores: None,
+            }],
+            ..Snapshot::default()
+        }));
+        sports.show();
+        assert!(route.offered() && route.visible());
+
+        viewport.set(Size::new(px(720.0), px(1280.0)));
+        assert!(!route.offered());
+        assert!(!route.open_event(&event));
+        assert!(route.search_matches("generated").is_empty());
+        assert!(!route.visible());
+        assert!(!route.restore_preview());
+
+        viewport.set(Size::new(px(1280.0), px(720.0)));
+        assert!(route.visible());
+        shared.apply(SharedCommand::SetLibraryCatalogShown(false));
+        assert!(!route.offered());
+        assert!(!route.open_event(&event));
+        assert!(route.search_matches("generated").is_empty());
+        assert!(!route.visible());
+        assert!(!route.restore_preview());
+        text("Sports route visibility verified")
+    }
+
     #[test]
     fn an_open_sports_route_is_visible_only_in_landscape_with_a_catalog() {
-        let runtime = nsh_core::element::Runtime::default();
-        let _entered = runtime.enter();
-        let (owner, ()) = nsh_core::element::create_root(|| {
-            let owner = Owner::current();
-            let shared = crate::root::shared::build_shared_store();
-            let chrome = crate::root::chrome::build_chrome_store(owner, shared.settings_facts());
-            let guide = GuideStore::new(
-                Rc::new(iptv_presentation::lists::ChannelList::new(0, Vec::new())),
-                GuideHooks::default(),
-            );
-            let viewport = crate::kit::viewport::provide(Size::new(px(1280.0), px(720.0)));
-            let window = Interval::new(0, 300).unwrap();
-            let sports = SportsStore::new(SportsHooks::default(), 120, window, window);
-            let route = SportsRoute {
-                store: sports,
-                guide,
-                chrome,
-                shared,
-                eligible: computed(eligible),
-                index: signal(None),
-            };
-            shared.apply(SharedCommand::SetLibraryCatalogShown(true));
-            let event = EventKey("generated-fixture".into());
-            sports.publish(Some(Snapshot {
-                events: vec![iptv_core::sports::Event {
-                    key: event.clone(),
-                    league: iptv_core::sports::LeagueKey("generated-league".into()),
-                    participants: Vec::new(),
-                    interval: Some(window),
-                    status: iptv_core::sports::EventStatus::Live,
-                    scores: None,
-                }],
-                ..Snapshot::default()
-            }));
-            sports.show();
-            assert!(route.offered() && route.visible());
-
-            viewport.set(Size::new(px(720.0), px(1280.0)));
-            assert!(!route.offered());
-            assert!(!route.open_event(&event));
-            assert!(route.search_matches("generated").is_empty());
-            assert!(!route.visible());
-            assert!(!route.restore_preview());
-
-            viewport.set(Size::new(px(1280.0), px(720.0)));
-            assert!(route.visible());
-            shared.apply(SharedCommand::SetLibraryCatalogShown(false));
-            assert!(!route.offered());
-            assert!(!route.open_event(&event));
-            assert!(route.search_matches("generated").is_empty());
-            assert!(!route.visible());
-            assert!(!route.restore_preview());
-        });
-        owner.dispose();
+        let mut app = crate::test_support::headless::Headless::start_controlled(
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<SportsRouteProbe>()),
+        )
+        .unwrap();
+        app.wait_for("text:Sports route visibility verified")
+            .unwrap();
     }
 
     #[test]
