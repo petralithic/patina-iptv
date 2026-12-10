@@ -156,6 +156,17 @@ impl Runtime {
         !self.recordings.is_detached()
     }
     pub fn release_viewing(&self, _surface: usize) {}
+
+    /// This host has no staged viewing transport.
+    pub fn viewing_reservation_revision(&self, _surface: usize) -> Option<u64> {
+        None
+    }
+
+    /// This host has no staged reservation to release.
+    pub fn release_viewing_revision(&self, _surface: usize, _revision: u64) -> bool {
+        false
+    }
+
     pub fn begin_viewing_recovery(&self, _surface: usize) {}
     pub fn recording_snapshot(&self) -> Vec<Job> {
         Vec::new()

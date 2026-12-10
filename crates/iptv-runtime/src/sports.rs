@@ -320,7 +320,12 @@ impl Runtime {
     /// Whether the chosen source and channel are represented in the current schedule.
     /// Availability here does not grant viewing access or prove an airing.
     pub fn sports_option_in_current_schedule(&self, choice: &SportsOption) -> bool {
-        self.sports_schedule_row(&*self.schedule(), choice).is_ok()
+        self.sports_option_current_row(choice).is_some()
+    }
+
+    /// Current schedule row for an affordance, without affirming its airing.
+    pub fn sports_option_current_row(&self, choice: &SportsOption) -> Option<usize> {
+        self.sports_schedule_row(&*self.schedule(), choice).ok()
     }
 
     fn sports_schedule_row(

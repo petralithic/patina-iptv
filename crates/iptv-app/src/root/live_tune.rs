@@ -152,6 +152,7 @@ pub(crate) fn tune_with_grant(
     group: TuneGroup,
     can_wait: bool,
 ) {
+    crate::root::sports_tune::cancel(ui);
     if let Some(epoch) = LiveTuneEpoch::of(ui) {
         epoch.advance();
     }

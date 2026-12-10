@@ -1,14 +1,13 @@
 //! Binds an admitted Sports selection to the player publication that used it.
 
-use std::rc::Rc;
-
 use iptv_core::{playback::PlaySource, sports::WatchOption};
 use iptv_guide::playback::{Resolution, ResolutionAuthority};
 use iptv_presentation::playback_health::Phase;
+use iptv_runtime::sports::SportsOption;
 use nsh_core::prelude::*;
 
 use super::{Stream, clock, target};
-use crate::{Playback, root::sports_tune::Guard};
+use crate::Playback;
 
 /// The effective provider descriptor used before the relay rewrites a source.
 /// Keep it in the playback layer, where it can be compared without exposing it
@@ -24,19 +23,29 @@ impl OpenIdentity {
     }
 }
 
+#[derive(Clone)]
+pub(super) struct SportsAttempt {
+    pub(super) choice: SportsOption,
+    pub(super) playback: Playback,
+}
+
+impl SportsAttempt {
+    pub(super) fn new(choice: SportsOption, playback: Playback) -> Self {
+        Self { choice, playback }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct AiringPlayback {
     session: u64,
-    guard: Option<Rc<Guard>>,
     identity: Option<OpenIdentity>,
-    event: Option<(WatchOption, Playback)>,
+    event: Option<SportsAttempt>,
 }
 
 impl AiringPlayback {
-    pub(super) fn start(&mut self, session: u64, guard: Option<Guard>) {
+    pub(super) fn start(&mut self, session: u64) {
         *self = Self {
             session,
-            guard: guard.map(Rc::new),
             ..Self::default()
         };
     }
@@ -47,55 +56,24 @@ impl AiringPlayback {
 
     pub(super) fn published(&mut self, session: u64, identity: Option<OpenIdentity>) {
         if self.session != session {
-            self.start(session, None);
+            self.start(session);
         }
         self.identity = identity;
-        if let Some(guard) = self.guard.take() {
-            self.event = Some(guard.published());
-        }
     }
 
-    fn guard(&self, session: u64) -> Option<Rc<Guard>> {
-        self.guard
+    pub(super) fn set_event(&mut self, attempt: SportsAttempt) {
+        self.event = Some(attempt);
+    }
+}
+
+pub(super) fn attempt(stream: Stream, session: u64) -> Option<SportsAttempt> {
+    stream.airing.with(|state| {
+        state
+            .event
             .as_ref()
-            .filter(|_| self.session == session)
+            .filter(|_| state.session == session)
             .cloned()
-    }
-}
-
-pub(super) fn check(ui: Owner, stream: Stream, surface: usize, session: u64) -> bool {
-    let guard = stream.airing.with(|airing| airing.guard(session));
-    let Some(guard) = guard else {
-        return true;
-    };
-    if target(ui, surface).is_some_and(|(channel, playback)| guard.admits(channel, playback)) {
-        return true;
-    }
-    // The selected airing fell out of eligibility while preparing its source.
-    // No retry is allowed to publish this session as a channel-only tune.
-    crate::wiring::runtime_owner::runtime().release_viewing(surface);
-    super::fail(
-        ui,
-        surface,
-        session,
-        iptv_core::playback::ErrorKind::Unavailable,
-        crate::kit::i18n::key("Channel unavailable").into(),
-    );
-    guard.rejected();
-    false
-}
-
-pub(super) fn prepared(stream: Stream, session: u64) -> Option<(PlaySource, ResolutionAuthority)> {
-    stream
-        .airing
-        .with(|airing| airing.guard(session))
-        .map(|guard| guard.source())
-}
-
-pub(super) fn reject(stream: Stream, session: u64) {
-    if let Some(guard) = stream.airing.with(|airing| airing.guard(session)) {
-        guard.rejected();
-    }
+    })
 }
 
 fn ready_session(stream: Stream) -> Option<u64> {
@@ -114,19 +92,21 @@ pub(crate) fn sports_event_playing(ui: Owner, option: &WatchOption) -> Option<Pl
     let session = ready_session(stream)?;
     let (_, mode) = target(ui, 0)?;
     stream.airing.with(|state| {
-        let (current, playback) = state.event.as_ref()?;
-        (state.session == session && same_event(current, option) && mode == *playback)
-            .then_some(*playback)
+        let event = state.event.as_ref()?;
+        (state.session == session
+            && same_event(&event.choice.option, option)
+            && mode == event.playback)
+            .then_some(event.playback)
     })
 }
 
-pub(crate) fn mark_sports_event(ui: Owner, option: WatchOption, playback: Playback) {
+pub(crate) fn mark_sports_event(ui: Owner, choice: SportsOption, playback: Playback) {
     if let Some(player) = crate::root::player::try_player(ui) {
         let stream = player.main();
         if let Some(session) = ready_session(stream) {
             stream.airing.with(|state| {
                 if state.session == session {
-                    state.event = Some((option, playback));
+                    state.set_event(SportsAttempt::new(choice, playback));
                 }
             });
         }
@@ -177,10 +157,9 @@ pub(crate) fn can_reuse_sports(
             }
             // An async portal locator can produce a different stream on the
             // next request. Only promote the already verified event/session.
-            Some(Resolution::StalkerLink(_)) | None => state
-                .event
-                .as_ref()
-                .is_some_and(|(current, mode)| *mode == playback && same_event(current, option)),
+            Some(Resolution::StalkerLink(_)) | None => state.event.as_ref().is_some_and(|event| {
+                event.playback == playback && same_event(&event.choice.option, option)
+            }),
             Some(Resolution::Unavailable(_)) => false,
         }
     })

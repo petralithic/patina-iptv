@@ -48,7 +48,7 @@ mod recover;
 pub(crate) mod resume;
 pub(crate) mod watch_time;
 
-use airing::{AiringPlayback, OpenIdentity};
+use airing::{AiringPlayback, OpenIdentity, SportsAttempt};
 pub(crate) use airing::{can_reuse_sports, mark_sports_event, sports_event_playing};
 use recover::{fail, watch_stall};
 pub use recover::{failed, on_error, on_state, retry, retry_surface, surface_failed};
@@ -111,6 +111,33 @@ pub(crate) fn start_secondary_admitted(owner: Owner, channel: usize) {
     }
 }
 
+pub(crate) fn main_session(ui: Owner) -> Option<u64> {
+    Some(
+        crate::root::player::try_player(ui)?
+            .main()
+            .health
+            .try_get()?
+            .session(),
+    )
+}
+
+/// The staged reservation may have retired an upstream input under a
+/// one-stream limit. Keep the previous selection and reauthorize its transport.
+pub(crate) fn restore_after_sports_stage(ui: Owner, previous: u64) {
+    let Some(player) = crate::root::player::try_player(ui) else {
+        return;
+    };
+    let stream = player.main();
+    if !stream.is_current(previous) {
+        return;
+    }
+    if airing::attempt(stream, previous).is_some() {
+        recover::retry_surface(ui, 0);
+    } else {
+        reauthorize(ui, 0, source_allowed(ui, player, 0));
+    }
+}
+
 /// Starts an already-admitted channel on the main player surface.
 pub(crate) fn start_main_admitted(
     owner: Owner,
@@ -122,27 +149,56 @@ pub(crate) fn start_main_admitted(
     start_main(owner, channel, playback, group, reset_browse, None);
 }
 
-/// Starts an admitted Sports airing on the existing main player.
+/// The verified airing and the transport already prepared for its commit.
+pub(crate) struct PreparedSports {
+    pub(crate) choice: iptv_runtime::sports::SportsOption,
+    pub(crate) source: PlaySource,
+    pub(crate) input: PlaySource,
+    pub(crate) authority: iptv_guide::playback::ResolutionAuthority,
+}
+
+/// Commits a prepared Sports airing on the existing main player.
 pub(crate) fn start_sports_admitted(
     owner: Owner,
     channel: usize,
     playback: Playback,
-    group: TuneGroup,
-    guard: crate::root::sports_tune::Guard,
+    prepared: PreparedSports,
 ) {
     start_main(
         owner,
         channel,
         playback,
-        group,
+        TuneGroup::Current,
         || {
             crate::root::guide::command(
                 owner,
                 crate::root::guide::GuideCommand::ResetBrowsePlayback,
             )
         },
-        Some(guard),
+        Some(prepared),
     );
+}
+
+/// Starts a freshly admitted Sports tile without touching the main player.
+pub(crate) fn start_sports_tile(
+    ui: Owner,
+    surface: usize,
+    channel: usize,
+    prepared: PreparedSports,
+) {
+    let Some(player) = crate::root::player::try_player(ui) else {
+        return;
+    };
+    let stream = player.stream(surface);
+    let now = crate::root::shared::now_ms(ui);
+    let mut session = 0;
+    stream
+        .health
+        .update(|health| session = health.start(true, now));
+    stream.channel.set(Some(channel));
+    stream.key.set(runtime().schedule().channel_key(channel));
+    stream.airing.with(|airing| airing.start(session));
+    commit_sports_source(ui, player, surface, session, Playback::Live, prepared);
 }
 
 fn start_main(
@@ -151,7 +207,7 @@ fn start_main(
     playback: Playback,
     group: TuneGroup,
     reset_browse: impl FnOnce(),
-    guard: Option<crate::root::sports_tune::Guard>,
+    prepared: Option<PreparedSports>,
 ) {
     use crate::root::player::{PlayerCommand, command};
     #[cfg(test)]
@@ -186,7 +242,7 @@ fn start_main(
     command(owner, PlayerCommand::SetPaused(false));
     #[cfg(test)]
     observe(owner, StartPhase::ChannelPublished);
-    start(&owner, channel, group, guard);
+    start(&owner, channel, group, prepared);
     #[cfg(test)]
     observe(owner, StartPhase::PlayerStarted);
 }
@@ -551,12 +607,7 @@ fn real_schedule(s: &Rc<dyn Schedule>) -> Option<&EpgSchedule> {
 
 /// Called by [`Ui::play`] after it set `channel` playing and the playback:
 /// opens the stream with a fresh health session.
-fn start(
-    ui: &Owner,
-    channel: usize,
-    group: TuneGroup,
-    guard: Option<crate::root::sports_tune::Guard>,
-) {
+fn start(ui: &Owner, channel: usize, group: TuneGroup, prepared: Option<PreparedSports>) {
     let ui = *ui;
     let live = crate::root::player::playback_untracked(ui) == Playback::Live;
     let now = crate::root::shared::now_ms(ui);
@@ -564,7 +615,7 @@ fn start(
     let player = crate::root::player::player(ui);
     let main = player.main();
     main.health.update(|h| session = h.start(live, now));
-    main.airing.with(|airing| airing.start(session, guard));
+    main.airing.with(|airing| airing.start(session));
     player.manual_tune();
     let key = crate::wiring::runtime_owner::schedule().channel_key(channel);
     main.key.set(key.clone());
@@ -622,7 +673,39 @@ fn start(
             crate::root::shared::apply(ui, crate::root::shared::SharedCommand::BumpListVersion);
         }
     }
-    open(ui, 0, session);
+    if let Some(prepared) = prepared {
+        let playback = crate::root::player::playback_untracked(ui);
+        commit_sports_source(ui, player, 0, session, playback, prepared);
+    } else {
+        open(ui, 0, session);
+    }
+}
+
+fn commit_sports_source(
+    ui: Owner,
+    player: Player,
+    surface: usize,
+    session: u64,
+    playback: Playback,
+    prepared: PreparedSports,
+) {
+    let stream = player.stream(surface);
+    let identity = OpenIdentity::new(prepared.authority, prepared.input);
+    stream.airing.with(|airing| {
+        airing.set_event(SportsAttempt::new(prepared.choice, playback));
+    });
+    stream
+        .viewing_owner
+        .with(|slot| *slot.borrow_mut() = Some(runtime()));
+    stream.resume_ms.set(None);
+    publish_source(
+        ui,
+        player,
+        surface,
+        session,
+        prepared.source,
+        Some(identity),
+    );
 }
 
 /// An explicit Play or Pause is idempotent on every host. The play bar uses
@@ -1010,6 +1093,14 @@ pub(crate) fn reauthorize(ui: nsh_core::prelude::Owner, surface: usize, allowed:
         );
         return;
     }
+    if surface == 0
+        && let Some(attempt) = airing::attempt(stream, stream.health.get_untracked().session())
+    {
+        if !crate::root::sports_tune::staged_on_main(ui) {
+            crate::root::sports_tune::retry(ui, surface, attempt.choice, attempt.playback);
+        }
+        return;
+    }
     let mut session = None;
     stream
         .health
@@ -1031,8 +1122,7 @@ fn open(ui: nsh_core::prelude::Owner, surface: usize, session: u64) {
         return;
     };
     let stream = native_player.stream(surface);
-    if !ui.is_live() || !stream.is_current(session) || !airing::check(ui, stream, surface, session)
-    {
+    if !ui.is_live() || !stream.is_current(session) {
         return;
     }
     #[cfg(feature = "test-support")]
@@ -1124,7 +1214,6 @@ fn open(ui: nsh_core::prelude::Owner, surface: usize, session: u64) {
             if allowed {
                 open_allowed(ui, native_player, surface, session);
             } else {
-                airing::reject(stream, session);
                 stop_surface(ui, surface);
             }
         };
@@ -1218,9 +1307,6 @@ fn open_early_resume(ui: Owner, player: Player, surface: usize, session: u64) {
 
 fn open_allowed(ui: Owner, player: Player, surface: usize, session: u64) {
     let stream = player.stream(surface);
-    if !airing::check(ui, stream, surface, session) {
-        return;
-    }
     if open_recorded(ui, player, surface, session) {
         return;
     }
@@ -1242,10 +1328,6 @@ fn open_allowed(ui: Owner, player: Player, surface: usize, session: u64) {
             ErrorKind::Http(429),
             crate::kit::i18n::tr("Provider connection reserved for recording").into(),
         );
-        return;
-    }
-    if let Some((source, authority)) = airing::prepared(stream, session) {
-        load_authorized(ui, surface, session, source, Some(authority));
         return;
     }
     let schedule = crate::wiring::runtime_owner::schedule();
@@ -1508,8 +1590,7 @@ fn load_authorized(
         return;
     };
     let stream = player.stream(surface);
-    if !ui.is_live() || !stream.is_current(session) || !airing::check(ui, stream, surface, session)
-    {
+    if !ui.is_live() || !stream.is_current(session) {
         return;
     }
     let may_probe = stream
@@ -1690,9 +1771,6 @@ fn publish_source(
     let stream = player.stream(surface);
     if !ui.is_live() || !stream.is_current(session) {
         log::debug!(target: "iptv_app::source_publication", "prepared source superseded");
-        return;
-    }
-    if !airing::check(ui, stream, surface, session) {
         return;
     }
     if !source_allowed(ui, player, surface) {
