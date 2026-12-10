@@ -6,6 +6,7 @@ short form, and [docs/architecture.md](docs/architecture.md) explains how the
 code is laid out and why.
 The [subsystem ownership and validation map](docs/development.md) locates
 the domain owner, adapter and nearest checks for a proposed change.
+[Feature recipes](docs/recipes.md) walk through common changes.
 
 ## Set up
 

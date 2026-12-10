@@ -731,6 +731,8 @@ and [two-root tests](../crates/iptv-app/tests/app/two_roots.rs).
 
 ### Where a change in the shell goes
 
+[Feature recipes](recipes.md) walk through common changes from code to tests.
+
 | To | Edit |
 | --- | --- |
 | Change what a screen draws | Its view file. |
