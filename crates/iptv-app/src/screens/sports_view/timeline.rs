@@ -18,7 +18,7 @@ use crate::kit::sports_words::{event_time, sport_title};
 use crate::stores::sports::{Pane, SportsStore, artwork::TeamArtwork};
 use crate::theme::BRIGHT_TEXT;
 
-const TEAM_WIDTH: f32 = 198.0;
+const TEAM_WIDTH: f32 = 344.0;
 const MINUTE: i64 = 60;
 const VIEW_SECONDS: f32 = 4.0 * 60.0 * 60.0;
 const TICK_STEP: i64 = 30 * MINUTE;
