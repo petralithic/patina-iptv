@@ -90,6 +90,7 @@ export function Guide(props: { snapshot: GuideSnapshot; onAction: (action: Guide
   const plotHeight = computed(() => props.snapshot.rows.reduce((height, row) => height + rowHeight(row), 0));
   const horizontal = signal<ScrollRef | undefined>(undefined);
   const vertical = signal<ScrollRef | undefined>(undefined);
+  const plotLaidOut = signal(false);
   const offset = signal({ left: 0, top: 0 });
   let lastScrollId: string | undefined;
 
@@ -97,7 +98,8 @@ export function Guide(props: { snapshot: GuideSnapshot; onAction: (action: Guide
     const target = props.snapshot.scrollTo;
     const timeline = horizontal();
     const lanes = vertical();
-    if (target && timeline && lanes && target.id !== lastScrollId) {
+    // Scroll refs can exist before the native plot has scrollable bounds.
+    if (plotLaidOut() && target && timeline && lanes && target.id !== lastScrollId) {
       lastScrollId = target.id;
       timeline.scrollTo({ x: target.left, animated: false });
       lanes.scrollTo({ y: target.top, animated: false });
@@ -303,7 +305,10 @@ export function Guide(props: { snapshot: GuideSnapshot; onAction: (action: Guide
             onScroll={event => reportScroll(event.offset.x, offset().top)}
             style={{ flex: 1, minWidth: 0, height: plotHeight() }}
           >
-            <View style={{ width: props.snapshot.timelineWidth, height: plotHeight(), position: "relative" }}>
+            <View
+              onLayout={({ bounds }) => plotLaidOut.set(bounds.size.width > 0 && bounds.size.height > 0)}
+              style={{ width: props.snapshot.timelineWidth, height: plotHeight(), position: "relative" }}
+            >
               <Each of={props.snapshot.rows} key={row => row.id}>
                 {(row) => (
                   <View style={{ height: rowHeight(row()), position: "relative" }}>
