@@ -28,6 +28,7 @@ fn fixture(id: &str, start: i64) -> fixtures::FixtureRecord {
             status: EventStatus::Scheduled,
             scores: None,
         },
+        matchup_names: Vec::new(),
         event_label: None,
         roles: Vec::new(),
         season: None,

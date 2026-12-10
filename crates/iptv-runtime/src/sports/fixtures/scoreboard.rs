@@ -350,6 +350,10 @@ fn normalize(
         .iter()
         .flat_map(|participant| participant.logos.iter().cloned())
         .collect();
+    let matchup_names = participants
+        .iter()
+        .map(|participant| participant.names.clone())
+        .collect();
     let participants = participants
         .into_iter()
         .map(|participant| participant.team)
@@ -364,6 +368,7 @@ fn normalize(
             status,
             scores,
         },
+        matchup_names,
         event_label,
         roles,
         season,
@@ -445,6 +450,7 @@ fn broadcasts(competition: &Value) -> Vec<BroadcastOffer> {
 pub struct ProviderTeam {
     /// Provider-scoped discovery identity and safe display text.
     pub team: Team,
+    pub(super) names: Vec<String>,
     /// Candidate marks needing their own rights and network policy.
     pub logos: Vec<LogoCandidate>,
 }
@@ -486,6 +492,7 @@ pub(super) fn parse_teams_for(
 
 struct Participant {
     team: Team,
+    names: Vec<String>,
     logos: Vec<LogoCandidate>,
     role: Role,
     score: Option<u16>,
@@ -504,6 +511,7 @@ fn participant(value: &Value, namespace: Namespace<'_>) -> Option<Participant> {
     };
     Some(Participant {
         team: provider.team,
+        names: provider.names,
         logos: provider.logos,
         role,
         score,
@@ -515,7 +523,9 @@ fn provider_team(value: &Value, namespace: Namespace<'_>) -> Option<ProviderTeam
     let short = label(&value["shortDisplayName"]);
     let name = label(&value["displayName"]).or(short)?;
     #[cfg(feature = "native")]
-    let canonical = if namespace.provider == super::espn::PROVIDER {
+    let canonical = if namespace.provider == super::espn::PROVIDER
+        && !matches!(namespace.league.key, "nhl" | "mlb")
+    {
         let identify = |name| super::super::directory::team_from_name(namespace.league.key, name);
         match (identify(name), short.and_then(identify)) {
             (Some(full), Some(alias)) if full.key != alias.key => None,
@@ -568,7 +578,15 @@ fn provider_team(value: &Value, namespace: Namespace<'_>) -> Option<ProviderTeam
                 .flat_map(char::to_uppercase)
                 .collect()
         });
+    let mut names = ["displayName", "shortDisplayName", "location", "name"]
+        .iter()
+        .filter_map(|field| label(&value[*field]))
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    names.sort_unstable();
+    names.dedup();
     Some(ProviderTeam {
+        names,
         team: canonical.unwrap_or(Team {
             key,
             name: name.to_owned(),

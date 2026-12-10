@@ -5,7 +5,7 @@ use iptv_core::sports::{EventStatus, FixtureRef, Team, TeamKey};
 use iptv_library::inspection::{SportsDismissal, SportsFixtureApproval};
 use std::collections::{BTreeMap, BTreeSet};
 
-mod automatic;
+pub(super) mod automatic;
 pub(super) mod broadcasters;
 mod display;
 
@@ -133,8 +133,10 @@ pub(super) fn project(snapshot: &mut SportsSnapshot, fixtures: fixtures::Observa
             .iter()
             .filter_map(|option| {
                 let proof = option.proof().ok()?;
-                (proof.initially_confirmed && proof.fresh_until.is_some_and(|until| now < until))
-                    .then_some((&proof.dismissal, option))
+                (proof.fixture.as_ref().is_none_or(|fixture| !fixture.direct)
+                    && proof.initially_confirmed
+                    && proof.fresh_until.is_some_and(|until| now < until))
+                .then_some((&proof.dismissal, option))
             })
             .collect();
         let reviewed = snapshot.fixture_approvals.iter().filter(|approval| {

@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
-const MAX_CACHED_WINDOWS: usize = 12;
+const MAX_CACHED_WINDOWS: usize = super::MAX_LEAGUES * 2;
 const MAX_IN_FLIGHT: usize = 2;
 const MAX_WAITERS: usize = 16;
 const SCHEDULE_TTL: i64 = 15 * 60;
@@ -177,6 +177,39 @@ impl Cache {
 
     pub(in crate::sports) fn get(&self, window: &FixtureWindow, now: i64) -> FixtureSnapshot {
         self.0.borrow().snapshot(window, now)
+    }
+
+    pub(in crate::sports) fn visit_fresh(
+        &self,
+        window: &FixtureWindow,
+        now: i64,
+        mut visit: impl FnMut(&FixtureRecord),
+    ) {
+        let state = self.0.borrow();
+        if !state.consent
+            || state.denied
+            || state
+                .provider
+                .as_ref()
+                .is_none_or(|provider| !provider.supports(window.league()))
+        {
+            return;
+        }
+        let Some(entry) = state.cache.get(window).filter(|entry| {
+            !entry.degraded && (0..entry.ttl()).contains(&now.saturating_sub(entry.fetched_at))
+        }) else {
+            return;
+        };
+        for cached in entry.records.values() {
+            let ttl = if cached.record.event.status == EventStatus::Live {
+                LIVE_TTL
+            } else {
+                SCHEDULE_TTL
+            };
+            if (0..ttl).contains(&now.saturating_sub(cached.observed_at)) {
+                visit(&cached.record);
+            }
+        }
     }
 
     fn admit(&self, window: FixtureWindow, now: i64) -> Load {

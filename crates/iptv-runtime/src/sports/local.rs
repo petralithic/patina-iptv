@@ -1,5 +1,9 @@
 //! Converts one accepted guide snapshot into local Sports events and exact choices.
-use super::{GuideCoverage, LocalProof, SportsOption, SportsSnapshot, directory};
+use super::{
+    FixtureProof, GuideCoverage, LocalProof, SportsOption, SportsSnapshot, directory,
+    fixture_links::automatic,
+    retrieval::{Match, Retrieval},
+};
 use crate::inspection::{
     InspectionError, InspectionResult, SportsAiring, SportsChannel, SportsDismissal,
     SportsEvidence, sports_observation_key,
@@ -7,16 +11,18 @@ use crate::inspection::{
 use iptv_core::live::Identity;
 use iptv_core::sports::{
     Access, AiringIdentity, AiringKind, Event, EventKey, EventStatus, Evidence, Interval,
-    StationTrust, TimingTrust, WatchOption, WatchStatus, classify, leagues::league,
+    StationTrust, TimingTrust, WatchOption, WatchStatus, classify, classify_fixture_airing,
+    leagues::league,
 };
 use std::collections::BTreeMap;
 
 const MAX_DISCOVERY: usize = 2_000;
 
-pub(super) fn project<E>(
+pub(super) fn project_with_fixtures<E>(
     evidence: SportsEvidence,
     window: Interval,
     now: i64,
+    retrieval: &Retrieval<'_>,
     mut dismissed: impl FnMut(&SportsDismissal) -> Result<bool, E>,
 ) -> Result<(SportsSnapshot, Vec<SportsChannel>), E> {
     let coverage = if evidence.complete {
@@ -36,15 +42,77 @@ pub(super) fn project<E>(
         let Some(airing_interval) = Interval::new(airing.from, airing.to) else {
             continue;
         };
-        let Some((event, kind)) = from_guide(&airing, airing_interval, now) else {
-            continue;
+        let local = from_guide(&airing, airing_interval, now);
+        let found = retrieval.find(
+            &airing.title,
+            &airing.category,
+            airing.station_name.as_deref().unwrap_or_default(),
+            airing.from,
+        );
+        let (event, kind, fixture) = match found {
+            Match::Unique(record) => {
+                let kind = fixture_airing_kind(&airing);
+                if matches!(
+                    kind,
+                    AiringKind::Replay | AiringKind::Studio | AiringKind::Placeholder
+                ) {
+                    continue;
+                }
+                let ([first, second], Some(kickoff)) =
+                    (record.event.participants.as_slice(), record.event.interval)
+                else {
+                    continue;
+                };
+                let legacy = local.filter(|(event, local_kind)| {
+                    *local_kind == AiringKind::FirstRun
+                        && kind == AiringKind::FirstRun
+                        && automatic::applies(record)
+                        && automatic::kickoff_matches(airing.from, kickoff.start())
+                        && automatic::local_pair(event) == automatic::canonical_teams(record)
+                });
+                let proof = FixtureProof {
+                    identity: record.identity.clone(),
+                    window,
+                    category: airing.category.clone(),
+                    station: airing.station_name.clone().unwrap_or_default(),
+                    event: record.event.key.clone(),
+                    kickoff,
+                    teams: [first.key.clone(), second.key.clone()],
+                    direct: legacy.is_none(),
+                };
+                // Keep the persisted linkage path for independently proven guide airings.
+                let (event, kind) = legacy.unwrap_or_else(|| (record.event.clone(), kind));
+                (event, kind, Some(proof))
+            }
+            Match::Abstain => {
+                let Some((event, _)) = local else {
+                    continue;
+                };
+                (event, AiringKind::Unknown, None)
+            }
+            Match::Unknown => {
+                let Some((event, kind)) = local else {
+                    continue;
+                };
+                (event, kind, None)
+            }
         };
         if snapshot.options.len() >= MAX_DISCOVERY {
             snapshot.coverage = GuideCoverage::Unknown;
             break;
         }
-        let option = option(&event, kind, airing, airing_interval, now, &mut dismissed)?;
-        insert(&mut events, event);
+        if fixture.as_ref().is_none_or(|proof| !proof.direct) {
+            insert(&mut events, event.clone());
+        }
+        let option = option(
+            &event,
+            kind,
+            airing,
+            airing_interval,
+            now,
+            fixture,
+            &mut dismissed,
+        )?;
         snapshot.options.push(option);
     }
     for channel in evidence.channels.iter().filter(|channel| channel.unlisted) {
@@ -144,16 +212,37 @@ fn insert(events: &mut BTreeMap<EventKey, Event>, event: Event) {
     }
 }
 
-fn from_guide(airing: &SportsAiring, interval: Interval, now: i64) -> Option<(Event, AiringKind)> {
-    let listing = directory::parse(&airing.title, &airing.category, airing.broadcast)?;
-    if matches!(listing.kind, AiringKind::Replay | AiringKind::Studio) {
-        return None;
-    }
+fn is_placeholder(airing: &SportsAiring) -> bool {
     let title = iptv_search::fold(&airing.title);
     let same_title = |name: &str| title == iptv_search::fold(name);
-    let kind = if same_title(&airing.channel_name)
-        || airing.station_name.as_deref().is_some_and(same_title)
-    {
+    same_title(&airing.channel_name) || airing.station_name.as_deref().is_some_and(same_title)
+}
+
+fn fixture_airing_kind(airing: &SportsAiring) -> AiringKind {
+    let title = directory::fold_matchup(&airing.title);
+    let kind = directory::airing_kind(directory::strip_title_markers(&title), airing.broadcast);
+    if is_placeholder(airing) {
+        AiringKind::Placeholder
+    } else if matches!(kind, AiringKind::Unknown | AiringKind::FirstRun) {
+        if airing.title.contains(['•', '∙', '·']) {
+            AiringKind::Unknown
+        } else {
+            AiringKind::FirstRun
+        }
+    } else {
+        kind
+    }
+}
+
+fn from_guide(airing: &SportsAiring, interval: Interval, now: i64) -> Option<(Event, AiringKind)> {
+    let listing = directory::parse(&airing.title, &airing.category, airing.broadcast)?;
+    if matches!(
+        listing.kind,
+        AiringKind::Replay | AiringKind::Studio | AiringKind::Placeholder
+    ) {
+        return None;
+    }
+    let kind = if is_placeholder(airing) {
         AiringKind::Placeholder
     } else {
         listing.kind
@@ -217,8 +306,9 @@ fn decision(
     kind: AiringKind,
     airing: &SportsAiring,
     window: Interval,
-    dismissed: bool,
+    access: Access,
     now: i64,
+    classify: fn(&Event, &Evidence, i64) -> WatchStatus,
 ) -> WatchOption {
     let identity = match event.participants.as_slice() {
         [first, second] => AiringIdentity::Participants {
@@ -253,11 +343,7 @@ fn decision(
             TimingTrust::Inferred
         },
         fresh_until: airing.fresh_until,
-        access: if dismissed {
-            Access::Restricted
-        } else {
-            Access::Eligible
-        },
+        access,
     };
     evidence.option.status = classify(event, &evidence, now);
     evidence.option
@@ -287,6 +373,7 @@ fn option<E>(
     airing: SportsAiring,
     window: Interval,
     now: i64,
+    fixture: Option<FixtureProof>,
     dismissed: impl FnOnce(&SportsDismissal) -> Result<bool, E>,
 ) -> Result<SportsOption, E> {
     let dismissal = SportsDismissal {
@@ -296,10 +383,24 @@ fn option<E>(
         revision: airing.revision.clone(),
     };
     let dismissed = dismissed(&dismissal)?;
-    let option = decision(event, kind, &airing, window, dismissed, now);
-    let initially_confirmed = option.status == WatchStatus::Confirmed
-        || dismissed
-            && decision(event, kind, &airing, window, false, now).status == WatchStatus::Confirmed;
+    let classify = if fixture.as_ref().is_some_and(|proof| proof.direct) {
+        classify_fixture_airing
+    } else {
+        classify
+    };
+    let mut option = decision(
+        event,
+        kind,
+        &airing,
+        window,
+        Access::Eligible,
+        now,
+        classify,
+    );
+    let initially_confirmed = option.status == WatchStatus::Confirmed;
+    if dismissed {
+        option.status = WatchStatus::Restricted;
+    }
     Ok(SportsOption {
         option,
         source_name: airing.source_name,
@@ -309,6 +410,7 @@ fn option<E>(
             title: airing.title,
             airing: window,
             event: event.clone(),
+            fixture,
             fresh_until: airing.fresh_until,
             initially_confirmed,
         }),
@@ -332,12 +434,30 @@ pub(super) fn recheck(
     }) else {
         return Err(InspectionError::StaleEvidence);
     };
-    let Some((event, kind)) =
-        from_guide(&airing, proof.airing, now).filter(|(event, _)| event.key == proof.event.key)
-    else {
-        return Err(InspectionError::StaleEvidence);
+    let access = if dismissed {
+        Access::Restricted
+    } else {
+        Access::Eligible
     };
-    let value = decision(&event, kind, &airing, proof.airing, dismissed, now);
+    let value = if proof.fixture.as_ref().is_some_and(|fixture| fixture.direct) {
+        let kind = fixture_airing_kind(&airing);
+        decision(
+            &proof.event,
+            kind,
+            &airing,
+            proof.airing,
+            access,
+            now,
+            classify_fixture_airing,
+        )
+    } else {
+        let Some((event, kind)) = from_guide(&airing, proof.airing, now)
+            .filter(|(event, _)| event.key == proof.event.key)
+        else {
+            return Err(InspectionError::StaleEvidence);
+        };
+        decision(&event, kind, &airing, proof.airing, access, now, classify)
+    };
     if value.status == WatchStatus::Confirmed
         && let Some(until) = airing.fresh_until
     {

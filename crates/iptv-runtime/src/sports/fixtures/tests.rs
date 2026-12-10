@@ -605,6 +605,14 @@ fn espn_discovers_by_day_and_shares_only_same_league_days_and_team_directory() {
         ("premier-league", "soccer/eng.1", ""),
         ("champions-league", "soccer/uefa.champions", ""),
         ("world-cup", "soccer/fifa.world", ""),
+        ("ncaab", "basketball/mens-college-basketball", "&groups=50"),
+        (
+            "ncaawb",
+            "basketball/womens-college-basketball",
+            "&groups=50",
+        ),
+        ("europa-league", "soccer/uefa.europa", ""),
+        ("conference-league", "soccer/uefa.europa.conf", ""),
     ];
     let (directory, owner, _executor) = runtime();
     let adapter = super::espn::Espn::for_loopback(

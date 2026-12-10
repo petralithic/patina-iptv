@@ -6,7 +6,7 @@ use iptv_core::sports::{
 use iptv_epg::Broadcast;
 
 pub(super) const OTHER: &str = "other-sports";
-const MATCH_SEPARATORS: &[&str] = &[" at ", " versus ", " vs ", " v "];
+pub(super) const MATCH_SEPARATORS: &[&str] = &[" at ", " versus ", " vs ", " v "];
 
 /// Stable grid extents keep changes to a broadcast's actual finish out of cell geometry.
 pub(super) fn nominal_interval(league_key: &LeagueKey, kickoff: i64) -> Option<Interval> {
@@ -82,6 +82,16 @@ fn teams(key: &str) -> impl Iterator<Item = Entry> {
     teams
 }
 
+// The NHL and MLB fixture keys were already used by saved follows before
+// these leagues gained local directories. Use those same identities offline.
+fn team_prefix(league: &str) -> String {
+    match league {
+        "nhl" => "fixture:espn:hockey:nhl:".to_owned(),
+        "mlb" => "fixture:espn:baseball:mlb:".to_owned(),
+        _ => format!("{league}:"),
+    }
+}
+
 fn team(league: &str, text: &str) -> Option<Team> {
     let mut matches = teams(league).filter(|entry| {
         text == iptv_search::fold(entry.name)
@@ -96,7 +106,7 @@ fn team(league: &str, text: &str) -> Option<Team> {
         return None;
     }
     Some(Team {
-        key: TeamKey(format!("{league}:{}", value.key)),
+        key: TeamKey(format!("{}{}", team_prefix(league), value.key)),
         name: value.name.to_owned(),
         initials: value.initials.to_owned(),
     })
@@ -116,7 +126,7 @@ fn without_slot_number(body: &str) -> &str {
 
 /// Exact team names printed on a named event slot, including leagues without local aliases.
 pub(super) fn slot_team_names(label: &str) -> Option<[String; 2]> {
-    let title = iptv_search::fold(label);
+    let title = fold_matchup(label);
     let body = title_league(&title).map_or(title.as_str(), |(_, body)| without_slot_number(body));
     let (left, right) = MATCH_SEPARATORS
         .iter()
@@ -130,7 +140,7 @@ pub(super) fn slot_team_names(label: &str) -> Option<[String; 2]> {
 }
 
 pub(super) fn channel_listing(name: &str) -> Option<Listing> {
-    let folded = iptv_search::fold(name);
+    let folded = fold_matchup(name);
     if !MATCH_SEPARATORS
         .iter()
         .any(|&separator| folded.contains(separator))
@@ -167,9 +177,8 @@ pub(super) fn alias_words(league_key: &LeagueKey, participants: &[Team]) -> Vec<
     for participant in participants {
         words.extend(iptv_search::tokens(&participant.name));
         words.extend(iptv_search::tokens(&participant.initials));
-        if let Some((league, key)) = participant.key.0.split_once(':')
-            && league == league_key.0
-            && let Some(entry) = teams(league).find(|entry| entry.key == key)
+        if let Some(key) = participant.key.0.strip_prefix(&team_prefix(&league_key.0))
+            && let Some(entry) = teams(&league_key.0).find(|entry| entry.key == key)
         {
             for alias in entry.aliases.split('|').filter(|alias| !alias.is_empty()) {
                 words.extend(iptv_search::tokens(alias));
@@ -185,7 +194,7 @@ pub(super) struct Listing {
     pub kind: AiringKind,
 }
 
-fn title_league(title: &str) -> Option<(&'static League, &str)> {
+pub(super) fn title_league(title: &str) -> Option<(&'static League, &str)> {
     LEAGUES.iter().find_map(|league| {
         league.aliases.iter().find_map(|alias| {
             title.strip_prefix(alias).and_then(|suffix| {
@@ -195,7 +204,10 @@ fn title_league(title: &str) -> Option<(&'static League, &str)> {
     })
 }
 
-fn league_and_body<'a>(title: &'a str, category: &str) -> Option<(&'static str, &'a str)> {
+pub(super) fn league_and_body<'a>(
+    title: &'a str,
+    category: &str,
+) -> Option<(&'static str, &'a str)> {
     if let Some((league, body)) = title_league(title) {
         // A conflicting, explicitly named league cannot identify a game.
         if LEAGUES
@@ -224,40 +236,11 @@ pub(super) fn is_sports_listing(title: &str, category: &str) -> bool {
 }
 
 pub(super) fn parse(title: &str, category: &str, broadcast: Broadcast) -> Option<Listing> {
-    let title = iptv_search::fold(title);
+    let title = fold_matchup(title);
     let category = iptv_search::fold(category);
-    let (league, body) = league_and_body(&title, &category)?;
-    let explicitly_live = body.starts_with("live ") || body.ends_with(" live");
-    let kind = if broadcast == Broadcast::PreviouslyShown
-        || has_word(
-            &title,
-            &["replay", "repeat", "encore", "classic", "tape", "delayed"],
-        ) {
-        AiringKind::Replay
-    } else if has_word(
-        &title,
-        &[
-            "highlight",
-            "highlights",
-            "pregame",
-            "postgame",
-            "preview",
-            "recap",
-            "studio",
-            "analysis",
-            "countdown",
-        ],
-    ) || title.contains("pre game")
-        || title.contains("post game")
-    {
-        AiringKind::Studio
-    } else if broadcast == Broadcast::Live || explicitly_live {
-        AiringKind::FirstRun
-    } else {
-        AiringKind::Unknown
-    };
-    let body = body.strip_prefix("live ").unwrap_or(body);
-    let body = body.strip_suffix(" live").unwrap_or(body);
+    let (league, body) = league_and_body(strip_title_markers(&title), &category)?;
+    let kind = airing_kind(&title, broadcast);
+    let body = strip_title_markers(body);
     let pair = MATCH_SEPARATORS.iter().find_map(|&separator| {
         let (left, right) = body.split_once(separator)?;
         let away = team(league, left)?;
@@ -274,6 +257,83 @@ pub(super) fn parse(title: &str, category: &str, broadcast: Broadcast) -> Option
         },
         teams,
     })
+}
+
+pub(super) fn fold_matchup(text: &str) -> String {
+    iptv_search::fold(
+        &text
+            .replace('@', " at ")
+            .replace(" - ", " vs ")
+            .replace(" – ", " vs ")
+            .replace(" — ", " vs "),
+    )
+}
+
+pub(super) fn strip_title_markers(mut title: &str) -> &str {
+    while let Some(next) = title
+        .strip_prefix("live ")
+        .or_else(|| title.strip_prefix("new "))
+        .or_else(|| title.strip_suffix(" live"))
+        .or_else(|| title.strip_suffix(" new"))
+    {
+        title = next;
+    }
+    title
+}
+
+pub(super) fn airing_kind(title: &str, broadcast: Broadcast) -> AiringKind {
+    if broadcast == Broadcast::PreviouslyShown
+        || has_word(
+            title,
+            &["replay", "repeat", "encore", "classic", "tape", "delayed"],
+        )
+    {
+        AiringKind::Replay
+    } else if has_word(
+        title,
+        &[
+            "highlight",
+            "highlights",
+            "pregame",
+            "postgame",
+            "preview",
+            "recap",
+            "studio",
+            "analysis",
+            "countdown",
+        ],
+    ) || title.contains("pre game")
+        || title.contains("post game")
+    {
+        AiringKind::Studio
+    } else if [
+        "no game",
+        "no event",
+        "next game",
+        "next event",
+        "todays event has ended",
+        "today s event has ended",
+        "signing off",
+        "off air",
+        "to be announced",
+        "no information",
+        "no program",
+    ]
+    .iter()
+    .any(|prefix| {
+        title == *prefix
+            || title
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with(' '))
+    }) || title == "tba"
+    {
+        AiringKind::Placeholder
+    } else if broadcast == Broadcast::Live || title.starts_with("live ") || title.ends_with(" live")
+    {
+        AiringKind::FirstRun
+    } else {
+        AiringKind::Unknown
+    }
 }
 
 fn has_word(title: &str, words: &[&str]) -> bool {

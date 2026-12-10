@@ -20,7 +20,7 @@ const INCARNATION: &str = "corpus-lineup-incarnation";
 const MIN_EXAMPLES_PER_LABEL: usize = 24;
 const MIN_RECOVERY_PERCENT: usize = 90;
 // The matcher lane turns this on after it passes the frozen corpus.
-const ENFORCE_QUALITY_GATE: bool = false;
+const ENFORCE_QUALITY_GATE: bool = true;
 
 struct Case<'a> {
     id: &'a str,
@@ -251,14 +251,11 @@ fn fixture_record(
     home: &str,
     window: Interval,
 ) -> fixtures::FixtureRecord {
-    // The frozen corpus can be scored before every league ships. Use an
-    // existing team shape for normalization until that catalog entry exists.
-    let parser_league = if league(league_key).is_some() {
-        league_key
-    } else {
-        "nba"
-    };
-    let scope = fixtures::FixtureWindow::new(LeagueKey(parser_league.into()), window).unwrap();
+    assert!(
+        league(league_key).is_some(),
+        "no catalog entry for {league_key}"
+    );
+    let scope = fixtures::FixtureWindow::new(LeagueKey(league_key.into()), window).unwrap();
     let date = timestamp(kickoff);
     let data = json!({
         "events": [{
@@ -328,10 +325,12 @@ fn frozen_corpus_reports_matching_quality() {
             .iter()
             .map(|record| record.event.key.clone())
             .collect();
-        let (mut snapshot, channels) = local::project(case.evidence(now), window, now, |_| {
-            Ok::<_, Infallible>(false)
-        })
-        .unwrap();
+        let retrieval = super::retrieval::Retrieval::new(observed.fresh_records());
+        let (mut snapshot, channels) =
+            local::project_with_fixtures(case.evidence(now), window, now, &retrieval, |_| {
+                Ok::<_, Infallible>(false)
+            })
+            .unwrap();
         let games = fixture_links::broadcasters::games(&observed, now);
         let hints = fixture_links::broadcasters::collect(games, &channels, &snapshot.options);
         // Mirror a successful owner ledger write before publishing the fixture links.

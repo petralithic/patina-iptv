@@ -1,0 +1,275 @@
+//! Find the unique schedule candidate for the two sides named by a guide listing.
+
+use super::{directory, fixtures::FixtureRecord};
+use iptv_core::sports::{EventStatus, leagues::league};
+use std::collections::{BTreeMap, BTreeSet};
+
+const EARLY_SECONDS: i64 = 90 * 60;
+const LATE_SECONDS: i64 = 30 * 60;
+
+struct Scheduled<'a> {
+    record: &'a FixtureRecord,
+    kickoff: i64,
+    names: [BTreeSet<String>; 2],
+}
+
+pub(super) struct Retrieval<'a> {
+    schedule: Vec<Scheduled<'a>>,
+    by_name: BTreeMap<String, Vec<usize>>,
+}
+
+pub(super) enum Match<'a> {
+    /// No fixture in the schedule explains this title.
+    Unknown,
+    /// The names occur in the schedule, but cannot establish a unique current game.
+    Abstain,
+    /// Both names and scope agree with one fixture.
+    Unique(&'a FixtureRecord),
+}
+
+impl<'a> Retrieval<'a> {
+    pub(super) fn new(records: impl IntoIterator<Item = &'a FixtureRecord>) -> Self {
+        let mut schedule = Vec::new();
+        let mut by_name = BTreeMap::<String, Vec<usize>>::new();
+        for record in records {
+            let [first, second] = record.event.participants.as_slice() else {
+                continue;
+            };
+            let Some(interval) = record.event.interval else {
+                continue;
+            };
+            if first.key == second.key {
+                continue;
+            }
+            let names = [first, second].map(|team| {
+                let index = usize::from(team.key == second.key);
+                record
+                    .matchup_names
+                    .get(index)
+                    .into_iter()
+                    .flatten()
+                    .map(String::as_str)
+                    .chain(std::iter::once(team.name.as_str()))
+                    .flat_map(|name| name_variants(name, &record.event.league.0))
+                    .collect::<BTreeSet<_>>()
+            });
+            for name in names[0].union(&names[1]) {
+                by_name
+                    .entry(name.clone())
+                    .or_default()
+                    .push(schedule.len());
+            }
+            schedule.push(Scheduled {
+                record,
+                kickoff: interval.start(),
+                names,
+            });
+        }
+        Self { schedule, by_name }
+    }
+
+    pub(super) fn may_retain(&self, title: &str, category: &str) -> bool {
+        !self.by_name.is_empty()
+            && Matchup::new(title, category)
+                .pairs()
+                .any(|(first, second)| self.pair(first, second).next().is_some())
+    }
+
+    pub(super) fn find(&self, title: &str, category: &str, station: &str, start: i64) -> Match<'a> {
+        let matchup = Matchup::new(title, category);
+        let channel = iptv_search::fold(station);
+        let channel_gender = gender(&channel);
+        let title_gender = gender(&matchup.scope);
+        let mut matching = None;
+        let mut pair_seen = false;
+        for (first, second) in matchup.pairs() {
+            for game in self.pair(first, second) {
+                pair_seen = true;
+                let key = game.record.event.league.0.as_str();
+                if matchup.league.is_some_and(|hint| hint != key)
+                    || [channel_gender, title_gender]
+                        .into_iter()
+                        .flatten()
+                        .any(|hint| matches!(key, "ncaab" | "ncaawb") && hint != key)
+                    || !(game.kickoff.saturating_sub(EARLY_SECONDS)
+                        ..=game.kickoff.saturating_add(LATE_SECONDS))
+                        .contains(&start)
+                {
+                    continue;
+                }
+                if matches!(
+                    game.record.event.status,
+                    EventStatus::Canceled | EventStatus::Postponed | EventStatus::Unknown
+                ) {
+                    return Match::Abstain;
+                }
+                if matching
+                    .is_some_and(|prior: &FixtureRecord| prior.identity != game.record.identity)
+                {
+                    return Match::Abstain;
+                }
+                matching = Some(game.record);
+            }
+        }
+        match matching {
+            Some(record) => Match::Unique(record),
+            None if pair_seen => Match::Abstain,
+            None => Match::Unknown,
+        }
+    }
+
+    fn pair<'b>(
+        &'b self,
+        first: &'b str,
+        second: &'b str,
+    ) -> impl Iterator<Item = &'b Scheduled<'a>> {
+        self.by_name
+            .get(first)
+            .into_iter()
+            .flatten()
+            .map(|index| &self.schedule[*index])
+            .filter(move |game| {
+                // A surface shared by both participants cannot distinguish them.
+                let [left, right] = &game.names;
+                first != second
+                    && ((left.contains(first)
+                        && !right.contains(first)
+                        && right.contains(second)
+                        && !left.contains(second))
+                        || (right.contains(first)
+                            && !left.contains(first)
+                            && left.contains(second)
+                            && !right.contains(second)))
+            })
+    }
+}
+
+struct Matchup {
+    scope: String,
+    bodies: Vec<String>,
+    league: Option<&'static str>,
+}
+
+impl Matchup {
+    fn new(title: &str, category: &str) -> Self {
+        let scope = directory::fold_matchup(title);
+        let context = iptv_search::fold(category);
+        let league = directory::league_and_body(directory::strip_title_markers(&scope), &context)
+            .and_then(|(key, _)| {
+                // Generic sports categories leave league unknown. Conflicting
+                // named categories and titles exclude all fixture candidates.
+                (key != directory::OTHER
+                    || directory::title_league(directory::strip_title_markers(&scope)).is_some())
+                .then_some(key)
+            });
+        let bodies = title
+            .split(['•', '∙', '·'])
+            .map(|segment| {
+                let folded = directory::fold_matchup(segment);
+                let trimmed = directory::strip_title_markers(&folded);
+                if let Some((_, body)) = directory::title_league(trimmed) {
+                    return body.to_owned();
+                }
+                if let Some((_, body)) = segment.split_once(':') {
+                    let body = directory::fold_matchup(body);
+                    if directory::MATCH_SEPARATORS
+                        .iter()
+                        .any(|sep| body.contains(sep))
+                    {
+                        return body;
+                    }
+                }
+                directory::fold_matchup(&segment.replace(" : ", " vs "))
+            })
+            .collect();
+        Self {
+            scope: format!("{scope} {context}"),
+            bodies,
+            league,
+        }
+    }
+
+    fn pairs(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.bodies.iter().flat_map(|body| {
+            let body = directory::strip_title_markers(body);
+            directory::MATCH_SEPARATORS
+                .iter()
+                .filter_map(move |separator| body.split_once(separator))
+                .filter(|(left, right)| !left.is_empty() && !right.is_empty())
+        })
+    }
+}
+
+fn gender(folded: &str) -> Option<&'static str> {
+    let words: Vec<_> = folded.split_whitespace().collect();
+    if words
+        .iter()
+        .any(|word| matches!(*word, "women" | "womens" | "ncaaw" | "ncaawb"))
+    {
+        Some("ncaawb")
+    } else if words
+        .iter()
+        .any(|word| matches!(*word, "men" | "mens" | "ncaam" | "ncaab"))
+    {
+        Some("ncaab")
+    } else {
+        None
+    }
+}
+
+fn name_variants(raw: &str, league_key: &str) -> Vec<String> {
+    let mut names = Vec::with_capacity(4);
+    for source in std::iter::once(raw).chain(without_qualifier(raw)) {
+        let name = iptv_search::fold(source);
+        if name.is_empty() {
+            continue;
+        }
+        let words: Vec<_> = name.split_whitespace().collect();
+        if matches!(league_key, "ncaab" | "ncaawb" | "ncaaf")
+            && words
+                .iter()
+                .skip(1)
+                .any(|word| matches!(*word, "st" | "state"))
+        {
+            let alternative = words
+                .iter()
+                .enumerate()
+                .map(|(index, &word)| match (index, word) {
+                    (1.., "st") => "state",
+                    (1.., "state") => "st",
+                    _ => word,
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            names.push(alternative);
+        }
+        if league(league_key)
+            .and_then(|league| league.espn)
+            .is_some_and(|espn| espn.sport == "soccer")
+        {
+            let club = |word: &str| {
+                matches!(
+                    word,
+                    "fc" | "cf" | "afc" | "ac" | "sc" | "sk" | "aif" | "fk" | "sv" | "if" | "bk"
+                )
+            };
+            let first = words.iter().position(|word| !club(word));
+            let last = words.iter().rposition(|word| !club(word));
+            if let Some((first, last)) = first.zip(last) {
+                names.push(words[first..=last].join(" "));
+            }
+        }
+        names.push(name);
+    }
+    names
+}
+
+fn without_qualifier(name: &str) -> Option<&str> {
+    let (start, end) = name.split_once(['(', '['])?;
+    let (qualifier, tail) = end.split_once([')', ']'])?;
+    // The schedule uses short state and regional abbreviations within names.
+    (qualifier.len() <= 3
+        && qualifier.bytes().all(|byte| byte.is_ascii_uppercase())
+        && tail.trim().is_empty())
+    .then_some(start.trim_end())
+}

@@ -61,6 +61,7 @@ fn option(channel: &str, event: Event) -> SportsOption {
             title: String::new(),
             airing: interval,
             event,
+            fixture: None,
             fresh_until: Some(25_000),
             initially_confirmed: true,
         }),
@@ -87,6 +88,7 @@ fn reversed_local_feeds_keep_scores_bound_to_team_identity() {
     let fixture = fixtures::FixtureRecord {
         identity: identity.clone(),
         event: imported,
+        matchup_names: Vec::new(),
         event_label: None,
         roles: Vec::new(),
         season: None,
@@ -179,6 +181,7 @@ fn team_artwork_prefers_the_scoreboard_and_usable_variants_across_records() {
             event: event.into(),
         },
         event: game(event, ["local-a", "local-b"]),
+        matchup_names: Vec::new(),
         event_label: None,
         roles: Vec::new(),
         season: None,

@@ -7,7 +7,8 @@ pub mod leagues;
 pub mod reminders;
 
 pub use evidence::{
-    Access, AiringIdentity, AiringKind, Evidence, StationTrust, TimingTrust, classify,
+    Access, AiringIdentity, AiringKind, Evidence, FIXTURE_AIRING_TOLERANCE_SECONDS, StationTrust,
+    TimingTrust, classify, classify_fixture_airing,
 };
 
 /// Patina's identity for one fixture, stable across verified corrections.

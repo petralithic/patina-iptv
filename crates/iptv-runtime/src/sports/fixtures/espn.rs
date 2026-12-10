@@ -429,9 +429,14 @@ impl FixtureProvider for Espn {
                     self.state().team_directory(configured.key)
                 };
                 for record in &mut records {
-                    for participant in &mut record.event.participants {
+                    for (index, participant) in record.event.participants.iter_mut().enumerate() {
                         if let Some(team) = teams.get(&participant.key) {
                             *participant = team.team.clone();
+                            if let Some(names) = record.matchup_names.get_mut(index) {
+                                names.extend(team.names.iter().cloned());
+                                names.sort_unstable();
+                                names.dedup();
+                            }
                             record.directory_logos.extend(team.logos.iter().cloned());
                         }
                     }

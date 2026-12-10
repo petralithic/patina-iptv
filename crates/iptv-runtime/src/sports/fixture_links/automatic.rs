@@ -1,16 +1,17 @@
 //! Positive ESPN observations matched against independently verified local airings.
 
 use super::{SportsFixtureApproval, SportsOption, directory, fixtures};
-use iptv_core::sports::{Event, EventKey, EventStatus, TeamKey, WatchStatus};
+use iptv_core::sports::{
+    Event, EventKey, EventStatus, FIXTURE_AIRING_TOLERANCE_SECONDS, TeamKey, WatchStatus,
+};
 use iptv_library::inspection::SportsFixtureRef;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const REVISION: &str = "auto-espn-v1";
-const KICKOFF_TOLERANCE: u64 = 10 * 60;
 
 type Pair = [TeamKey; 2];
 
-pub(super) fn applies(record: &fixtures::FixtureRecord) -> bool {
+pub(in crate::sports) fn applies(record: &fixtures::FixtureRecord) -> bool {
     let Some(endpoint) =
         fixtures::espn_league(&record.event.league.0).and_then(|league| league.espn)
     else {
@@ -26,11 +27,11 @@ pub(super) fn applies(record: &fixtures::FixtureRecord) -> bool {
         && record.event.interval.is_some()
 }
 
-pub(super) fn kickoff_matches(first: i64, second: i64) -> bool {
-    first.abs_diff(second) <= KICKOFF_TOLERANCE
+pub(in crate::sports) fn kickoff_matches(first: i64, second: i64) -> bool {
+    first.abs_diff(second) <= FIXTURE_AIRING_TOLERANCE_SECONDS
 }
 
-pub(super) fn local_pair(event: &Event) -> Option<Pair> {
+pub(in crate::sports) fn local_pair(event: &Event) -> Option<Pair> {
     let [first, second] = event.participants.as_slice() else {
         return None;
     };
@@ -43,7 +44,7 @@ fn sorted(mut keys: Pair) -> Pair {
     keys
 }
 
-pub(super) fn canonical_teams(record: &fixtures::FixtureRecord) -> Option<Pair> {
+pub(in crate::sports) fn canonical_teams(record: &fixtures::FixtureRecord) -> Option<Pair> {
     let [first, second] = record.event.participants.as_slice() else {
         return None;
     };
@@ -72,6 +73,7 @@ pub(super) fn approvals<'a>(
     let mut local = BTreeMap::<Pair, Vec<&SportsOption>>::new();
     for option in options {
         if let Ok(proof) = option.proof()
+            && proof.fixture.as_ref().is_none_or(|fixture| !fixture.direct)
             && proof.initially_confirmed
             && proof.fresh_until.is_some_and(|until| now < until)
             && let Some(pair) = local_pair(&proof.event)

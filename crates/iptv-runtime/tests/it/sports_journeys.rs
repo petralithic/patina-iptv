@@ -813,6 +813,7 @@ fn espn_broadcasters_suggest_eligible_lineup_feeds_without_watch_authority() {
             status: EventStatus::Live,
             scores: None,
         },
+        matchup_names: Vec::new(),
         event_label: None,
         roles: Vec::new(),
         season: None,
@@ -1016,6 +1017,7 @@ fn verify_partial_espn_fixture(
             status: EventStatus::Live,
             scores: Some([7, 12]),
         },
+        matchup_names: Vec::new(),
         event_label: None,
         roles: Vec::new(),
         season: None,
@@ -1139,7 +1141,15 @@ fn verify_partial_espn_fixture(
 
     let second = fixture("generated-second", 180);
     let second_key = second.event.key.clone();
+    let previous = corroborated.options[0].clone();
     publish_fixtures(&app.owner, vec![first, second]);
+    assert!(matches!(
+        block_on(
+            app.owner
+                .revalidate_sports(previous, now, InspectionControl::default())
+        ),
+        Err(InspectionError::StaleEvidence)
+    ));
     let ambiguous = app.query(now);
     assert_eq!(ambiguous.links.canonical(&remote_key), Some(&remote_key));
     assert_eq!(ambiguous.links.canonical(&second_key), Some(&second_key));
@@ -1148,9 +1158,12 @@ fn verify_partial_espn_fixture(
             choice.option.event == remote_key || choice.option.event == second_key
         })
     );
-    assert!(ambiguous.options.iter().any(|choice| {
-        choice.option.event == local_key && choice.option.status == WatchStatus::Confirmed
-    }));
+    assert!(
+        ambiguous
+            .options
+            .iter()
+            .all(|choice| { choice.option.status != WatchStatus::Confirmed })
+    );
 }
 
 #[test]
@@ -1212,6 +1225,7 @@ fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
             status: EventStatus::Live,
             scores: Some([3, 0]),
         },
+        matchup_names: Vec::new(),
         event_label: None,
         roles: vec![Role::Away, Role::Home],
         season: None,
@@ -1412,4 +1426,136 @@ fn broadcast_end_changes_leave_event_geometry_unchanged_and_invalidate_the_exact
         )),
         Err(InspectionError::StaleEvidence)
     ));
+}
+#[test]
+fn fixture_retrieval_rechecks_the_stored_listing_and_fresh_schedule() {
+    use chrono::{DateTime, Utc};
+    use iptv_core::sports::LeagueKey;
+    use iptv_runtime::sports::fixtures::{
+        FixtureConsent, FixtureCoverage, FixtureWindow, SyntheticProvider, parse_scoreboard,
+    };
+    use serde_json::json;
+
+    let mut app = App::new();
+    let kickoff = NOW + 15 * 60;
+    let airing_start = kickoff - 12 * 60;
+    let airing_end = NOW + 2 * HOUR;
+    let now = kickoff + 60;
+    let title = "Copperville @ Brine County";
+    let filler = "Next Game: Copperville @ Brine County";
+    app.publish(
+        &[
+            (ARENA[0], airing_start, Some(airing_end), title),
+            (ARENA[1], airing_start, Some(airing_end), filler),
+        ],
+        [MatchKind::TvgId; 2],
+        NOW,
+    );
+
+    let scope = FixtureWindow::new(
+        LeagueKey("nba".into()),
+        Interval::new(NOW, airing_end).unwrap(),
+    )
+    .unwrap();
+    let fixture = |id: &str, minutes: i64| {
+        let date = DateTime::<Utc>::from_timestamp(kickoff + minutes * 60, 0)
+            .unwrap()
+            .to_rfc3339();
+        let document = json!({
+            "events": [{
+                "id": id,
+                "date": date,
+                "status": { "type": { "state": "in" } },
+                "competitions": [{
+                    "id": id,
+                    "competitors": [
+                        {
+                            "homeAway": "away",
+                            "team": {
+                                "id": "generated-copper",
+                                "displayName": "Copperville Badgers",
+                                "location": "Copperville"
+                            }
+                        },
+                        {
+                            "homeAway": "home",
+                            "team": {
+                                "id": "generated-brine",
+                                "displayName": "Brine County Herons",
+                                "location": "Brine County"
+                            }
+                        }
+                    ]
+                }]
+            }]
+        });
+        let mut result = parse_scoreboard(document.to_string().as_bytes(), &scope).unwrap();
+        assert_eq!(result.records.len(), 1);
+        let mut record = result.records.pop().unwrap();
+        record.identity.provider = "espn".into();
+        record
+    };
+    let first = fixture("generated-first", 0);
+    let first_key = first.event.key.clone();
+    let duplicate = fixture("generated-second", 4);
+    let second_key = duplicate.event.key.clone();
+    let publish_fixtures = |owner: &Runtime, records| {
+        owner.set_synthetic_sports_provider(Some(Arc::new(SyntheticProvider::new(
+            records,
+            FixtureCoverage::Complete,
+        ))));
+        owner.set_sports_fixtures_visible(true);
+        owner.set_sports_fixture_consent(FixtureConsent::OptedIn);
+        block_on(owner.refresh_sports_fixtures(scope.clone(), now)).unwrap();
+    };
+
+    publish_fixtures(&app.owner, vec![first.clone()]);
+    let snapshot = app.query(now);
+    let event = snapshot.links.canonical(&first_key).unwrap_or(&first_key);
+    let confirmed: Vec<_> = snapshot
+        .options
+        .iter()
+        .filter(|choice| choice.option.status == WatchStatus::Confirmed)
+        .collect();
+    let [choice] = confirmed.as_slice() else {
+        panic!("expected one legitimate confirmation, got {confirmed:?}");
+    };
+    assert_eq!(&choice.option.event, event);
+    assert_eq!(choice.option.channel.channel, ARENA[0]);
+    assert_eq!(
+        choice.option.airing,
+        Interval::new(airing_start, airing_end).unwrap()
+    );
+    let admitted = block_on(app.owner.revalidate_sports(
+        (*choice).clone(),
+        now,
+        InspectionControl::default(),
+    ))
+    .unwrap();
+    assert!(app.owner.sports_live_row(&admitted, now).is_ok());
+
+    // A new fixture introduces ambiguity while the same guide is still shown.
+    publish_fixtures(&app.owner, vec![first, duplicate]);
+    assert!(matches!(
+        app.owner.sports_live_row(&admitted, now),
+        Err(InspectionError::StaleEvidence)
+    ));
+    assert!(matches!(
+        block_on(
+            app.owner
+                .revalidate_sports((*choice).clone(), now, InspectionControl::default(),)
+        ),
+        Err(InspectionError::StaleEvidence)
+    ));
+    let ambiguous = app.query(now);
+    for key in [first_key, second_key] {
+        let event = ambiguous.links.canonical(&key).unwrap_or(&key);
+        assert!(ambiguous.events.iter().any(|game| &game.key == event));
+    }
+    assert!(
+        ambiguous
+            .options
+            .iter()
+            .all(|choice| choice.option.status != WatchStatus::Confirmed)
+    );
 }
