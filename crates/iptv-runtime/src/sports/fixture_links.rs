@@ -162,38 +162,38 @@ pub(super) fn project(
         let canonical = links
             .canonical(&fixture_event.key)
             .unwrap_or(&fixture_event.key);
-        if let Some(local) = events.get_mut(canonical) {
-            if let Some(approvals) = published_mappings.get(&record.identity)
-                && let Some((pair, _)) = approvals
-                    .iter()
-                    .find(|(_, option)| &option.option.event == canonical)
-            {
-                local.scores = scores_in_local_order(&record, pair, &local.participants);
-                for (pair, option) in approvals {
-                    if links.canonical(&option.option.event) == Some(canonical)
-                        && let Ok(proof) = option.proof()
-                        && same_teams(&local.participants, &proof.event.participants)
-                    {
-                        for team in &proof.event.participants {
-                            if let Some((_, key)) =
-                                pair.iter().find(|(local, _)| *local == team.key.0)
-                            {
-                                add_artwork_link(&mut artwork_links, &team.key, key);
-                            }
+        if let Some(approvals) = published_mappings.get(&record.identity)
+            && let Some((pair, _)) = approvals
+                .iter()
+                .find(|(_, option)| &option.option.event == canonical)
+            && let Some(local) = events.get_mut(canonical)
+        {
+            local.scores = scores_in_local_order(&record, pair, &local.participants);
+            for (pair, option) in approvals {
+                if links.canonical(&option.option.event) == Some(canonical)
+                    && let Ok(proof) = option.proof()
+                    && same_teams(&local.participants, &proof.event.participants)
+                {
+                    for team in &proof.event.participants {
+                        if let Some((_, key)) = pair.iter().find(|(local, _)| *local == team.key.0)
+                        {
+                            add_artwork_link(&mut artwork_links, &team.key, key);
                         }
                     }
                 }
-                snapshot.fixture_events.insert(canonical.clone());
-                snapshot
-                    .search
-                    .entry(canonical.clone())
-                    .or_default()
-                    .extend(directory::alias_words(
-                        &fixture_event.league,
-                        &fixture_event.participants,
-                    ));
             }
-        } else {
+            snapshot.fixture_events.insert(canonical.clone());
+            snapshot
+                .search
+                .entry(canonical.clone())
+                .or_default()
+                .extend(directory::alias_words(
+                    &fixture_event.league,
+                    &fixture_event.participants,
+                ));
+        } else if let std::collections::btree_map::Entry::Vacant(entry) =
+            events.entry(fixture_event.key.clone())
+        {
             let mut event = record.event;
             if fixture_team_ids::is_nba_source(&record.identity, &event.league) {
                 for team in &mut event.participants {
@@ -204,7 +204,7 @@ pub(super) fn project(
                 }
             }
             snapshot.fixture_events.insert(event.key.clone());
-            events.insert(event.key.clone(), event);
+            entry.insert(event);
         }
     }
     for option in &mut snapshot.options {
