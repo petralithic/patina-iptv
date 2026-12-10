@@ -1307,10 +1307,10 @@ fn the_strips_clear_asks_for_the_settings_pin() {
 }
 
 /// "Recently watched strip" bound to a key on a device that is not a TV
-/// (the action is offered everywhere) acts as OK there: a tablet's
-/// controls, no strip.
+/// (a binding made on a TV) does nothing there: the key keeps its own
+/// meaning, Ch+ zaps, and no strip opens (#770).
 #[test]
-fn the_strip_action_shows_the_controls_off_a_tv() {
+fn the_strip_action_leaves_a_key_its_own_meaning_off_a_tv() {
     let Some(home) = tv_isolated!() else { return };
     let (mut fixture, lifetime, _) = remote_with(
         home,
@@ -1320,7 +1320,7 @@ fn the_strip_action_shows_the_controls_off_a_tv() {
                 keys::KEY_OVERRIDES.as_str(),
                 Value::KeyBindings(vec![KeyBinding::new(
                     Some("player"),
-                    "green",
+                    "channel_up",
                     PressKind::Short,
                     "show_recent",
                 )]),
@@ -1331,11 +1331,14 @@ fn the_strip_action_shows_the_controls_off_a_tv() {
     );
     let app = &mut fixture.app;
     first_channel_fullscreen(app, &lifetime);
-    step(app.remote_tap(RemoteKey::Green));
-    step(app.run_for(Duration::from_millis(500)));
-    assert!(shows(app, "id:player-controls"), "the tablet's controls");
+    step(app.remote_tap(RemoteKey::ChannelUp));
+    step(app.run_for(Duration::from_millis(300)));
+    step(app.wait_outside("Ch+ zaps", Duration::from_secs(5), || {
+        iptv_app::player_opens(0) > 1
+    }));
     assert!(!shows(app, "id:recent-strip"), "no strip off a TV");
     assert_eq!(logged("recent strip: open"), 0);
+    assert_eq!(logged("action=Some(ShowRecent)"), 0);
 }
 
 /// Info over full-screen video shows the info card alone; again, or over
@@ -1366,6 +1369,133 @@ fn info_again_opens_the_programs_details_and_closes_them() {
     step(app.back());
     step(app.wait_for_gone(DETAILS, Duration::from_secs(2)));
     assert_eq!(iptv_app::player_opens(0), 1);
+    persistent(app, &lifetime, player);
+}
+
+/// A hold bound to Program details over the video (#770) closes them as it
+/// opened them: in the details its press waits to tell a tap from a hold
+/// too, so neither the hold nor its tap's own action (Record records
+/// there) runs at once.
+#[test]
+fn a_held_program_details_key_closes_them_without_acting_in_them() {
+    const DETAILS: &str = "id:description-scroll >> text:/\\S/";
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, player) = tv(home, |settings| {
+        settings
+            .set(
+                keys::KEY_OVERRIDES.as_str(),
+                Value::KeyBindings(vec![KeyBinding::new(
+                    Some("player"),
+                    "record",
+                    PressKind::Long,
+                    "show_details",
+                )]),
+            )
+            .unwrap();
+    });
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+    let records = logged("action=Some(Record)");
+    hold(app, RemoteKey::Record, 700, true);
+    step(app.wait_for(DETAILS));
+    hold(app, RemoteKey::Record, 700, true);
+    step(app.wait_for_gone(DETAILS, Duration::from_secs(2)));
+    step(app.run_for(Duration::from_millis(300)));
+    assert!(!shows(app, DETAILS), "the hold's repeats opened them again");
+    assert_eq!(
+        logged("action=Some(Record)"),
+        records,
+        "the hold recorded in the details"
+    );
+    persistent(app, &lifetime, player);
+}
+
+/// A key bound to the strip or to Program details is theirs until it goes
+/// up once it opened or closed them: held, its repeats do not act in what
+/// now has the keys (Ch+ would zap under the strip).
+#[test]
+fn a_held_strip_or_details_key_does_nothing_more_until_released() {
+    const DETAILS: &str = "id:description-scroll >> text:/\\S/";
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, player) = tv_with(
+        home,
+        |settings| {
+            settings
+                .set(
+                    keys::KEY_OVERRIDES.as_str(),
+                    Value::KeyBindings(vec![
+                        KeyBinding::new(
+                            Some("player"),
+                            "channel_up",
+                            PressKind::Short,
+                            "show_recent",
+                        ),
+                        KeyBinding::new(Some("player"), "record", PressKind::Short, "show_details"),
+                    ]),
+                )
+                .unwrap();
+        },
+        watched_c_then_b,
+    );
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+    let zaps = logged("action=Some(ChannelUp)");
+    hold(app, RemoteKey::ChannelUp, 700, true);
+    step(app.run_for(Duration::from_millis(500)));
+    assert!(shows(app, "id:recent-strip"));
+    assert_eq!(
+        logged("action=Some(ChannelUp)"),
+        zaps,
+        "the held key's repeats zapped under the strip"
+    );
+    assert_eq!(iptv_app::player_opens(0), 1);
+    step(app.back());
+    step(app.wait_for_gone("id:play-bar-layer", Duration::from_secs(2)));
+
+    let records = logged("action=Some(Record)");
+    step(app.remote_tap(RemoteKey::Record));
+    step(app.wait_for(DETAILS));
+    hold(app, RemoteKey::Record, 700, true);
+    step(app.wait_for_gone(DETAILS, Duration::from_secs(2)));
+    step(app.run_for(Duration::from_millis(300)));
+    assert!(!shows(app, DETAILS), "the hold opened them again");
+    assert_eq!(logged("action=Some(Record)"), records);
+    persistent(app, &lifetime, player);
+}
+
+/// Over the info card Info showed, Hold OK opens the play bar, as it does
+/// over the play bar: the strip is for the video alone (#770).
+#[test]
+fn hold_ok_over_the_info_card_opens_the_play_bar_not_the_strip() {
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, player) = tv_with(home, |_| {}, watched_c_then_b);
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+    step(app.remote_tap(RemoteKey::Info));
+    step(app.wait_for("id:player-card"));
+    hold(app, RemoteKey::Ok, 700, true);
+    step(app.run_for(Duration::from_millis(100)));
+    assert!(!shows(app, "id:recent-strip"), "the strip over the card");
+    assert!(selected(app, "play-bar-play-pause"), "the play bar");
+    assert_eq!(logged("recent strip: open"), 0);
+    persistent(app, &lifetime, player);
+}
+
+/// Info over the strip is Info's first press, the info card: the strip is
+/// not the play bar, over which Info opens the program's details (#770).
+#[test]
+fn info_over_the_strip_shows_the_info_card_not_the_details() {
+    const DETAILS: &str = "id:description-scroll >> text:/\\S/";
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, player) = tv_with(home, |_| {}, watched_c_then_b);
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+    hold(app, RemoteKey::Ok, 700, true);
+    assert!(shows(app, "id:recent-strip"));
+    step(app.remote_tap(RemoteKey::Info));
+    step(app.run_for(Duration::from_millis(300)));
+    assert!(!shows(app, DETAILS), "one Info press opened the details");
+    step(app.wait_for("id:player-card"));
     persistent(app, &lifetime, player);
 }
 

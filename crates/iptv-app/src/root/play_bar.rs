@@ -679,10 +679,13 @@ pub(crate) fn key(
     let coord = PlayBarCoord(owner);
     // The program's details, as the bar's Program details button opens
     // and closes them (#770): a key bound to them, or Info again over what
-    // Info showed first (the info card alone) or over the bar. Over video
-    // only: the keymap offers them in the player's contexts.
-    let info_again =
-        action == Action::ShowInfo && !repeat && (bar_shown || coord.panels().info_by_key());
+    // Info showed first (the info card alone) or over the bar, not the
+    // strip in its place. Over video only: the keymap offers them in the
+    // player's contexts.
+    let strip = store(owner).is_some_and(PlayBarStore::strip_open_untracked);
+    let info_again = action == Action::ShowInfo
+        && !repeat
+        && ((bar_shown && !strip) || coord.panels().info_by_key());
     if (action == Action::ShowDetails || info_again)
         && untracked(|| coord.enabled(Control::Details))
     {
@@ -690,11 +693,15 @@ pub(crate) fn key(
         return true;
     }
     // A TV's Long OK over live video: the recently watched strip in the
-    // bar's place. Elsewhere (a replay, video on demand, any device but a
-    // TV, where a key bound to it acts as OK) it falls through to the play
-    // bar (`player_keys`).
+    // bar's place. Over the info card, a replay or video on demand it
+    // falls through to the play bar (`player_keys`), as Hold OK was.
+    // (Off a TV the keymap never resolves it.)
     if action == Action::ShowRecent
         && nsh_core::prelude::idiom() == nsh_core::platform::Idiom::Tv
+        && !matches!(
+            coord.panels().shown,
+            iptv_presentation::panels::Shown::Info | iptv_presentation::panels::Shown::Card
+        )
         && store(owner).is_some_and(PlayBarStore::strip_offered_untracked)
     {
         log::info!("iptv recent strip: open");
@@ -721,7 +728,6 @@ pub(crate) fn key(
         coord.command(PlayBarCommand::Used);
         return true;
     }
-    let strip = store(owner).is_some_and(PlayBarStore::strip_open_untracked);
     match action {
         Action::MoveLeft | Action::MoveRight if strip => {
             coord.command(PlayBarCommand::MoveStrip(if action == Action::MoveRight {

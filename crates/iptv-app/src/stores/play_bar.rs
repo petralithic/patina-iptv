@@ -10,7 +10,7 @@ use iptv_presentation::capabilities::Reason;
 use iptv_presentation::play_bar::Control;
 use iptv_presentation::play_bar::PlayBar;
 use iptv_presentation::play_bar::layout::Arrangement as Layout;
-use iptv_presentation::play_bar::strip::{self, Item, Pick, Strip};
+use iptv_presentation::play_bar::strip::{self, Item, Pick, Row, Strip};
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;
 
@@ -179,30 +179,38 @@ impl PlayBarStore {
     /// runtime's list as any window plays a channel or the list is cleared
     /// (`recent_channels` tracks the shared list version).
     pub(crate) fn strip_entries(self) -> Vec<(usize, String)> {
+        self.strip_list().0
+    }
+
+    /// [`Self::strip_entries`], and whether the history Clear empties holds
+    /// channels, shown or left out.
+    fn strip_list(self) -> (Vec<(usize, String)>, bool) {
         let hooks = self.hooks();
         (hooks.guide_data)();
         if (hooks.playback_kind)() != Playback::Live || (hooks.on_demand_active)() {
-            return Vec::new();
+            return (Vec::new(), false);
         }
         let Some(playing) = (hooks.playing_channel)() else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
         let catalog = (hooks.catalog)();
-        let watched: Vec<usize> = (hooks.recent_channels)()
-            .into_iter()
+        let history = (hooks.recent_channels)();
+        let watched: Vec<usize> = history
+            .iter()
+            .copied()
             .filter(|&channel| catalog.channel_block(channel) == Block::None)
             .collect();
-        strip::channels(&watched, Some(playing))
+        let entries = strip::channels(&watched, Some(playing))
             .into_iter()
             .filter_map(|channel| Some((channel, catalog.channel_key(channel)?)))
-            .collect()
+            .collect();
+        (entries, !history.is_empty())
     }
 
-    fn strip_keys(self) -> Vec<String> {
-        self.strip_entries()
-            .into_iter()
-            .map(|(_, key)| key)
-            .collect()
+    /// The strip's channels by key and whether Clear can act.
+    pub(crate) fn strip_row(self) -> Row {
+        let (entries, history) = self.strip_list();
+        Row::new(entries.into_iter().map(|(_, key)| key).collect(), history)
     }
 
     /// Whether the strip shows in the bar's place.
@@ -214,11 +222,11 @@ impl PlayBarStore {
         self.strip.with_untracked(Option::is_some)
     }
 
-    /// The remote's focus on the strip of `keys`, by place (TV Guide 0,
-    /// the channels from 1, Clear last), while the strip shows.
-    pub(crate) fn strip_index(self, keys: &[String]) -> Option<usize> {
+    /// The remote's focus on `row`, by place (TV Guide 0, the channels
+    /// from 1, Clear last), while the strip shows.
+    pub(crate) fn strip_index(self, row: &Row) -> Option<usize> {
         self.strip
-            .with(|strip| strip.as_ref().map(|strip| strip.index(keys)))
+            .with(|strip| strip.as_ref().map(|strip| strip.index(row)))
     }
 
     /// Keeps the remote's focus on an item of the strip as the strip
@@ -230,10 +238,10 @@ impl PlayBarStore {
             if !self.strip_open() {
                 return;
             }
-            let keys = self.strip_keys();
+            let row = self.strip_row();
             untracked(|| {
                 if let Some(mut strip) = self.strip.get_untracked()
-                    && strip.settle(&keys)
+                    && strip.settle(&row)
                 {
                     self.strip.set(Some(strip));
                 }
@@ -313,18 +321,21 @@ impl PlayBarStore {
     /// OK on the strip: what it picked, its focus first moved to `item`
     /// when one was pressed. A channel or the guide closes it.
     fn pick_strip(self, item: Option<Item>) {
-        let entries = untracked(|| self.strip_entries());
-        let keys: Vec<String> = entries.iter().map(|(_, key)| key.clone()).collect();
+        let (entries, history) = untracked(|| self.strip_list());
+        let row = Row::new(
+            entries.iter().map(|(_, key)| key.clone()).collect(),
+            history,
+        );
         let Some(mut strip) = self.strip.get_untracked() else {
             return;
         };
         let pick = match item {
             Some(item) => {
-                let pick = strip.press(item, &keys);
+                let pick = strip.press(item, &row);
                 self.strip.set(Some(strip));
                 pick
             }
-            None => strip.pick(&keys),
+            None => strip.pick(&row),
         };
         let picked = match pick {
             Some(Pick::Guide) => StripPick::Guide,
@@ -388,14 +399,14 @@ impl PlayBarStore {
                 self.bar.update(|b| b.move_focus(delta, &enabled, now))
             }
             PlayBarCommand::OpenStrip => {
-                let keys = untracked(|| self.strip_keys());
+                let row = untracked(|| self.strip_row());
                 self.bar.update(|b| b.remote(now));
-                self.strip.set(Some(Strip::open(&keys)));
+                self.strip.set(Some(Strip::open(&row)));
             }
             PlayBarCommand::MoveStrip(delta) => {
-                let keys = untracked(|| self.strip_keys());
+                let row = untracked(|| self.strip_row());
                 if let Some(mut strip) = self.strip.get_untracked() {
-                    strip.step(delta, &keys);
+                    strip.step(delta, &row);
                     if self
                         .strip
                         .with_untracked(|open| open.as_ref() != Some(&strip))

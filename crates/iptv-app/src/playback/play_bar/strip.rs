@@ -6,7 +6,7 @@
 //! opens it; the remote moves along it and OK acts on its focus. A press
 //! (a screen reader's) acts as OK on that item.
 
-use iptv_presentation::play_bar::strip::{Item, clear_enabled};
+use iptv_presentation::play_bar::strip::{Item, Row, clear_enabled};
 use nsh_core::prelude::*;
 
 use super::{BAR_BOTTOM_MARGIN, PANEL_ALPHA, PANEL_PAD_Y, PANEL_PADDING, WHITE, bar_margin};
@@ -50,10 +50,8 @@ pub(super) fn strip(store: PlayBarStore, kit: Kit, touch: TouchHook) -> impl Int
         store.clear_size_if_live();
     });
     let entries = computed(move || store.strip_entries());
-    let keys = computed(move || {
-        entries.with(|e| e.iter().map(|(_, key)| key.clone()).collect::<Vec<_>>())
-    });
-    let focus = computed(move || keys.with(|keys| store.strip_index(keys)));
+    let row = computed(move || store.strip_row());
+    let focus = computed(move || row.with(|row| store.strip_index(row)));
     let handle = element_ref();
     let offset = signal(0.0_f32);
     let width = signal(0.0_f32);
@@ -121,8 +119,8 @@ pub(super) fn strip(store: PlayBarStore, kit: Kit, touch: TouchHook) -> impl Int
                                         })
                                     },
                                 ))
-                                .child(clear(store, kit, touch, keys, move || {
-                                    keys.with(|keys| focused(keys.len() + 1))
+                                .child(clear(store, kit, touch, row, move || {
+                                    row.with(|row| focused(row.keys.len() + 1))
                                 })),
                         ),
                 ),
@@ -273,10 +271,10 @@ fn clear(
     store: PlayBarStore,
     kit: Kit,
     touch: TouchHook,
-    keys: Memo<Vec<String>>,
+    row: Memo<Row>,
     focused: impl Fn() -> bool + Copy + 'static,
 ) -> impl IntoElement {
-    let enabled = move || keys.with(|keys| clear_enabled(keys));
+    let enabled = move || row.with(clear_enabled);
     tile(store, kit, touch, || Item::Clear, focused, CLEAR_WIDTH)
         .test_id("recent-strip-clear")
         .label(move || tr("Clear recently watched"))

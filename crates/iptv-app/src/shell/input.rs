@@ -737,9 +737,12 @@ fn key_event(
         if long_press() && phase == Phase::Down && nav.presses.threshold_ms() != threshold {
             nav.presses = HeldPresses::new(threshold);
         }
-        // A seek key in a replay has no long press: held, it repeats.
+        // A seek key in a replay has no long press: held, it repeats. A
+        // hold that closes the details over the video waits as its press
+        // over the video did.
         let has_long = long_press()
-            && nav.keymap.has_long(ctx, key)
+            && (nav.keymap.has_long(ctx, key)
+                || closes_details(ui, &nav.keymap, ctx, key, Press::Long))
             && (crate::shell::keymap::overridden(ctx, key)
                 || !crate::playback::player_keys::seeks(ui, ctx, key));
         let decision = nav
@@ -781,10 +784,15 @@ fn key_event(
         return;
     }
     // A key that opened the program's details (Info again over the video,
-    // a key bound to them) is theirs until it goes up: held, its repeats
-    // would act in the details, where the same key can mean something
-    // else (Record, say).
-    if phase != Phase::Up && !details_before && details() {
+    // a key bound to them), closed them, or opened the strip is theirs
+    // until it goes up: held, its repeats would act on what has the keys
+    // now, where the same key can mean something else (Record in the
+    // details, Ch+ under the strip). A hold's repeats are its own already.
+    let took = matches!(
+        action,
+        Some((_, Press::Short, Action::ShowDetails | Action::ShowRecent))
+    );
+    if phase != Phase::Up && ((!details_before && details()) || took) {
         nav.borrow().consume(key);
     }
     // IR remotes never auto-repeat: decide long press on a timer too. A press
@@ -913,18 +921,7 @@ fn resolve(
             } else {
                 crate::playback::player_keys::remap(&ui, ctx, key, action)
             };
-            // A key bound to the program's details over the video closes
-            // them as it opened them, whatever it does in the details. Only
-            // over full-screen video: details the guide or search opened
-            // keep the key's meaning there (Record records).
-            if ctx == Context::Menu
-                && untracked(|| crate::wiring::navigation::top_overlay(ui))
-                    == Some(Overlay::Description)
-                && untracked(|| crate::root::chrome::mode(ui)) == ViewMode::Fullscreen
-                && [Context::Player, Context::Controls]
-                    .into_iter()
-                    .any(|over| keymap.resolve(over, key, press) == Some(Action::ShowDetails))
-            {
+            if closes_details(ui, keymap, ctx, key, press) {
                 return Some((key, press, Action::ShowDetails));
             }
             action.map(|a| (key, press, a))
@@ -951,6 +948,25 @@ fn resolve(
             None
         }
     }
+}
+
+/// A key bound to the program's details over the video closes them as it
+/// opened them, whatever it does in the details. Only over full-screen
+/// video: details the guide or search opened keep the key's meaning there
+/// (Record records).
+fn closes_details(
+    ui: nsh_core::prelude::Owner,
+    keymap: &Keymap,
+    ctx: Context,
+    key: RemoteKey,
+    press: Press,
+) -> bool {
+    ctx == Context::Menu
+        && untracked(|| crate::wiring::navigation::top_overlay(ui)) == Some(Overlay::Description)
+        && untracked(|| crate::root::chrome::mode(ui)) == ViewMode::Fullscreen
+        && [Context::Player, Context::Controls]
+            .into_iter()
+            .any(|over| keymap.resolve(over, key, press) == Some(Action::ShowDetails))
 }
 
 /// A key going down counts as use of the panels and the play bar on

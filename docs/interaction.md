@@ -431,8 +431,10 @@ colour keys belong to viewers' own bindings. Settings → Remote control offers
 bar contexts), for example Green, as a tap or a hold. Pressed again over the
 details over full-screen video, that key closes them, whatever it does
 elsewhere in them. Details the guide or search opened keep the key's own
-meaning there (bound Record still records). A key held down when it opens
-the details does nothing more until it is released.
+meaning there (bound Record still records). Bound as a hold, its press
+over the details waits to tell a tap from a hold too, so the hold closes
+them and its tap still does what it does there. A key held down when it
+opens or closes the details does nothing more until it is released.
 
 Info shows its details only over a card that Info itself showed, or over the
 play bar. The card a replay or a seek shows on its own takes one Info press
@@ -445,9 +447,11 @@ too. Hold OK keeps its meaning everywhere else: the compact menu in the guide
 and the channel list, the play bar over the info card or the play bar, the
 play bar in a replay or video on demand. Phones, tablets and desktops keep the
 shared map, where Hold OK opens the play bar. Settings → Remote control offers
-**Recently watched strip** as an action for any key over the video; off a TV
-the strip never opens, and that key acts as OK there (the play bar or the
-controls).
+**Recently watched strip** as an action for any key over the video, on a TV
+only. Off a TV the strip never opens: the editor does not offer it, and a
+key bound to it on a TV keeps its own meaning there. A key held down when it
+opens the strip does nothing more until it is released (Ch+ bound to it
+does not zap under the strip).
 
 ### Info card and its action cards
 
@@ -523,7 +527,10 @@ the place: when the focused channel leaves the strip, because another window
 played it, focus moves to the first channel, and OK acts only on the item
 that is highlighted. A zap still waiting to tune does not change the strip.
 Once the list is cleared, the strip keeps TV guide and a dimmed Clear, which
-the remote passes by. The strip hides after the play bar's delay without
+the remote passes by. Clear stays while that history holds channels the
+strip leaves out (only the channel playing, or blocked ones), and empties
+them. Info over the strip shows the info card, Info's first press: the
+strip is not the play bar, over which Info opens the program's details. The strip hides after the play bar's delay without
 input, and with the bar. A replay, a recording, a movie or an episode has no
 strip: there Hold OK opens the play bar.
 

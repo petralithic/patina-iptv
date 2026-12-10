@@ -19,6 +19,8 @@ pub(crate) struct FakeRemoteEditorState {
     pub(crate) fail_resolve: Cell<bool>,
     pub(crate) fail_save: Cell<bool>,
     pub(crate) long_press: Cell<bool>,
+    /// Not a TV: the recently watched strip is not offered.
+    pub(crate) no_strip: Cell<bool>,
 }
 
 pub(crate) struct FakeRemoteEditorPort {
@@ -64,6 +66,10 @@ impl RemoteEditorPort for FakeRemoteEditorPort {
 
     fn record_offered(&self) -> bool {
         true
+    }
+
+    fn strip_offered(&self) -> bool {
+        !self.state.no_strip.get()
     }
 
     fn keys_now(&self) -> Keys {
@@ -166,4 +172,34 @@ fn remote_editor_unresolved_binding_and_failed_save_paths() {
     );
 
     owner.dispose();
+}
+
+/// The editor offers "Recently watched strip" only where the strip opens
+/// (a TV), as it offers Record only where recording is (#770).
+#[test]
+fn remote_editor_offers_the_strip_only_where_it_opens() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let offered = |no_strip: bool| {
+        let state = Rc::new(FakeRemoteEditorState::default());
+        state.no_strip.set(no_strip);
+        let (owner, store) = create_root(|| {
+            RemoteEditorStore::new(FakeRemoteEditorPort {
+                state: Rc::clone(&state),
+            })
+        });
+        store.open();
+        while store.snapshot().unwrap().context != Context::Player {
+            store.activate(Field::Context);
+        }
+        let mut seen = Vec::new();
+        for _ in 0..80 {
+            store.activate(Field::Action);
+            seen.push(store.snapshot().unwrap().action);
+        }
+        owner.dispose();
+        seen.contains(&Action::ShowRecent)
+    };
+    assert!(offered(false), "on a TV");
+    assert!(!offered(true), "off a TV");
 }

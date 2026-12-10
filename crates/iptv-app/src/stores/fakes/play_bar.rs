@@ -220,14 +220,7 @@ mod tests {
             store.bind_strip();
             (store, row, playing, pending)
         });
-        let at = move || {
-            let keys: Vec<String> = store
-                .strip_entries()
-                .into_iter()
-                .map(|(_, key)| key)
-                .collect();
-            store.strip_index(&keys)
-        };
+        let at = move || store.strip_index(&store.strip_row());
         owner.run(|| {
             assert_eq!(at(), None, "closed");
             store.command(PlayBarCommand::OpenStrip);
@@ -297,6 +290,48 @@ mod tests {
             assert!(!store.shown() && !store.strip_open());
         });
         owner.dispose();
+    }
+
+    /// Clear acts on the history it empties, not on the channels shown:
+    /// with only the channel playing, or only blocked channels, before
+    /// this one, the strip has no channels and Clear still clears.
+    #[test]
+    fn clear_stays_while_the_history_holds_only_channels_the_strip_leaves_out() {
+        use std::cell::RefCell;
+        let rt = Runtime::default();
+        let _entered = rt.enter();
+        for (history, blocked) in [(vec![0_usize], false), (vec![0, 4], true)] {
+            let picked = Rc::new(RefCell::new(Vec::new()));
+            let picks = Rc::clone(&picked);
+            let (owner, store) = create_root(|| {
+                let mut hooks = PlayBarHooks {
+                    recent_channels: Rc::new(move || history.clone()),
+                    playing_channel: Rc::new(|| Some(0)),
+                    strip_picked: Rc::new(move |pick| picks.borrow_mut().push(pick)),
+                    ..hooks()
+                };
+                if blocked {
+                    hooks.catalog =
+                        Rc::new(|| Rc::new(BlocksFour) as Rc<dyn iptv_core::guide::Schedule>);
+                }
+                let store = PlayBarStore::new(
+                    FakePlayBarPort {
+                        state: Rc::new(FakePlayBarState::default()),
+                    },
+                    hooks,
+                );
+                store.bind_strip();
+                store
+            });
+            owner.run(|| {
+                assert!(store.strip_entries().is_empty(), "no channel to show");
+                store.command(PlayBarCommand::OpenStrip);
+                store.command(PlayBarCommand::MoveStrip(1));
+                store.command(PlayBarCommand::PickStrip(None));
+                assert_eq!(*picked.borrow(), [StripPick::Clear], "blocked: {blocked}");
+            });
+            owner.dispose();
+        }
     }
 
     /// The strip is for live channels: not a replay, a recording, a movie
