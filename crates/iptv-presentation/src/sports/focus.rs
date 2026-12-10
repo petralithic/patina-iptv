@@ -44,30 +44,20 @@ impl Focus {
         }
     }
 
-    /// Retains the same row and event, then falls back within the row and finally the group.
+    /// Retains the event in its original row when possible. If the event disappears,
+    /// falls back within the original row and then the group.
     pub fn reconcile(&mut self, rows: &[Row<'_>]) {
         let focused_row = rows.iter().find(|row| Some(&row.key) == self.row.as_ref());
-        if let Some(row) = focused_row {
-            if let Some(event) = row
-                .events
-                .iter()
-                .find(|event| Some(&event.key) == self.event.as_ref())
+        let retained = focused_row
+            .and_then(|row| event_in_rows(std::slice::from_ref(row), self.event.as_ref()))
+            .or_else(|| event_in_rows(rows, self.event.as_ref()));
+        if let Some((row, event)) = retained {
+            if let Some(interval) = event.interval
+                && self.interval.map(Interval::start) != Some(interval.start())
             {
-                if let Some(interval) = event.interval
-                    && self.interval.map(Interval::start) != Some(interval.start())
-                {
-                    self.anchor = interval.start();
-                }
-                self.set(row, event);
-                return;
+                self.anchor = interval.start();
             }
-        }
-        // A timed event may move to the TBD strip (or vice versa) after a
-        // schedule correction. Stay with that identity across the two surfaces.
-        if let Some((row, event)) = event_in_rows(rows, self.event.as_ref())
-            && (focused_row.is_none() || self.interval.is_none() != event.interval.is_none())
-        {
-            self.select(row, event);
+            self.set(row, event);
             return;
         }
         if let Some(row) = focused_row
@@ -183,4 +173,53 @@ fn event_in_rows<'r, 'e>(
             .find(|event| &event.key == key)
             .map(|event| (row, event))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sports::rows;
+    use iptv_core::sports::{EventStatus, LeagueKey, Team, TeamKey};
+
+    fn fixture(key: &str, interval: Option<Interval>) -> Event {
+        Event {
+            key: EventKey(key.into()),
+            league: LeagueKey("generated-league".into()),
+            participants: vec![Team {
+                key: TeamKey("generated-team".into()),
+                name: "Generated Team".into(),
+                initials: "GT".into(),
+            }],
+            interval,
+            status: EventStatus::Scheduled,
+            scores: None,
+        }
+    }
+
+    #[test]
+    fn reconcile_retains_event_when_it_moves_between_timed_and_tbd_rows() {
+        let mut events = [
+            fixture("generated-game-a", Interval::new(100, 200)),
+            fixture("generated-game-b", Interval::new(400, 500)),
+            fixture("generated-game-c", None),
+        ];
+        let mut focus = Focus::new(GroupKey::Today, 140);
+        focus.reconcile(&rows(&events));
+        assert_eq!(focus.event.as_ref(), Some(&events[0].key));
+
+        events[0].interval = None;
+        focus.reconcile(&rows(&events));
+        assert_eq!(focus.event.as_ref(), Some(&events[0].key));
+        assert_eq!(focus.row, Some(RowKey::Unscheduled));
+        assert_eq!(focus.anchor, 140);
+
+        events[0].interval = Interval::new(300, 400);
+        focus.reconcile(&rows(&events));
+        assert_eq!(focus.event.as_ref(), Some(&events[0].key));
+        assert_eq!(
+            focus.row,
+            Some(RowKey::Team(events[0].participants[0].key.clone()))
+        );
+        assert_eq!(focus.anchor, 300);
+    }
 }
