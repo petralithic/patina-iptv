@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 
 mod files;
 mod host;
+mod inventory;
 mod limits;
 mod lists;
 mod paths;
 mod round_two;
-mod round_two_baseline;
 mod source;
 mod stability;
 mod stores;

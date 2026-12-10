@@ -233,9 +233,10 @@ pub fn tracks(track_list: &str, video_auto: bool) -> Option<serde_json::Value> {
             Some("sub") => {
                 // The closed captions in the video (#768): mpv adds this
                 // track, untitled, once the first ones come. FFmpeg reads
-                // the first caption field's first channel: CC1.
+                // whichever caption field comes first, so the channel is
+                // not known.
                 let label = match (label, t["codec"].as_str()) {
-                    ("", Some("eia_608")) => "CC1",
+                    ("", Some("eia_608")) => "CC",
                     _ => label,
                 };
                 text.push(json!({ "id": id, "label": label, "language": language }));
@@ -675,7 +676,7 @@ mod tests {
     /// The closed captions mpv finds in the video are named (#768); a
     /// titled track keeps its title.
     #[test]
-    fn closed_captions_are_named_by_channel() {
+    fn closed_captions_are_named() {
         let list = r#"[
             {"id":1,"type":"sub","selected":false,"codec":"eia_608"},
             {"id":2,"type":"sub","selected":false,"title":"Synthetic","codec":"eia_608"},
@@ -683,6 +684,6 @@ mod tests {
         ]"#;
         let t = crate::parse_tracks(&tracks(list, true).unwrap());
         let labels: Vec<&str> = t.text.iter().map(|t| t.label.as_str()).collect();
-        assert_eq!(labels, ["CC1", "Synthetic", ""]);
+        assert_eq!(labels, ["CC", "Synthetic", ""]);
     }
 }

@@ -230,4 +230,49 @@ class ClosedCaptionsTest {
         assertEquals(null, ClosedCaptions.textLabel(ClosedCaptions.formats[0], null))
         assertEquals("Español", ClosedCaptions.textLabel(declared, null))
     }
+
+    /**
+     * A caption format as Media3 1.11.1's MPEG-2 `UserDataReader.createTracks`
+     * (package-private) builds it: a new id, the rest copied.
+     */
+    private fun asMpeg2Reads(format: Format) =
+        Format
+            .Builder()
+            .setId("1/256")
+            .setContainerMimeType(MimeTypes.VIDEO_MP2T)
+            .setSampleMimeType(format.sampleMimeType)
+            .setSelectionFlags(format.selectionFlags)
+            .setLanguage(format.language)
+            .setAccessibilityChannel(format.accessibilityChannel)
+            .setInitializationData(format.initializationData)
+            .build()
+
+    @Test
+    fun offeredChannelsKeepTheirMarkThroughMpeg2sCaptionReader() {
+        val read = ClosedCaptions.formats.map { asMpeg2Reads(it) }
+        assertEquals(listOf(1, 2, 3, 4), read.map { ClosedCaptions.offered(it) })
+        val captions = CaptionChannels {}
+        // Nothing carried: none listed.
+        assertEquals(listOf(null, null, null, null), read.map { ClosedCaptions.textLabel(it, captions) })
+
+        // Media3 sends the same MPEG-2 caption sample to all four offered tracks.
+        val output = CaptionExtractorOutput(Output(), captions.reader())
+        val sample = bytes(pair(1, 0x15, 0x20))
+        read.forEachIndexed { index, format ->
+            val track = output.track(index, C.TRACK_TYPE_TEXT)
+            track.format(format)
+            write(track, sample)
+        }
+        assertEquals(listOf(null, null, "CC3", null), read.map { ClosedCaptions.textLabel(it, captions) })
+
+        // A declared CEA-608 track with other initialization data is no offered one.
+        val declared =
+            Format
+                .Builder()
+                .setSampleMimeType(MimeTypes.APPLICATION_CEA608)
+                .setAccessibilityChannel(1)
+                .setInitializationData(listOf(byteArrayOf(1)))
+                .build()
+        assertEquals(null, ClosedCaptions.offered(declared))
+    }
 }

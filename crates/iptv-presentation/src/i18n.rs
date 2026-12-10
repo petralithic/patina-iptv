@@ -151,7 +151,7 @@ fn messages() -> &'static Catalog {
 }
 
 /// The catalog's text for `source` in `language`: `None` for English
-/// (the source is the text), an unknown message or an unknown language.
+/// (the source is the text), a missing translation, an unknown message or an unknown language.
 fn find(language: &Language, source: &str) -> Option<&'static str> {
     let column = LANGUAGES.iter().position(|l| l.tag == language.tag)?;
     if column == 0 {
@@ -224,7 +224,7 @@ pub fn translate<'a>(language: &Language, source: &'a str) -> &'a str {
 /// in `language` with `args` filled in and each plural's form chosen by
 /// the count it names.
 ///
-/// A message the catalog lacks is formatted from its English source by
+/// A message without a translation is formatted from its English source by
 /// English rules, so a count never selects a form the text does not have.
 pub fn format(language: &Language, source: &str, args: &Args<'_>) -> String {
     match find(language, source) {
@@ -319,13 +319,19 @@ mod tests {
     }
 
     #[test]
-    fn catalog_is_complete_unique_and_has_no_blank_translations() {
+    fn catalog_has_unique_sources_and_valid_columns() {
         let mut seen = std::collections::HashSet::new();
         for line in CATALOG.lines() {
             let columns: Vec<_> = line.split('\t').collect();
-            assert_eq!(columns.len(), LANGUAGES.len(), "{line}");
+            assert!(columns.len() <= LANGUAGES.len(), "{line}");
             assert!(seen.insert(columns[0]), "duplicate: {}", columns[0]);
-            assert!(columns.iter().all(|c| !c.trim().is_empty()), "{line}");
+            assert!(!columns[0].trim().is_empty(), "{line}");
+            assert!(
+                columns[1..]
+                    .iter()
+                    .all(|c| c.is_empty() || !c.trim().is_empty()),
+                "{line}"
+            );
             for language in LANGUAGES {
                 assert!(!translate(language, columns[0]).is_empty());
             }
@@ -354,7 +360,11 @@ mod tests {
             formatted += 1;
             let expected = message::shape(source)
                 .unwrap_or_else(|e| panic!("{source}: {} at {}", e.why, e.at));
-            for (language, text) in LANGUAGES.iter().zip(&columns) {
+            for (language, text) in LANGUAGES
+                .iter()
+                .zip(&columns)
+                .filter(|(_, text)| !text.is_empty())
+            {
                 let tag = language.tag;
                 let shape = message::shape(text)
                     .unwrap_or_else(|e| panic!("{tag}: {text}: {} at {}", e.why, e.at));

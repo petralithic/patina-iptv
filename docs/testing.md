@@ -83,7 +83,8 @@ or use the committed clips in `crates/iptv-player-mpv/fixtures/`.
 candidate desktop runtime discovers and renders each service and leaves
 the subtitle list empty for captionless video. For device testing, make a
 longer clip, segment it for HLS if needed (`ffmpeg -i OUT.ts -c copy -f hls ...`),
-and serve the TS and HLS versions locally.
+and serve the TS and HLS versions locally. The released desktop runtimes
+label their single caption track `CC`.
 
 ### Cadence fixtures
 
