@@ -114,26 +114,33 @@ pub(crate) fn provide_team_artwork(
             let directory = runtime.cached_sports_team_directory(current_time);
             let choices = candidates(&keys, &directory, &fixtures, &approved);
             logos.update(|logos| logos.retain(|key, _| choices.contains_key(key)));
-            for (key, (provider, candidate)) in choices {
-                if !current() {
-                    return;
+            for (key, (source, alternatives)) in choices {
+                let mut result = None;
+                for (provider, candidate) in alternatives {
+                    if !current() {
+                        return;
+                    }
+                    if let Ok(Some(artwork)) = cache
+                        .fetch(provider, candidate, MARK_REVISION, current_time)
+                        .await
+                    {
+                        result = Some(artwork);
+                        break;
+                    }
                 }
-                let result = cache
-                    .fetch(provider, candidate, MARK_REVISION, current_time)
-                    .await;
                 if !current() {
                     return;
                 }
                 logos.update(|logos| {
                     logos.remove(&key);
-                    if let Ok(Some(artwork)) = result {
+                    if let Some(artwork) = result {
                         let inline = raster_uri(&artwork);
                         let used = logos.values().map(|mark| mark.data.len()).sum::<usize>();
                         if used + inline.len() <= MAX_INLINE_BYTES {
                             logos.insert(
                                 key,
                                 Mark {
-                                    team: candidate.team.clone(),
+                                    team: source,
                                     data: inline.into(),
                                 },
                             );
@@ -189,12 +196,15 @@ fn visible_sources(
         .collect()
 }
 
+type Candidate<'a> = (&'a str, &'a LogoCandidate);
+type Alternatives<'a> = (TeamKey, Vec<Candidate<'a>>);
+
 fn candidates<'a>(
     teams: &BTreeMap<TeamKey, TeamKey>,
     directory: &'a [ProviderTeam],
     fixtures: &'a FixtureSnapshot,
     approved: &ArtworkPolicy,
-) -> BTreeMap<TeamKey, (&'a str, &'a LogoCandidate)> {
+) -> BTreeMap<TeamKey, Alternatives<'a>> {
     let directory_marks = directory.iter().flat_map(|team| {
         team.logos
             .iter()
@@ -215,16 +225,44 @@ fn candidates<'a>(
             .map(|logo| (record.identity.provider.as_str(), logo))
     });
     let visible: BTreeSet<_> = teams.values().collect();
-    let mut selected = BTreeMap::new();
-    for (provider, logo) in directory_marks.chain(fixture_marks) {
-        if visible.contains(&logo.team) && approved.allows(provider, &logo.href) {
-            selected.entry(&logo.team).or_insert((provider, logo));
-        }
-    }
+    let fixture_marks = preferred_marks(fixture_marks, &visible, approved);
+    let directory_marks = preferred_marks(directory_marks, &visible, approved);
     teams
         .iter()
-        .filter_map(|(row, key)| Some((row.clone(), *selected.get(key)?)))
+        .filter_map(|(row, key)| {
+            let fixture = fixture_marks.get(key).copied();
+            let directory = directory_marks
+                .get(key)
+                .copied()
+                .filter(|(_, logo)| fixture.is_none_or(|(_, primary)| primary.href != logo.href));
+            let alternatives: Vec<_> = fixture.into_iter().chain(directory).collect();
+            (!alternatives.is_empty()).then(|| (row.clone(), (key.clone(), alternatives)))
+        })
         .collect()
+}
+
+fn preferred_marks<'a>(
+    marks: impl Iterator<Item = Candidate<'a>>,
+    teams: &BTreeSet<&TeamKey>,
+    approved: &ArtworkPolicy,
+) -> BTreeMap<&'a TeamKey, Candidate<'a>> {
+    let mut selected = BTreeMap::<_, Candidate<'a>>::new();
+    for (provider, logo) in marks {
+        if !teams.contains(&logo.team) || !approved.allows(provider, &logo.href) {
+            continue;
+        }
+        let dark = logo.variant.as_deref() == Some("dark");
+        // Live TV and Sports share dark logo wells in every Patina palette.
+        selected
+            .entry(&logo.team)
+            .and_modify(|current| {
+                if dark && current.1.variant.as_deref() != Some("dark") {
+                    *current = (provider, logo);
+                }
+            })
+            .or_insert((provider, logo));
+    }
+    selected
 }
 
 #[cfg(test)]
@@ -295,7 +333,19 @@ mod tests {
             season: None,
             edition: None,
             broadcasts: Vec::new(),
-            logos: Vec::new(),
+            logos: vec![
+                logo(
+                    exact.clone(),
+                    "https://marks.synthetic.invalid/fixture-neutral.png",
+                ),
+                LogoCandidate {
+                    variant: Some("dark".into()),
+                    ..logo(
+                        exact.clone(),
+                        "https://marks.synthetic.invalid/fixture-dark.png",
+                    )
+                },
+            ],
         });
         let delayed = visible_sources(&rows, &links, &fixtures, &policy);
         assert_eq!(delayed, BTreeMap::from([(exact.clone(), exact.clone())]));
@@ -303,8 +353,12 @@ mod tests {
         let visible = visible_sources(&rows, &links, &fixtures, &policy);
         let matched = candidates(&visible, &directory, &fixtures, &policy);
         assert_eq!(matched.len(), 2);
-        assert_eq!(matched[&exact].1.href, approved_url);
-        assert_eq!(matched[&local].1.team, exact);
+        assert_eq!(
+            matched[&exact].1[0].1.href,
+            "https://marks.synthetic.invalid/fixture-dark.png"
+        );
+        assert_eq!(matched[&exact].1[1].1.href, approved_url);
+        assert_eq!(matched[&local].0, exact);
         assert!(!matched.contains_key(&unrelated));
     }
 }
