@@ -5,9 +5,8 @@ use iptv_presentation::sports::GroupKey;
 use nsh_core::prelude::*;
 
 use super::{
-    GROUP_WIDTH, HEADER_CONTROLS, Preview, choice_label, control_label, details_label, empty_label,
-    event_time, group_label, next_followed, next_label, preview_label, sport_title, timeline,
-    watch_summary,
+    GROUP_WIDTH, Preview, choice_label, control_label, details_label, empty_label, event_time,
+    group_label, next_followed, next_label, preview_label, sport_title, timeline, watch_summary,
 };
 use crate::kit::{
     facts::{Kit, TouchHook},
@@ -228,8 +227,10 @@ fn project(
         time: event.as_ref().map(|event| event_time(event, scores)),
         watch: event.as_ref().map(|event| watch_summary(store, event)),
         back: view.action(Press::HeaderBack, tr("Back").to_owned(), false),
-        controls: HEADER_CONTROLS
-            .into_iter()
+        controls: store
+            .controls()
+            .iter()
+            .copied()
             .enumerate()
             .map(|(index, control)| {
                 let event = (control == Control::Details)
@@ -237,7 +238,7 @@ fn project(
                     .flatten();
                 view.action(
                     Press::Control(control, event),
-                    control_label(control, scores).to_owned(),
+                    control_label(control, store).to_owned(),
                     pane == Pane::Controls(index),
                 )
             })

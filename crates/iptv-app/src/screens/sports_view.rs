@@ -5,6 +5,7 @@ mod timeline;
 
 use iptv_core::sports::{Event, EventStatus, WatchOption, WatchStatus};
 use iptv_presentation::sports::{GroupKey, Scores, event_title};
+use iptv_runtime::sports::fixtures::FixtureCoverage;
 use iptv_runtime::sports::{FollowState, GuideCoverage, SportsFollow};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
@@ -23,12 +24,6 @@ use crate::tint;
 
 const GROUP_WIDTH: f32 = 234.0;
 const WHITE: u32 = 0xFFFFFF;
-const HEADER_CONTROLS: [Control; 4] = [
-    Control::Details,
-    Control::Now,
-    Control::Search,
-    Control::Scores,
-];
 
 pub(crate) struct Preview<L, P, N> {
     pub layout: L,
@@ -241,14 +236,29 @@ fn header(
                         .flex_row()
                         .flex_wrap()
                         .gap(move || size.px(6.0))
-                        .children(HEADER_CONTROLS.into_iter().enumerate().map(
-                            move |(at, action)| {
+                        .children(
+                            Control::BASE
+                                .into_iter()
+                                .enumerate()
+                                .map(move |(at, action)| {
+                                    control(
+                                        size,
+                                        touch,
+                                        move || control_label(action, store).to_owned(),
+                                        move || store.pane() == Pane::Controls(at),
+                                        move || store.control(action),
+                                    )
+                                }),
+                        )
+                        .child(when(
+                            move || store.fixture_consent().is_some(),
+                            move || {
                                 control(
                                     size,
                                     touch,
-                                    move || control_label(action, store.scores()).to_owned(),
-                                    move || store.pane() == Pane::Controls(at),
-                                    move || store.control(action),
+                                    move || control_label(Control::FixtureData, store).to_owned(),
+                                    move || store.pane() == Pane::Controls(Control::BASE.len()),
+                                    move || store.control(Control::FixtureData),
                                 )
                             },
                         )),
@@ -485,10 +495,18 @@ fn next_label(event: &Event) -> String {
 
 fn empty_label(store: SportsStore) -> String {
     let (loading, failed) = store.load_state();
-    let guide = store.snapshot().guide;
+    let snapshot = store.snapshot();
+    let guide = snapshot.guide;
     let group = store.focus().group;
     if loading {
         tr("Reading sports airings…")
+    } else if store.fixture_consent() == Some(true)
+        && matches!(&group, GroupKey::League(league) if league.0 == "nba")
+    {
+        match snapshot.fixture_freshness {
+            FixtureCoverage::Complete => tr("No games scheduled in this window"),
+            _ => tr("Fixture coverage is incomplete or out of date"),
+        }
     } else if failed || guide == GuideCoverage::Stale {
         tr("Sports guide data may be out of date")
     } else if group == GroupKey::Following {
@@ -616,13 +634,17 @@ pub(super) fn group_label(group: &GroupKey) -> String {
     }
 }
 
-fn control_label(control: Control, scores: Scores) -> &'static str {
+fn control_label(control: Control, store: SportsStore) -> &'static str {
     match control {
         Control::Details => tr("Game details"),
         Control::Now => tr("Now"),
         Control::Search => tr("Search"),
-        Control::Scores if scores == Scores::Visible => tr("Hide scores"),
+        Control::Scores if store.scores() == Scores::Visible => tr("Hide scores"),
         Control::Scores => tr("Show scores"),
+        Control::FixtureData if store.fixture_consent() == Some(true) => {
+            tr("Turn off NBA fixture data")
+        }
+        Control::FixtureData => tr("Turn on NBA fixture data"),
     }
 }
 

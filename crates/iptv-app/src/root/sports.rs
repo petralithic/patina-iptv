@@ -11,7 +11,9 @@ use iptv_core::sports::{EventKey, Interval, LeagueKey, WatchOption, WatchStatus}
 use iptv_import::CancelToken;
 use iptv_presentation::search::SportsHit;
 use iptv_runtime::inspection::InspectionControl;
-use iptv_runtime::sports::fixtures::{FixtureCoverage, FixtureWindow};
+use iptv_runtime::sports::fixtures::{
+    EspnNbaEndpoints, FixtureConsent, FixtureCoverage, FixtureWindow,
+};
 use iptv_runtime::sports::{SportsOption, SportsSnapshot};
 use nsh_core::prelude::*;
 
@@ -154,6 +156,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         return None;
     };
     let (guide, search, shared) = (stores.guide, stores.search, stores.shared);
+    install_reviewed_nba_provider(&runtime);
     let watch_enabled = watch_enabled();
     let index = signal(None::<Rc<SportsSnapshot>>);
     provide_context(SearchIndex(index));
@@ -166,6 +169,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     let switch_runtime = Rc::clone(&runtime);
     let dismiss_runtime = Rc::clone(&runtime);
     let reminder_runtime = Rc::clone(&runtime);
+    let fixture_runtime = Rc::clone(&runtime);
     let hooks = Hooks {
         spawn: Rc::new(|task| crate::wiring::tasks::spawn_in_app(task)),
         play: Rc::new(move |option, action| {
@@ -253,12 +257,27 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                 crate::wiring::navigation::guide_sources(ui, shared.library_shown_untracked());
             }
         }),
+        fixture_consent: Rc::new(move |enabled| {
+            fixture_runtime.set_sports_fixture_consent(if enabled {
+                FixtureConsent::OptedIn
+            } else {
+                FixtureConsent::Disabled
+            });
+            if !enabled {
+                index.set(None);
+                search.search_again();
+            }
+        }),
         follow: Rc::new(move |follow, state| {
             let runtime = Rc::clone(&follows_runtime);
             Box::pin(async move { runtime.set_sports_follow(follow, state).await.ok() })
         }),
     };
     let store = SportsStore::new(hooks, now, today, window);
+    store.configure_fixtures(
+        runtime.sports_fixture_provider_supported(),
+        runtime.sports_fixtures_enabled(),
+    );
     owner.with(|value| *value = Some(store));
     provide_context(store);
 
@@ -294,8 +313,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     let query_bucket = bind_clock(store, active, clock);
     let fixtures_visible =
         computed(move || visible(ui) && lifecycle() != nsh_core::platform::Lifecycle::Background);
-    let fixtures_changed =
-        bind_fixtures(fixtures_visible, Rc::clone(&runtime), query_bucket, clock);
+    let fixtures_changed = bind_fixtures(fixtures_visible, store, Rc::clone(&runtime), clock);
     effect(move || {
         let is_active = active.get();
         if let Some(token) = index_request.borrow_mut().take() {
@@ -365,18 +383,19 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
 
 fn bind_fixtures(
     visible: Memo<bool>,
+    store: SportsStore,
     runtime: Rc<iptv_runtime::Runtime>,
-    bucket: Memo<i64>,
     clock: Memo<i64>,
 ) -> Signal<u64> {
     let changed = signal(0_u64);
+    let minute = computed(move || clock.get().div_euclid(60));
     effect(move || {
         let is_visible = visible.get();
         runtime.set_sports_fixtures_visible(is_visible);
-        if !is_visible || !runtime.sports_fixtures_enabled() {
+        if !is_visible || store.fixture_consent() != Some(true) {
             return;
         }
-        let _ = bucket.get();
+        let _ = minute.get();
         let now = clock.get_untracked();
         let Some(window) = limits(now)
             .and_then(|(_, range)| FixtureWindow::new(LeagueKey("nba".to_owned()), range))
@@ -434,10 +453,24 @@ fn publish_snapshot(
             }
             _ => iptv_presentation::sports::Coverage::Unverified,
         },
+        fixture_freshness: snapshot.fixture_coverage,
         links: snapshot.links.clone(),
+        fixture_only: snapshot.fixture_only_events(),
         follows: snapshot.follows.clone(),
     }));
     index.set(Some(Rc::new(snapshot)));
+}
+
+fn install_reviewed_nba_provider(runtime: &iptv_runtime::Runtime) {
+    // The packager supplies both independently reviewed endpoints. Default
+    // builds have no fixture source, and install alone never requests data.
+    if let (Some(scoreboard), Some(teams)) = (
+        option_env!("PATINA_APPROVED_NBA_SCOREBOARD"),
+        option_env!("PATINA_APPROVED_NBA_TEAMS"),
+    ) && let Ok(endpoints) = EspnNbaEndpoints::new(scoreboard, teams)
+    {
+        let _ = runtime.set_espn_nba_endpoints(Some(endpoints));
+    }
 }
 
 fn bind_clock(store: SportsStore, active: Memo<bool>, clock: Memo<i64>) -> Memo<i64> {

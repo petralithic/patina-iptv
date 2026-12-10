@@ -13,6 +13,7 @@ use iptv_presentation::{
     guide::Move,
     sports::{self, Coverage, Focus, GroupKey, RowKey, Scores},
 };
+use iptv_runtime::sports::fixtures::FixtureCoverage;
 use iptv_runtime::sports::{FollowState, GuideCoverage, SportsFollow, SportsFollows};
 use nsh_core::prelude::*;
 
@@ -32,7 +33,9 @@ pub(crate) struct Snapshot {
     pub options: Vec<Choice>,
     pub guide: GuideCoverage,
     pub fixture_coverage: Coverage,
+    pub fixture_freshness: FixtureCoverage,
     pub links: EventLinks,
+    pub fixture_only: BTreeSet<EventKey>,
     pub follows: SportsFollows,
 }
 
@@ -43,7 +46,9 @@ impl Default for Snapshot {
             options: Vec::new(),
             guide: GuideCoverage::Unknown,
             fixture_coverage: Coverage::Unverified,
+            fixture_freshness: FixtureCoverage::Unsupported,
             links: EventLinks::default(),
+            fixture_only: BTreeSet::new(),
             follows: SportsFollows::default(),
         }
     }
@@ -61,10 +66,18 @@ pub(crate) enum Control {
     Now,
     Search,
     Scores,
+    FixtureData,
 }
 
 impl Control {
-    const ALL: [Self; 4] = [Self::Details, Self::Now, Self::Search, Self::Scores];
+    pub(crate) const BASE: [Self; 4] = [Self::Details, Self::Now, Self::Search, Self::Scores];
+    const WITH_FIXTURES: [Self; 5] = [
+        Self::Details,
+        Self::Now,
+        Self::Search,
+        Self::Scores,
+        Self::FixtureData,
+    ];
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,6 +139,7 @@ pub(crate) struct Hooks {
     pub dismiss: Rc<dyn Fn(WatchOption) -> BoxFuture<bool>>,
     pub refresh_guide: Rc<dyn Fn()>,
     pub remind: ReminderEditor,
+    pub fixture_consent: Rc<dyn Fn(bool)>,
     pub follow: Rc<dyn Fn(SportsFollow, FollowState) -> BoxFuture<Option<SportsFollows>>>,
 }
 
@@ -144,6 +158,7 @@ impl Default for Hooks {
             dismiss: Rc::new(|_| Box::pin(async { false })),
             refresh_guide: Rc::new(|| {}),
             remind: Rc::new(|_, _| Box::pin(async { None })),
+            fixture_consent: Rc::new(|_| {}),
             follow: Rc::new(|_, _| Box::pin(async { None })),
         }
     }
@@ -168,6 +183,7 @@ pub(crate) struct SportsStore {
     reset_pan: Signal<u64>,
     reminders: Signal<Option<Vec<Reminder>>>,
     reminder_pending: Signal<bool>,
+    fixture_consent: Signal<Option<bool>>,
 }
 
 impl SportsStore {
@@ -195,6 +211,7 @@ impl SportsStore {
             reset_pan: signal(0),
             reminders: signal(None),
             reminder_pending: signal(false),
+            fixture_consent: signal(None),
         }
     }
 
@@ -263,6 +280,22 @@ impl SportsStore {
             .with(|saved| saved.as_ref().is_some_and(|saved| !saved.is_empty()))
     }
 
+    pub(crate) fn configure_fixtures(self, supported: bool, opted_in: bool) {
+        self.fixture_consent.set(supported.then_some(opted_in));
+    }
+
+    pub(crate) fn fixture_consent(self) -> Option<bool> {
+        self.fixture_consent.get()
+    }
+
+    pub(crate) fn controls(self) -> &'static [Control] {
+        if self.fixture_consent().is_some() {
+            &Control::WITH_FIXTURES
+        } else {
+            &Control::BASE
+        }
+    }
+
     fn reminder_action(self, key: &EventKey, event: Option<&Event>) -> Option<DetailsAction> {
         self.reminders.with(|saved| {
             let saved = saved.as_ref()?;
@@ -311,6 +344,9 @@ impl SportsStore {
                 let current = Rc::make_mut(current);
                 current.guide = GuideCoverage::Stale;
                 current.fixture_coverage = Coverage::Unverified;
+                if current.fixture_freshness != FixtureCoverage::Unsupported {
+                    current.fixture_freshness = FixtureCoverage::Stale;
+                }
                 for choice in &mut current.options {
                     if choice.option.status == WatchStatus::Confirmed {
                         choice.option.status = WatchStatus::Stale;
@@ -354,6 +390,9 @@ impl SportsStore {
         let snapshot = self.snapshot();
         let mut keys: BTreeSet<_> = snapshot.events.iter().map(|e| e.league.clone()).collect();
         keys.extend(snapshot.follows.leagues.iter().cloned());
+        if self.fixture_consent() == Some(true) {
+            keys.insert(LeagueKey("nba".into()));
+        }
         let mut groups = vec![GroupKey::Today, GroupKey::Following];
         groups.extend(keys.into_iter().map(GroupKey::League));
         groups
@@ -483,7 +522,33 @@ impl SportsStore {
                     Scores::Visible => Scores::Hidden,
                 };
             }),
+            Control::FixtureData => {
+                if let Some(enabled) = self.fixture_consent() {
+                    if enabled {
+                        self.cancel_pending_play();
+                        self.clear_fixture_data();
+                    }
+                    self.hooks.with(|hooks| (hooks.fixture_consent)(!enabled));
+                    self.fixture_consent.set(Some(!enabled));
+                    self.reload();
+                }
+            }
         }
+    }
+
+    fn clear_fixture_data(self) {
+        self.snapshot.update(|snapshot| {
+            let snapshot = Rc::make_mut(snapshot);
+            let fixture_only = std::mem::take(&mut snapshot.fixture_only);
+            snapshot.events.retain_mut(|event| {
+                event.scores = None;
+                !fixture_only.contains(&event.key)
+            });
+            snapshot.fixture_coverage = Coverage::Unverified;
+            snapshot.fixture_freshness = FixtureCoverage::Unsupported;
+            snapshot.links = EventLinks::default();
+        });
+        self.reconcile();
     }
 
     pub(crate) fn jump_to_next(self, key: &EventKey) {
@@ -783,12 +848,17 @@ impl SportsStore {
                 _ => {}
             },
             Pane::Controls(at) => {
+                let controls = self.controls();
                 match action {
                     Action::MoveLeft | Action::MoveRight => self.panel.set(Pane::Controls(
-                        neighbor(at, Control::ALL.len(), action == Action::MoveRight),
+                        neighbor(at, controls.len(), action == Action::MoveRight),
                     )),
                     Action::MoveDown => self.panel.set(Pane::Grid),
-                    Action::Select => self.control(Control::ALL[at]),
+                    Action::Select => {
+                        if let Some(&control) = controls.get(at) {
+                            self.control(control);
+                        }
+                    }
                     _ => {}
                 }
             }

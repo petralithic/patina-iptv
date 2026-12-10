@@ -109,6 +109,20 @@ pub struct SportsSnapshot {
 }
 
 impl SportsSnapshot {
+    /// Events contributed solely by the opt-in fixture source.
+    pub fn fixture_only_events(&self) -> BTreeSet<EventKey> {
+        let local: BTreeSet<_> = self
+            .options
+            .iter()
+            .map(|choice| &choice.option.event)
+            .collect();
+        self.fixture_events
+            .iter()
+            .filter(|key| !local.contains(key))
+            .cloned()
+            .collect()
+    }
+
     /// Finds canonical participant and league terms without matching score or guide detail strings.
     pub fn search(&self, text: &str) -> Vec<&Event> {
         let query = iptv_search::Query::parse(text);
