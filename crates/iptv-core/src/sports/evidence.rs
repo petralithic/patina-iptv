@@ -1,0 +1,138 @@
+//! Fail-closed decisions for a fixture's local broadcast evidence.
+
+use super::{Event, EventKey, EventStatus, LeagueKey, TeamKey, WatchOption, WatchStatus};
+
+/// Current access to a candidate channel and airing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// Playlist and parental policies permit the channel.
+    Eligible,
+    /// Hidden, blocked, disabled or dismissed for this exact airing.
+    Restricted,
+}
+
+/// Authority of the station/edition or explicitly scoped event slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StationTrust {
+    /// A unique corroborated binding for the correct feed or slot.
+    Verified,
+    /// A plausible station without an independently verified binding.
+    Uncertain,
+    /// Evidence indicates a different station, affiliate or edition.
+    Conflicting,
+    /// The user explicitly disabled guide mapping.
+    NoGuide,
+}
+
+/// Airing-to-fixture evidence after directory normalization.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AiringIdentity {
+    /// Verified, scoped event identity.
+    Explicit(EventKey),
+    /// Unique participant and league candidate in the scoped schedule.
+    Participants {
+        /// League independently established for the airing.
+        league: LeagueKey,
+        /// Two canonical team keys, order-independent.
+        teams: [TeamKey; 2],
+    },
+    /// A network hint, unclear title or incomplete participant evidence.
+    Unknown,
+    /// More than one possible fixture or contradictory evidence.
+    Conflicting,
+}
+
+/// Whether the content is suitable to watch as the original fixture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AiringKind {
+    /// A verified first-run listing.
+    FirstRun,
+    /// A later or timeshifted showing.
+    Replay,
+    /// Studio, pregame or postgame coverage.
+    Studio,
+    /// Blank, channel-name filler or another generic placeholder.
+    Placeholder,
+    /// No useful program-type evidence.
+    Unknown,
+}
+
+/// How start, end and time zone were established.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimingTrust {
+    /// Trustworthy published time interval in UTC.
+    Verified,
+    /// Guessed date/zone, default duration or other uncertain time.
+    Inferred,
+}
+
+/// The independently established facts behind a local watch candidate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Evidence {
+    /// Candidate identity and interval. Its status is computed by classify.
+    pub option: WatchOption,
+    /// Current station/edition authority.
+    pub station: StationTrust,
+    /// Current verified or possible identification of the fixture.
+    pub identity: AiringIdentity,
+    /// Whether a first-run game occupies the interval.
+    pub kind: AiringKind,
+    /// Time evidence for the specific viewing window.
+    pub timing: TimingTrust,
+    /// First Unix second at which this proof stops authorizing Watch.
+    pub fresh_until: Option<i64>,
+    /// Current local access decision.
+    pub access: Access,
+}
+
+/// Classifies a candidate without treating broadcaster hints, opens or source names as proof.
+///
+/// The caller supplies station and timing authority from the same coherent publication and
+/// marks participant evidence conflicting if several fixtures can occupy that interval.
+pub fn classify(event: &Event, evidence: &Evidence, now: i64) -> WatchStatus {
+    let option = &evidence.option;
+    if evidence.access == Access::Restricted
+        || matches!(
+            evidence.station,
+            StationTrust::Conflicting | StationTrust::NoGuide
+        )
+        || matches!(event.status, EventStatus::Canceled | EventStatus::Postponed)
+        || option.event != event.key
+    {
+        return WatchStatus::Restricted;
+    }
+
+    let identity_matches = match &evidence.identity {
+        AiringIdentity::Explicit(key) => key == &event.key,
+        AiringIdentity::Participants { league, teams } => match event.participants.as_slice() {
+            [first, second] => {
+                league == &event.league
+                    && first.key != second.key
+                    && ((first.key == teams[0] && second.key == teams[1])
+                        || (first.key == teams[1] && second.key == teams[0]))
+            }
+            _ => false,
+        },
+        AiringIdentity::Unknown | AiringIdentity::Conflicting => false,
+    };
+    let aligned = event.interval.is_some_and(|scheduled| {
+        scheduled.start() == option.airing.start() && scheduled.overlaps(option.airing)
+    });
+    if !identity_matches
+        || !aligned
+        || evidence.station != StationTrust::Verified
+        || evidence.kind != AiringKind::FirstRun
+        || evidence.timing != TimingTrust::Verified
+        || option.channel.incarnation.is_empty()
+        || option.channel.channel.is_empty()
+        || option.revision.is_empty()
+    {
+        return WatchStatus::Possible;
+    }
+
+    match evidence.fresh_until {
+        Some(until) if now < until => WatchStatus::Confirmed,
+        Some(_) => WatchStatus::Stale,
+        None => WatchStatus::Possible,
+    }
+}
