@@ -31,6 +31,12 @@ const NON_SPORT: &str = "Generated Documentary";
 
 type Listing<'a> = (&'a str, i64, Option<i64>, &'a str);
 
+struct AiringMetadata<'a> {
+    channel: &'a str,
+    description: &'a str,
+    broadcast: Broadcast,
+}
+
 struct App {
     owner: Rc<Runtime>,
     store: Store,
@@ -98,21 +104,23 @@ impl App {
         matched: impl IntoIterator<Item = MatchKind>,
         observed: i64,
     ) {
-        self.publish_with_other_guide(listings, matched, observed, None);
+        self.publish_with_guide(listings, matched, observed, None, &[]);
     }
 
-    fn publish_with_other_guide(
+    fn publish_with_guide(
         &mut self,
         listings: &[Listing<'_>],
         matched: impl IntoIterator<Item = MatchKind>,
         observed: i64,
         other_stations: Option<&[&str]>,
+        metadata: &[AiringMetadata<'_>],
     ) {
         let mut stage = EpgStage::create_in_store(&self.store, self.directory.path()).unwrap();
         stage
             .begin_feed(FEED, 1, StoreOptions::default(), observed)
             .unwrap();
         for &(channel, start, stop, title) in listings {
+            let metadata = metadata.iter().find(|item| item.channel == channel);
             stage
                 .program(
                     channel,
@@ -120,11 +128,17 @@ impl App {
                         start,
                         stop,
                         title,
-                        broadcast: if [FIRST, NEXT, NBA_BASKETBALL, NFL_FOOTBALL].contains(&title) {
-                            Broadcast::Live
-                        } else {
-                            Broadcast::Unknown
-                        },
+                        desc: metadata.map(|item| item.description),
+                        broadcast: metadata.map_or_else(
+                            || {
+                                if [FIRST, NEXT, NBA_BASKETBALL, NFL_FOOTBALL].contains(&title) {
+                                    Broadcast::Live
+                                } else {
+                                    Broadcast::Unknown
+                                }
+                            },
+                            |item| item.broadcast,
+                        ),
                         ..Default::default()
                     },
                 )
@@ -422,13 +436,19 @@ fn an_unrelated_guide_namespace_does_not_need_bound_programs_to_rule_out_a_confl
     ];
     let match_kinds = [MatchKind::TvgId; 2];
 
-    app.publish_with_other_guide(&listings, match_kinds, NOW, Some(&["generated-unrelated"]));
+    app.publish_with_guide(
+        &listings,
+        match_kinds,
+        NOW,
+        Some(&["generated-unrelated"]),
+        &[],
+    );
     assert_eq!(
         app.query(NOW + 1).options[0].option.status,
         WatchStatus::Confirmed
     );
 
-    app.publish_with_other_guide(&listings, match_kinds, NOW, Some(&[ARENA[0]]));
+    app.publish_with_guide(&listings, match_kinds, NOW, Some(&[ARENA[0]]), &[]);
     assert_eq!(
         app.query(NOW + 1).options[0].option.status,
         WatchStatus::Possible,
@@ -1606,7 +1626,7 @@ fn fixture_retrieval_rechecks_the_stored_listing_and_fresh_schedule() {
     assert!(app.owner.sports_live_row(&admitted, now).is_ok());
 
     // A new fixture introduces ambiguity while the same guide is still shown.
-    publish_fixtures(&app.owner, vec![first, duplicate]);
+    publish_fixtures(&app.owner, vec![first.clone(), duplicate]);
     assert!(matches!(
         app.owner.sports_live_row(&admitted, now),
         Err(InspectionError::StaleEvidence)
@@ -1629,4 +1649,63 @@ fn fixture_retrieval_rechecks_the_stored_listing_and_fresh_schedule() {
             .iter()
             .all(|choice| choice.option.status != WatchStatus::Confirmed)
     );
+
+    // Two ambiguous initials can be expanded by the bounded description.
+    // Only the explicitly live listing may use that fallback for Watch.
+    publish_fixtures(&app.owner, vec![first]);
+    let publish_described = |app: &mut App, description| {
+        app.publish_with_guide(
+            &[
+                (ARENA[0], airing_start, Some(airing_end), "CB vs BC"),
+                (ARENA[1], airing_start, Some(airing_end), "CB vs BC"),
+            ],
+            [MatchKind::TvgId; 2],
+            NOW,
+            None,
+            &[
+                AiringMetadata {
+                    channel: ARENA[0],
+                    description,
+                    broadcast: Broadcast::Live,
+                },
+                AiringMetadata {
+                    channel: ARENA[1],
+                    description,
+                    broadcast: Broadcast::Unknown,
+                },
+            ],
+        );
+    };
+    publish_described(&mut app, "Copperville meets Brine County on the main court");
+    let described = app.query(now);
+    let live = described
+        .options
+        .iter()
+        .find(|choice| choice.option.channel.channel == ARENA[0])
+        .unwrap();
+    let unmarked = described
+        .options
+        .iter()
+        .find(|choice| choice.option.channel.channel == ARENA[1])
+        .unwrap();
+    assert_eq!(live.option.status, WatchStatus::Confirmed);
+    assert_eq!(unmarked.option.status, WatchStatus::Possible);
+    assert!(
+        block_on(
+            app.owner
+                .revalidate_sports(live.clone(), now, InspectionControl::default())
+        )
+        .is_ok()
+    );
+
+    // A text-only change must invalidate the proof even though title, times,
+    // flags and station identity still match.
+    publish_described(&mut app, "The next teams will be announced before tipoff");
+    assert!(matches!(
+        block_on(
+            app.owner
+                .revalidate_sports(live.clone(), now, InspectionControl::default())
+        ),
+        Err(InspectionError::StaleEvidence)
+    ));
 }
