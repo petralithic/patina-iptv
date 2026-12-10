@@ -110,7 +110,12 @@ pub(super) fn project(
                 scroll_to: scroll_to.get(),
                 ..Default::default()
             };
-            build_ruler(&mut snapshot, band, size, store.now());
+            let tick_step = if size.enlarged_text() {
+                TICK_STEP * 2
+            } else {
+                TICK_STEP
+            };
+            build_ruler(&mut snapshot, band, scale, tick_step, store.now());
             build_rows(&mut snapshot, band, scale, &rows.get(), store);
             snapshot
         })
@@ -209,20 +214,20 @@ fn target_in(rows: &[TeamRow], target: GuideCellId) -> Option<(RowKey, EventKey)
     Some((row.key.clone(), item.event.key.clone()))
 }
 
-fn build_ruler(snapshot: &mut GuideSnapshot, band: &Timeline, size: Scale, now: i64) {
+fn build_ruler(
+    snapshot: &mut GuideSnapshot,
+    band: &Timeline,
+    pixels_per_second: f32,
+    step: i64,
+    now: i64,
+) {
     let window = band.window();
-    let scale = size.get();
-    let step = if size.enlarged_text() {
-        TICK_STEP * 2
-    } else {
-        TICK_STEP
-    };
     let (segments, ticks) = ruler_parts(
         band,
         window.start(),
         0.0,
         snapshot.timeline_width,
-        scale,
+        pixels_per_second,
         step,
     );
     snapshot.segments = segments
@@ -239,8 +244,8 @@ fn build_ruler(snapshot: &mut GuideSnapshot, band: &Timeline, size: Scale, now: 
         if let (Some(left), Some(right)) = (band.offset(gap.start()), band.offset(gap.end())) {
             snapshot.segments.push(GuideSegment {
                 id: format!("break-{}", gap.start()),
-                left: left as f32 * scale,
-                width: (right - left) as f32 * scale,
+                left: left as f32 * pixels_per_second,
+                width: (right - left) as f32 * pixels_per_second,
                 resumes_label: Some(clock::label(gap.end(), now)),
             });
         }
@@ -321,5 +326,35 @@ fn build_rows(
                 })
                 .collect(),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iptv_core::sports::Interval;
+    use iptv_presentation::sports::Coverage;
+
+    #[test]
+    fn ruler_ticks_use_the_plot_time_scale() {
+        let start = 1_800_000_000;
+        let window = Interval::new(start, start + 4 * 60 * 60).unwrap();
+        let band = Timeline::new(window, start, Coverage::Unverified, &[]);
+        let mut snapshot = GuideSnapshot {
+            scale: 0.875,
+            timeline_width: 800.0,
+            ..Default::default()
+        };
+        let pixels_per_second = snapshot.timeline_width / VIEW_SECONDS;
+
+        build_ruler(&mut snapshot, &band, pixels_per_second, TICK_STEP, start);
+
+        assert!(snapshot.ticks.len() >= 6);
+        assert_eq!(snapshot.segments[0].width, snapshot.timeline_width);
+        for tick in snapshot.ticks {
+            let instant = tick.id.parse::<i64>().unwrap();
+            let expected = band.offset(instant).unwrap() as f32 * pixels_per_second;
+            assert_eq!(tick.left, expected);
+        }
     }
 }
