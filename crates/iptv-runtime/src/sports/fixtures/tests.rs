@@ -100,6 +100,33 @@ fn scoreboard_requires_positive_complete_coverage_and_preserves_zero_scores() {
 }
 
 #[test]
+fn schedule_abbreviations_require_upstream_evidence() {
+    use crate::sports::retrieval::{Match, NameEvidence, Retrieval};
+
+    let kickoff = NOW + 1;
+    let mut game = fixture("generated-initials", kickoff, None);
+    let generated = parse_scoreboard(&json_board(vec![game.clone()], true), &window()).unwrap();
+    let participants = &generated.records[0].event.participants;
+    assert_eq!(participants[0].initials, "GN");
+    assert_eq!(participants[1].initials, "GLC");
+    let retrieval = Retrieval::new(&generated.records);
+    assert!(matches!(
+        retrieval.find("GN vs GLC", "", "Generated Arena", None, kickoff),
+        Match::Unknown
+    ));
+
+    let competitors = &mut game["competitions"][0]["competitors"];
+    competitors[0]["team"]["abbreviation"] = json!("GLC");
+    competitors[1]["team"]["abbreviation"] = json!("GN");
+    let supplied = parse_scoreboard(&json_board(vec![game], true), &window()).unwrap();
+    let retrieval = Retrieval::new(&supplied.records);
+    assert!(matches!(
+        retrieval.find("GN vs GLC", "", "Generated Arena", None, kickoff),
+        Match::Unique(_, NameEvidence::Title)
+    ));
+}
+
+#[test]
 fn moves_keep_identity_and_malformed_or_conflicting_rows_cannot_prove_absence() {
     let original = fixture("x", NOW + 1, Some(0));
     let mut moved = fixture("x", NOW + 3600, Some(0));

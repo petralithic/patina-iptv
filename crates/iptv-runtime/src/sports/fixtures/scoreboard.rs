@@ -578,19 +578,18 @@ fn provider_team(value: &Value, namespace: Namespace<'_>) -> Option<ProviderTeam
         .into_iter()
         .chain(marks)
         .collect();
-    let initials = label(&value["abbreviation"])
-        .filter(|s| s.chars().count() <= 5)
-        .map(str::to_owned)
-        .unwrap_or_else(|| {
-            name.split_whitespace()
-                .filter_map(|part| part.chars().next())
-                .take(3)
-                .flat_map(char::to_uppercase)
-                .collect()
-        });
+    let abbreviation = label(&value["abbreviation"]).filter(|text| text.chars().count() <= 5);
+    let initials = abbreviation.map(str::to_owned).unwrap_or_else(|| {
+        name.split_whitespace()
+            .filter_map(|part| part.chars().next())
+            .take(3)
+            .flat_map(char::to_uppercase)
+            .collect()
+    });
     let mut names = ["displayName", "shortDisplayName", "location", "name"]
         .iter()
         .filter_map(|field| label(&value[*field]))
+        .chain(abbreviation)
         .map(str::to_owned)
         .collect::<Vec<_>>();
     if let Some((place, mascot)) = label(&value["location"]).zip(label(&value["name"]))

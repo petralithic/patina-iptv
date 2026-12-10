@@ -119,7 +119,7 @@ pub struct FixtureRecord {
     pub identity: FixtureRef,
     /// Portable fixture for display, with a stable Patina key.
     pub event: Event,
-    /// Bounded provider name, short name, location and mascot surfaces in participant order.
+    /// Bounded provider-supplied names and abbreviations in participant order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub matchup_names: Vec<Vec<String>>,
     /// Display label for a draw, race, tournament, or other non-team observation.

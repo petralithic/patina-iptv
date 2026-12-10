@@ -66,7 +66,7 @@ impl<'a> Retrieval<'a> {
                     .into_iter()
                     .flatten()
                     .map(String::as_str)
-                    .chain([team.name.as_str(), team.initials.as_str()])
+                    .chain(std::iter::once(team.name.as_str()))
                     .flat_map(|name| name_variants(name, &record.event.league.0))
                     .collect::<BTreeSet<_>>();
                 names.extend(
