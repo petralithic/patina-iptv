@@ -34,29 +34,16 @@ use iptv_presentation::lists::{FAVORITES, RECENT};
 use nsh_core::prelude::*;
 
 use crate::kit::fonts::CHANNEL;
+use crate::kit::guide_appearance::NOW_W;
 use crate::kit::scale::Scale;
 use crate::theme::{RADIUS, TEXT_SECONDARY_ALPHA};
 use crate::tint;
 
-/// A program's height (the rest is the gap between rows), the
-/// gap between programs, their corner radius and text inset (full size:
-/// [`Scale`] scales them, the pitch and height in whole px).
-const CELL_H: f32 = 46.0;
-const CELL_GAP: f32 = 3.0;
-const CELL_RADIUS: f32 = 4.0;
-const CELL_INSET: f32 = 14.0;
 /// The channel column: its share of the window's width, within bounds
 /// (scaled).
 const CHANNEL_SHARE: f32 = 0.36;
 const CHANNEL_MIN: f32 = 234.0;
 const CHANNEL_MAX: f32 = 576.0;
-/// The now line's width.
-const NOW_W: f32 = 2.0;
-/// A past program the row cannot replay (no catch-up, or before its
-/// archive): shown when the view is panned back for rows that can, dimmed
-/// to this opacity, and never focused by the keys (`guide::floor`).
-const PAST_DIM: f32 = 0.4;
-
 /// Cells a row can hold: about 12 per window of programs, across the
 /// band.
 const MAX_CELLS: usize = 40;

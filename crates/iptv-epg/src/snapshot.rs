@@ -3,8 +3,8 @@
 //! some playlist channel is bound to are kept, with their bindings, so a
 //! restored [`GuideStore`] answers exactly as the one saved did.
 //!
-//! The format is persisted: a reader rejects any other [`VERSION`]. All
-//! integers are little-endian; a string is a `u32` byte length and UTF-8.
+//! The reader also accepts version 1, which has no broadcast byte. All integers
+//! are little-endian; a string is a `u32` byte length and UTF-8.
 //!
 //! ```text
 //! magic "PGS" version:u8
@@ -12,7 +12,7 @@
 //!     { epg_id:str programs:u32
 //!         { start:i64 stop:i64 title:str flags:u8 [sub_title desc category
 //!           icon rating catchup_id: str, present per flag bit 0..5]
-//!           [season:u16 if bit 6] [episode:u16 if bit 7] } } }
+//!           [season:u16 if bit 6] [episode:u16 if bit 7] broadcast:u8 } } }
 //! bindings:u32 { key:str feed:u32 epg_id:str kind:u8 }
 //! ```
 
@@ -22,11 +22,12 @@ use std::fmt;
 use crate::matching::{ChannelKey, EpgRef, FeedId, MatchKind};
 use crate::store::{GuideStore, ProgramData, SourceBuilder, StoreOptions};
 use crate::time::UnixTime;
-use crate::xmltv::XmltvChannel;
+use crate::xmltv::{Broadcast, XmltvChannel};
 
 const MAGIC: &[u8; 3] = b"PGS";
 /// The snapshot format version.
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
+const WITHOUT_BROADCAST: u8 = 1;
 
 /// Why bytes are not a snapshot this version reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -191,9 +192,13 @@ impl GuideStore {
         now: UnixTime,
     ) -> Result<GuideStore, SnapshotError> {
         let mut r = Reader { bytes, at: 0 };
-        if bytes.len() < 4 || &bytes[..3] != MAGIC || bytes[3] != VERSION {
+        if bytes.len() < 4
+            || &bytes[..3] != MAGIC
+            || !matches!(bytes[3], WITHOUT_BROADCAST | VERSION)
+        {
             return Err(SnapshotError::Version);
         }
+        let has_broadcast = bytes[3] == VERSION;
         r.at = 4;
         let mut guide = GuideStore::new();
         for _ in 0..r.count(12)? {
@@ -208,7 +213,7 @@ impl GuideStore {
                     icon: None,
                 });
                 for _ in 0..r.count(21)? {
-                    let p = read_program(&mut r)?;
+                    let p = read_program(&mut r, has_broadcast)?;
                     builder.push_data(id, &p);
                 }
             }
@@ -285,9 +290,17 @@ fn write_program(w: &mut Writer, p: &ProgramData<'_>) {
     if let Some(e) = p.episode {
         w.u16(e);
     }
+    w.u8(match p.broadcast {
+        Broadcast::Unknown => 0,
+        Broadcast::Live => 1,
+        Broadcast::PreviouslyShown => 2,
+    });
 }
 
-fn read_program<'a>(r: &mut Reader<'a>) -> Result<ProgramData<'a>, SnapshotError> {
+fn read_program<'a>(
+    r: &mut Reader<'a>,
+    has_broadcast: bool,
+) -> Result<ProgramData<'a>, SnapshotError> {
     let start = r.i64()?;
     let stop = r.i64()?;
     let title = r.str()?;
@@ -308,6 +321,17 @@ fn read_program<'a>(r: &mut Reader<'a>) -> Result<ProgramData<'a>, SnapshotError
     } else {
         None
     };
+    let broadcast = if has_broadcast {
+        let at = r.at;
+        match r.u8()? {
+            0 => Broadcast::Unknown,
+            1 => Broadcast::Live,
+            2 => Broadcast::PreviouslyShown,
+            _ => return Err(SnapshotError::Corrupt(at)),
+        }
+    } else {
+        Broadcast::Unknown
+    };
     let [sub_title, desc, category, icon, rating, catchup_id] = texts;
     Ok(ProgramData {
         start,
@@ -321,5 +345,6 @@ fn read_program<'a>(r: &mut Reader<'a>) -> Result<ProgramData<'a>, SnapshotError
         catchup_id,
         season,
         episode,
+        broadcast,
     })
 }

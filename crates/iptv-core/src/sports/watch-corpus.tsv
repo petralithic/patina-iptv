@@ -1,0 +1,52 @@
+# label|event|league|event-pair|kickoff|listed-identity|listing-start|station|kind|timing|fresh-through|access|playlist|lineup|channel|expected
+# Synthetic decisions for a viewer at kickoff unless an observation explicitly expires there.
+# Kickoffs and expiry values are relative to a synthetic UTC day. Listing duration is two hours.
+# +N/-N are listing offsets in seconds. =ID is a resolved fixture identity, ? is unknown, ! is ambiguous.
+morning-feed|a01|nba|northport,lake-city|1800|nba:northport,lake-city|+0|verified|live|explicit|+600|allow|1|catalog-a|arena-1|confirmed
+same-linear-channel-next-fixture|a02|nba|northport,summit|10800|nba:northport,summit|+0|verified|live|explicit|+600|allow|1|catalog-a|arena-1|confirmed
+same-team-different-channel|a03|nba|northport,milltown|19800|nba:northport,milltown|+0|verified|live|explicit|+600|allow|1|catalog-a|arena-3|confirmed
+recycled-channel-new-verified-fixture|a04|nba|northport,bayview|28800|nba:northport,bayview|+0|verified|live|explicit|+600|allow|1|catalog-b|arena-1|confirmed
+simultaneous-game-one|a05|nba|red-valley,summit|43200|nba:red-valley,summit|+0|verified|live|explicit|+600|allow|1|catalog-b|arena-1|confirmed
+simultaneous-game-two|a06|nba|lake-city,east-bay|43200|nba:lake-city,east-bay|+0|verified|live|explicit|+600|allow|1|catalog-b|arena-2|confirmed
+duplicate-channel-id-on-other-playlist|a06|nba|lake-city,east-bay|43200|nba:lake-city,east-bay|+0|verified|live|explicit|+600|allow|2|catalog-c|arena-2|confirmed
+home-feed|a07|nba|lake-city,summit|54000|nba:lake-city,summit|+0|verified|live|explicit|+600|allow|1|catalog-b|home-hd|confirmed
+alternate-announcers|a07|nba|lake-city,summit|54000|nba:summit,lake-city|+0|verified|live|explicit|+600|allow|1|catalog-b|away-hd|confirmed
+alternate-language|a07|nba|lake-city,summit|54000|=a07|+0|verified|live|explicit|+600|allow|2|catalog-c|lang-2|confirmed
+late-game-crosses-midnight|a08|nba|east-bay,red-valley|84600|nba:east-bay,red-valley|+0|verified|live|explicit|+600|allow|2|catalog-c|arena-3|confirmed
+kickoff-at-midnight|a09|nba|summit,bayview|86400|nba:summit,bayview|+0|verified|live|explicit|+600|allow|2|catalog-c|arena-1|confirmed
+reversed-participant-order|a10|nba|east-bay,milltown|99000|nba:milltown,east-bay|+0|verified|live|explicit|+600|allow|2|catalog-c|arena-1|confirmed
+different-games-same-pair-early|a11|nba|oakview,pine-hill|102600|nba:oakview,pine-hill|+0|verified|live|explicit|+600|allow|2|catalog-c|arena-2|confirmed
+different-games-same-pair-late|a12|nba|oakview,pine-hill|113400|nba:oakview,pine-hill|+0|verified|live|explicit|+600|allow|2|catalog-c|arena-2|confirmed
+manual-mapping-with-corroborated-game|a13|nba|pine-hill,cedar-falls|122400|nba:pine-hill,cedar-falls|+0|verified|live|explicit|+600|allow|3|catalog-d|station-13|confirmed
+dated-event-slot|a14|nba|cedar-falls,oakview|129600|=a14|+0|verified|live|explicit|+600|allow|3|catalog-d|event-03|confirmed
+documented-broadcast-simulcast|a15|nba|oakview,bayview|138600|=a15|+0|verified|live|explicit|+600|allow|3|catalog-d|arena-hd|confirmed
+documented-broadcast-simulcast-sd|a15|nba|oakview,bayview|138600|=a15|+0|verified|live|explicit|+600|allow|3|catalog-d|arena-sd|confirmed
+reschedule-new-airing|a16|nba|oakview,milltown|147600|=a16|+0|verified|live|explicit|+600|allow|3|catalog-d|arena-hd|confirmed
+short-authority-still-valid|a17|nba|lake-city,northport|156600|nba:northport,lake-city|+0|verified|live|explicit|+1|allow|3|catalog-d|arena-3|confirmed
+same-broadcaster-distinct-verified-affiliate|a18|nba|summit,east-bay|165600|nba:east-bay,summit|+0|verified|live|explicit|+600|allow|3|catalog-d|market-3|confirmed
+dated-slot-in-later-edition|a19|nba|harbour-point,cedar-falls|172800|=a19|+0|verified|live|explicit|+600|allow|3|catalog-e|event-03|confirmed
+simultaneous-known-source|a20|nba|pine-hill,red-valley|172800|nba:pine-hill,red-valley|+0|verified|live|explicit|+600|allow|3|catalog-e|arena-4|confirmed
+other-game-same-time-one-team-in-common|n01|nba|northport,lake-city|1800|nba:northport,summit|+0|verified|live|explicit|+600|allow|1|catalog-a|arena-1|possible
+duplicate-team-identity|n02|nba|northport,northport|10800|nba:northport,northport|+0|verified|live|explicit|+600|allow|1|catalog-a|arena-1|possible
+duplicate-teams-and-time|n03|nba|northport,milltown|19800|!|+0|verified|live|explicit|+600|allow|1|catalog-a|arena-3|possible
+same-team-names-wrong-league|n04|nba|northport,bayview|28800|college:northport,bayview|+0|verified|live|explicit|+600|allow|1|catalog-b|arena-1|possible
+wrong-affiliate|n05|nba|red-valley,summit|43200|nba:red-valley,summit|+0|conflict|live|explicit|+600|allow|1|catalog-b|market-7|restricted
+wrong-language-market-edition|n06|nba|lake-city,east-bay|43200|=n06|+0|conflict|live|explicit|+600|allow|1|catalog-b|lang-2|restricted
+manual-no-guide|n07|nba|lake-city,summit|54000|=n07|+0|no-guide|live|explicit|+600|allow|2|catalog-c|arena-1|restricted
+wrong-game-user-dismissal|n08|nba|east-bay,red-valley|84600|=n08|+0|verified|live|explicit|+600|deny|2|catalog-c|arena-3|restricted
+blocked-alternate|n09|nba|summit,bayview|86400|=n09|+0|verified|live|explicit|+600|deny|2|catalog-c|arena-1|restricted
+hidden-playlist-channel|n10|nba|east-bay,milltown|99000|nba:milltown,east-bay|+0|verified|live|explicit|+600|deny|2|catalog-c|arena-1|restricted
+replay-on-otherwise-matching-channel|n11|nba|oakview,pine-hill|102600|nba:oakview,pine-hill|+0|verified|replay|explicit|+600|allow|2|catalog-c|arena-2|possible
+studio-show|n12|nba|oakview,pine-hill|113400|nba:oakview,pine-hill|+0|verified|studio|explicit|+600|allow|2|catalog-c|arena-2|possible
+channel-name-filler|n13|nba|pine-hill,cedar-falls|122400|?|+0|verified|placeholder|explicit|+600|allow|3|catalog-d|station-13|possible
+numbered-event-slot-with-no-teams|n14|nba|cedar-falls,oakview|129600|?|+0|uncertain|unknown|inferred|+600|allow|3|catalog-d|event-03|possible
+network-hint-without-station-proof|n15|nba|oakview,bayview|138600|nba:oakview,bayview|+0|uncertain|live|explicit|+600|allow|3|catalog-d|arena-hd|possible
+undated-event-slot|n16|nba|oakview,milltown|147600|=n16|+0|verified|live|inferred|+600|allow|3|catalog-d|event-03|possible
+aged-event-slot|n17|nba|lake-city,northport|156600|=n17|+0|verified|live|explicit|-300|allow|3|catalog-d|event-03|stale
+expiry-at-kickoff|n18|nba|summit,east-bay|165600|nba:east-bay,summit|+0|verified|live|explicit|+0|allow|3|catalog-d|arena-3|stale
+no-freshness-authority|n19|nba|harbour-point,cedar-falls|172800|=n19|+0|verified|live|explicit|none|allow|3|catalog-e|event-03|possible
+rescheduled-old-airing|n20|nba|pine-hill,red-valley|172800|=n20|-1800|verified|live|explicit|+600|allow|3|catalog-e|arena-4|possible
+wrong-dst-fold|n21|nba|red-valley,east-bay|180000|nba:red-valley,east-bay|+3600|verified|live|explicit|+600|allow|3|catalog-e|arena-5|possible
+recycled-slot-old-game-id|n22|nba|lake-city,pine-hill|187200|=a19|+0|verified|live|explicit|+600|allow|3|catalog-e|event-03|possible
+reused-channel-no-source-incarnation|n23|nba|northport,oakview|194400|=n23|+0|verified|live|explicit|+600|allow|3||arena-4|possible
+recreated-source-old-evidence|n24|nba|cedar-falls,red-valley|201600|=n24|+0|uncertain|live|explicit|+600|allow|3|catalog-f|arena-4|possible

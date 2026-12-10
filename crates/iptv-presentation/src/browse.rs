@@ -31,6 +31,8 @@ pub enum RailItem {
     Search,
     /// The guide (this screen).
     Tv,
+    /// The Sports guide with fixtures and local airing choices.
+    Sports,
     /// Unfinished movies and series from every enabled playlist
     /// ([`iptv_core::vod::Shelf::ContinueWatching`]).
     Continue,
@@ -89,7 +91,15 @@ pub fn live_only(playlists: impl IntoIterator<Item = (SourceKind, bool)>) -> boo
 /// live only ([`live_only`]). Discovery shelves follow when an enabled
 /// playlist has VOD. TV remains the rail's home.
 pub fn rail_items(vod: VodAvailability) -> Vec<RailItem> {
+    rail_items_with_sports(vod, false)
+}
+
+/// The full Live TV rail, optionally including Sports.
+pub fn rail_items_with_sports(vod: VodAvailability, sports: bool) -> Vec<RailItem> {
     let mut items = vec![RailItem::Search, RailItem::Tv];
+    if sports {
+        items.push(RailItem::Sports);
+    }
     if !vod.live_only {
         items.extend([RailItem::Movies, RailItem::Shows]);
     }
@@ -298,7 +308,7 @@ impl Focus {
                 Outcome::Moved
             }
             Pane::Groups => {
-                self.focus_rail(cols);
+                self.open_rail(cols);
                 Outcome::Moved
             }
             Pane::Rail => Outcome::Leave,
@@ -317,8 +327,15 @@ impl Focus {
     /// A touch's way to the rail (the groups column's ‹ on an iPad): the
     /// rail open on its home item, as Back from the groups.
     pub fn open_rail(&mut self, cols: &Columns) {
+        self.open_rail_at(cols, rail_home(cols.rail));
+    }
+
+    /// Returns to a rail destination without activating it.
+    pub fn open_rail_at(&mut self, cols: &Columns, item: RailItem) {
         self.hint = false;
-        self.focus_rail(cols);
+        self.pane = Pane::Rail;
+        self.rail = item;
+        self.retain_rail(cols.rail);
     }
 
     /// A keyboard's Tab: the groups column from the grid, the grid again
@@ -394,11 +411,6 @@ impl Focus {
         self.group = entry;
         self.go_to_top();
         Outcome::Preview
-    }
-
-    fn focus_rail(&mut self, cols: &Columns) {
-        self.pane = Pane::Rail;
-        self.rail = rail_home(cols.rail);
     }
 }
 

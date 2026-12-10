@@ -51,6 +51,7 @@ lib	catalog	catalog	lib.rs::emit	1
 lib	catalog	catalog	lib.rs::schedule	1
 lib	catalog	catalog	lib.rs::set_schedule	1
 lib	catalog	catalog	lib.rs::show_turn	1
+lib	catalog	catalog	lib.rs::sports_state	1
 lib	guide_repair	repairs	lib.rs::drain_services	1
 lib	import_state	imports	lib.rs::drain_services	1
 lib	import_state	imports	lib.rs::drop	3
@@ -151,6 +152,11 @@ recordings_unavailable	recordings	recordings	recordings_unavailable.rs::live_vie
 recordings_unavailable	recordings	recordings	recordings_unavailable.rs::reserve_viewing	1
 search	catalog	catalog	search.rs::resolve_search_channel	1
 search	catalog	catalog	search.rs::search_channel_identity	2
+sports	catalog	catalog	sports.rs::revalidate_sports	1
+sports	catalog	catalog	sports.rs::sports_approved_row	1
+sports	catalog	catalog	sports.rs::sports_schedule_row	1
+sports	store_service	store	sports.rs::revalidate_sports	1
+sports	store_service	store	sports.rs::sports_approved_row	1
 stored	catalog	catalog	stored.rs::note_shown	1
 stored	catalog	catalog	stored.rs::shown	1
 stored	catalog	catalog	stored.rs::shown_sources	1

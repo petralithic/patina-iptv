@@ -41,6 +41,9 @@ pub fn select_result(
     channel: Option<usize>,
     policy: ResultPolicy,
 ) -> ResultSelection {
+    if matches!(id, ResultId::Sports(_)) {
+        return ResultSelection::Nothing;
+    }
     let Some(channel) = channel else {
         return ResultSelection::Nothing;
     };
@@ -49,7 +52,7 @@ pub fn select_result(
     }
     match (id, hit) {
         (ResultId::Channel(_), _) => ResultSelection::Live(channel),
-        (ResultId::Program { .. }, None) => ResultSelection::Nothing,
+        (ResultId::Program { .. }, None) | (ResultId::Sports(_), _) => ResultSelection::Nothing,
         (ResultId::Program { start, .. }, Some(h)) => match h.airing {
             Airing::Live => ResultSelection::Live(channel),
             Airing::Ended if h.catchup => ResultSelection::CatchUp {

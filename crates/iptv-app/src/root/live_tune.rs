@@ -40,6 +40,7 @@ impl LiveTuneEpoch {
 
     pub(crate) fn provide(self) {
         provide_context(self);
+        crate::root::sports_tune::provide();
     }
 
     pub(crate) fn of(owner: Owner) -> Option<Self> {
@@ -151,6 +152,7 @@ pub(crate) fn tune_with_grant(
     group: TuneGroup,
     can_wait: bool,
 ) {
+    crate::root::sports_tune::cancel(ui);
     if let Some(epoch) = LiveTuneEpoch::of(ui) {
         epoch.advance();
     }
