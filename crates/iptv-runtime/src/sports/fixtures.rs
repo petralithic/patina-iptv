@@ -1,0 +1,283 @@
+//! Optional fixture metadata, independent of lineup, transport and playback authority.
+mod cache;
+#[cfg(any(test, feature = "test-support"))]
+mod scoreboard;
+#[cfg(all(test, feature = "native"))]
+mod tests;
+
+pub(crate) use cache::Cache;
+#[cfg(any(test, feature = "test-support"))]
+pub use scoreboard::{ProviderTeam, ScoreboardMock, parse_scoreboard, parse_teams};
+
+use crate::Runtime;
+use crate::network::NetFuture;
+use iptv_core::sports::{BroadcastOffer, Event, FixtureRef, Interval, LeagueKey, TeamKey};
+use iptv_import::CancelToken;
+use std::time::Duration;
+
+const MAX_WINDOW: i64 = 14 * 86_400;
+const MAX_RECORDS: usize = 512;
+#[cfg(any(test, feature = "test-support"))]
+const MAX_BODY: usize = 1024 * 1024;
+
+/// The exact UTC range and canonical league to request.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FixtureWindow {
+    league: LeagueKey,
+    interval: Interval,
+}
+
+impl FixtureWindow {
+    /// Bounds both the date request and cache key.
+    pub fn new(league: LeagueKey, interval: Interval) -> Option<Self> {
+        let valid = !league.0.is_empty()
+            && league.0.len() <= 64
+            && league
+                .0
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte));
+        (valid && interval.duration() <= MAX_WINDOW).then_some(Self { league, interval })
+    }
+
+    /// The league whose independently normalized fixtures are requested.
+    pub fn league(&self) -> &LeagueKey {
+        &self.league
+    }
+
+    /// The UTC window for discovery and completeness.
+    pub fn interval(&self) -> Interval {
+        self.interval
+    }
+}
+
+/// Explicit permission for the installed, approved metadata source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FixtureConsent {
+    /// The viewer has opted into accessing the configured source.
+    OptedIn,
+    /// The source must not fetch and cached observations must be cleared.
+    Disabled,
+}
+
+/// What this response can establish about the selected window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FixtureCoverage {
+    /// No approved provider for the window and owner.
+    #[default]
+    Unsupported,
+    /// Approved provider present, with no usable response yet.
+    Unknown,
+    /// A response establishes individual records, with incomplete scope.
+    Partial,
+    /// Retained observations, too old or degraded to establish absence.
+    Stale,
+    /// Positive coverage of the entire requested window, including an empty slate.
+    Complete,
+}
+
+/// Which participant a fixture source marked home or away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// Source identifies the host team.
+    Home,
+    /// Source identifies the visiting team.
+    Away,
+    /// Neutral or unspecified participant role.
+    Unspecified,
+}
+
+/// A discovered logo reference. The host needs independent rights and transport policy to use it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogoCandidate {
+    /// Identity of the team with this suggested mark.
+    pub team: TeamKey,
+    /// HTTPS metadata reference, subject to artwork policy.
+    pub href: String,
+    /// Dark or light rendering preference supplied by the metadata.
+    pub variant: Option<String>,
+}
+
+/// One source-scoped observation. No lineup or credentials enter these records.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FixtureRecord {
+    /// Upstream identity within a provider, sport and league.
+    pub identity: FixtureRef,
+    /// Portable fixture for display, with a stable Patina key.
+    pub event: Event,
+    /// Roles aligned with `event.participants`.
+    pub roles: Vec<Role>,
+    /// Source season, when the data supplies one.
+    pub season: Option<String>,
+    /// Source edition, when explicitly supplied.
+    pub edition: Option<String>,
+    /// Broadcaster hints that never grant direct Watch.
+    pub broadcasts: Vec<BroadcastOffer>,
+    /// Artwork metadata that has passed syntax checks only.
+    pub logos: Vec<LogoCandidate>,
+}
+
+/// Normalized provider output for one requested window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FixtureBatch {
+    /// Validated observations within the requested scope.
+    pub records: Vec<FixtureRecord>,
+    /// Positive complete coverage, or partial individual observations.
+    pub coverage: FixtureCoverage,
+}
+
+/// Readable cached fixtures, including state and last observation time.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FixtureSnapshot {
+    /// Bounded normalized source records.
+    pub records: Vec<FixtureRecord>,
+    /// Coverage for this exact range.
+    pub coverage: FixtureCoverage,
+    /// Unix seconds of the most recent valid response.
+    pub observed_at: Option<i64>,
+}
+
+/// Failure categories without source credentials, response bodies or addresses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FixtureError {
+    /// Provider or owner capability is unavailable.
+    Unsupported,
+    /// The visible/background owner or initiating operation retired.
+    Canceled,
+    /// Shared provider budget is exhausted.
+    Busy,
+    /// The provider advised waiting before another request.
+    RateLimited(Duration),
+    /// Request timed out or failed before a usable response.
+    Transport,
+    /// The response could not be normalized.
+    InvalidResponse,
+    /// The response exceeded its byte, pagination or record budget.
+    LimitExceeded,
+}
+
+impl std::fmt::Display for FixtureError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unsupported => formatter.write_str("fixture source unavailable"),
+            Self::Canceled => formatter.write_str("fixture request canceled"),
+            Self::Busy => formatter.write_str("fixture requests at capacity"),
+            Self::RateLimited(_) => formatter.write_str("fixture source rate limited"),
+            Self::Transport => formatter.write_str("fixture request failed"),
+            Self::InvalidResponse => formatter.write_str("invalid fixture response"),
+            Self::LimitExceeded => formatter.write_str("fixture response exceeded its budget"),
+        }
+    }
+}
+
+impl std::error::Error for FixtureError {}
+
+/// A replaceable source of normalized public schedules. No method receives IPTV data.
+pub trait FixtureProvider: Send + Sync {
+    /// Fetches bounded schedule data for the specified sport/league and UTC window.
+    fn fixtures(
+        &self,
+        window: FixtureWindow,
+        cancel: CancelToken,
+    ) -> NetFuture<'_, Result<FixtureBatch, FixtureError>>;
+}
+
+/// Deterministic, replaceable fixture source for development and tests.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Clone, Debug)]
+pub struct SyntheticProvider {
+    records: Vec<FixtureRecord>,
+    coverage: FixtureCoverage,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl SyntheticProvider {
+    /// Creates an in-memory source of generated sports fixtures.
+    pub fn new(records: Vec<FixtureRecord>, coverage: FixtureCoverage) -> Self {
+        Self { records, coverage }
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl FixtureProvider for SyntheticProvider {
+    fn fixtures(
+        &self,
+        window: FixtureWindow,
+        cancel: CancelToken,
+    ) -> NetFuture<'_, Result<FixtureBatch, FixtureError>> {
+        Box::pin(async move {
+            if cancel.is_canceled() {
+                return Err(FixtureError::Canceled);
+            }
+            Ok(FixtureBatch {
+                records: self
+                    .records
+                    .iter()
+                    .filter(|record| relevant(record, &window))
+                    .take(MAX_RECORDS + 1)
+                    .cloned()
+                    .collect(),
+                coverage: self.coverage,
+            })
+        })
+    }
+}
+
+fn relevant(record: &FixtureRecord, window: &FixtureWindow) -> bool {
+    record.event.league == window.league
+        && record
+            .event
+            .interval
+            .is_none_or(|interval| window.interval.contains(interval.start()))
+}
+
+impl Runtime {
+    /// Reports whether this runtime has an approved fixture adapter installed.
+    pub fn sports_fixture_provider_supported(&self) -> bool {
+        self.services().is_current() && self.sports_fixtures.supported()
+    }
+
+    /// Whether an approved source is installed and the viewer has opted in.
+    pub fn sports_fixtures_enabled(&self) -> bool {
+        self.services().is_current() && self.sports_fixtures.enabled()
+    }
+
+    /// Updates this owner's explicit opt-in. Disabling purges the owner-local cache.
+    pub fn set_sports_fixture_consent(&self, consent: FixtureConsent) {
+        if self.services().is_current() {
+            self.sports_fixtures.consent(consent);
+        }
+    }
+
+    /// Returns cached sports metadata, without making a network request.
+    pub fn cached_sports_fixtures(&self, window: &FixtureWindow, now: i64) -> FixtureSnapshot {
+        if self.services().is_current() {
+            self.sports_fixtures.get(window, now)
+        } else {
+            FixtureSnapshot::default()
+        }
+    }
+
+    /// Refreshes this exact fixture window through its owner-approved configured source.
+    /// Concurrent calls for the same window share one fetch.
+    pub fn refresh_sports_fixtures(
+        &self,
+        window: FixtureWindow,
+        now: i64,
+    ) -> impl std::future::Future<Output = Result<FixtureSnapshot, FixtureError>> + use<> {
+        self.sports_fixtures.refresh(window, now, self.services())
+    }
+
+    /// Drop pending refreshes when Sports is no longer visible or the host backgrounds.
+    pub fn set_sports_fixtures_visible(&self, visible: bool) {
+        self.sports_fixtures.visible(visible);
+    }
+
+    /// Installs a generated fixture source for explicitly opted-in development scenarios.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_synthetic_sports_provider(
+        &self,
+        provider: Option<std::sync::Arc<dyn FixtureProvider>>,
+    ) {
+        self.sports_fixtures.replace(provider);
+    }
+}

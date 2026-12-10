@@ -4,9 +4,9 @@
 
 use nsh_core::prelude::*;
 
-use crate::kit::guide_appearance::{self as appearance, CELL_H, CELL_RADIUS, LOGO_PAD, LOGO_W};
 use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::{CHANNEL, SANS};
+use crate::kit::guide_appearance::{self as appearance, CELL_H, CELL_RADIUS, LOGO_PAD, LOGO_W};
 use crate::kit::scale::Scale;
 use crate::stores::guide::{GuideCommand, GuideStore};
 use crate::theme::BRIGHT_TEXT;

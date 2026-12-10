@@ -2,6 +2,7 @@
 #![warn(missing_docs)]
 
 mod directory;
+pub mod fixtures;
 mod local;
 
 use crate::inspection::{
@@ -84,6 +85,8 @@ pub struct SportsSnapshot {
     pub options: Vec<SportsOption>,
     /// Local guide coverage for the queried window.
     pub coverage: GuideCoverage,
+    /// Independent fixture coverage for this exact window.
+    pub fixture_coverage: fixtures::FixtureCoverage,
     /// Profile follows at the time of this snapshot.
     pub follows: SportsFollows,
     search: HashMap<iptv_core::sports::EventKey, Vec<String>>,
@@ -196,7 +199,7 @@ impl Runtime {
         control: InspectionControl,
     ) -> impl Future<Output = InspectionResult<SportsSnapshot>> + use<> {
         let authorization = self.parental_snapshot();
-        authorized_query(
+        let guide = authorized_query(
             self,
             control,
             authorization,
@@ -227,7 +230,52 @@ impl Runtime {
                 channels.dedup();
                 channels
             },
-        )
+        );
+        let services = self.services();
+        let fixtures = self.sports_fixtures.clone();
+        async move {
+            let guide = guide.await;
+            if !services.is_current() {
+                return Err(InspectionError::OwnerClosed);
+            }
+            let fixture_data =
+                fixtures::FixtureWindow::new(LeagueKey(directory::NBA.to_owned()), window)
+                    .map(|scope| fixtures.get(&scope, now))
+                    .unwrap_or_default();
+            let mut snapshot = match guide {
+                Ok(value) => value,
+                Err(InspectionError::Storage)
+                    if fixture_data.coverage != fixtures::FixtureCoverage::Unsupported =>
+                {
+                    SportsSnapshot::default()
+                }
+                Err(error) => return Err(error),
+            };
+            snapshot.fixture_coverage = fixture_data.coverage;
+            let present: BTreeSet<_> = snapshot
+                .events
+                .iter()
+                .map(|event| event.key.clone())
+                .collect();
+            for fixture in fixture_data.records {
+                if !present.contains(&fixture.event.key) {
+                    let event = fixture.event;
+                    snapshot.search.insert(
+                        event.key.clone(),
+                        directory::alias_words(&event.league, &event.participants),
+                    );
+                    snapshot.events.push(event);
+                }
+            }
+            snapshot.events.sort_by(|a, b| {
+                (a.interval.is_none(), a.interval, &a.key).cmp(&(
+                    b.interval.is_none(),
+                    b.interval,
+                    &b.key,
+                ))
+            });
+            Ok(snapshot)
+        }
     }
 
     /// Saves one follow in the profile store and returns the updated preferences.
@@ -439,7 +487,7 @@ impl Runtime {
         now: i64,
     ) -> Option<i32> {
         let days = i64::from(schedule.catchup_days(row));
-        if days == 0 || now < airing.start() || now - airing.start() > days * 86_400 {
+        if days == 0 || now < airing.start() || now.saturating_sub(airing.start()) > days * 86_400 {
             return None;
         }
         // The existing resolver computes archive windows in whole guide

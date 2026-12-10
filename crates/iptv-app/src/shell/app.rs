@@ -1090,20 +1090,29 @@ fn ui_layers(
         .child(crate::root::sports::store(ui).map(|store| {
             when(
                 move || crate::root::sports::visible(ui),
-                move || crate::screens::sports_view::layer(
-                    store, kit, touch,
-                    crate::screens::sports_view::Preview {
-                        layout: move || panels::guide_header_for(crate::wiring::settings::text_factor()),
-                        playing: move || crate::root::player::can_return(ui),
-                        label: move || {
-                            crate::root::player::playing(ui).map(|channel| {
-                                crate::wiring::runtime_owner::schedule().channel_name(channel)
-                            }).unwrap_or_default()
+                move || {
+                    crate::screens::sports_view::layer(
+                        store,
+                        kit,
+                        touch,
+                        crate::screens::sports_view::Preview {
+                            layout: move || {
+                                panels::guide_header_for(crate::wiring::settings::text_factor())
+                            },
+                            playing: move || crate::root::player::can_return(ui),
+                            label: move || {
+                                crate::root::player::playing(ui)
+                                    .map(|channel| {
+                                        crate::wiring::runtime_owner::schedule()
+                                            .channel_name(channel)
+                                    })
+                                    .unwrap_or_default()
+                            },
+                            fixture: None,
                         },
-                        fixture: None,
-                    },
-                    move || Overlay::Sports.accessibility_covered(ui),
-                ),
+                        move || Overlay::Sports.accessibility_covered(ui),
+                    )
+                },
             )
         }))
         .child(
@@ -1323,7 +1332,9 @@ pub(crate) fn guide_layer(ui: nsh_core::prelude::Owner) -> View {
             groups.scroll_to_index(position as u32, percentage(0.5), px(0.0), false);
         }
     });
-    let hidden = move || crate::root::chrome::mode(ui) == ViewMode::Fullscreen || crate::root::sports::visible(ui);
+    let hidden = move || {
+        crate::root::chrome::mode(ui) == ViewMode::Fullscreen || crate::root::sports::visible(ui)
+    };
     view()
         .test_id("guide-ui")
         .flex_1()

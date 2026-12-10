@@ -172,7 +172,9 @@ pub(crate) fn rail(item: iptv_presentation::browse::RailItem) -> ImageSrc {
     let body = match item {
         RailItem::Search => "<circle cx='10.5' cy='10.5' r='6'/><path d='M15 15l5.5 5.5'/>",
         RailItem::Tv => "<rect x='3' y='5' width='18' height='12' rx='2'/><path d='M8 21h8'/>",
-        RailItem::Sports => "<circle cx='12' cy='12' r='9'/><path d='M3 12h18M12 3v18M5.6 5.6c6.1 1 11.8 6.7 12.8 12.8M18.4 5.6c-1 6.1-6.7 11.8-12.8 12.8'/>",
+        RailItem::Sports => {
+            "<circle cx='12' cy='12' r='9'/><path d='M3 12h18M12 3v18M5.6 5.6c6.1 1 11.8 6.7 12.8 12.8M18.4 5.6c-1 6.1-6.7 11.8-12.8 12.8'/>"
+        }
         RailItem::Continue => "<path d='M12 3a9 9 0 1 1-8.5 6'/><path d='M10 8.5v7l5.5-3.5z'/>",
         RailItem::Recent => {
             "<rect x='3' y='7' width='13' height='13' rx='2'/><path d='M19 2v7M15.5 5.5h7'/>"

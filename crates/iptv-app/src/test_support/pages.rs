@@ -34,6 +34,9 @@ use crate::{
     wiring::settings::FixtureSettings,
 };
 
+#[path = "sports_page.rs"]
+mod sports_page;
+
 #[derive(Clone, Copy)]
 enum State {
     VodEmpty,
@@ -42,6 +45,8 @@ enum State {
     GuideMatched,
     GuideNoData,
     GuideFiltered,
+    SportsGuide,
+    SportsLargeText,
     SettingsGeneral,
     SettingsFontSize,
     SettingsClearHistory,
@@ -50,13 +55,15 @@ enum State {
 }
 
 /// Every page state by name, in the order [`page_state_names`] lists them.
-const STATES: [(&str, State); 11] = [
+const STATES: [(&str, State); 13] = [
     ("vod-empty", State::VodEmpty),
     ("vod-loaded", State::VodLoaded),
     ("vod-error", State::VodError),
     ("guide-assign-matched", State::GuideMatched),
     ("guide-assign-no-data", State::GuideNoData),
     ("guide-assign-filtered", State::GuideFiltered),
+    ("sports-guide", State::SportsGuide),
+    ("sports-guide-large-text", State::SportsLargeText),
     ("settings-general", State::SettingsGeneral),
     ("settings-font-size", State::SettingsFontSize),
     ("settings-clear-history", State::SettingsClearHistory),
@@ -113,12 +120,23 @@ struct PageFixtureProps {
 fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
     let state = State::named(&props.name).expect("mount_page_state validates the fixture name");
     crate::kit::fonts::register();
-    let settings = signal(Arc::new(Settings::new()));
+    let mut preferences = Settings::new();
+    if matches!(state, State::SportsLargeText) {
+        preferences
+            .set(
+                iptv_settings::keys::FONT_SIZE.as_str(),
+                iptv_settings::Value::choice("extra_large"),
+            )
+            .expect("the Sports readability fixture uses a catalog font size");
+    }
+    let settings = signal(Arc::new(preferences));
     provide_context(FixtureSettings(settings));
     let theme = Theme::default();
     // This mount drives actions directly through the views. Only the TV
     // layout fixtures need the focus treatment of the shell’s key mode.
-    let input = if idiom() == nsh_core::platform::Idiom::Tv {
+    let input = if idiom() == nsh_core::platform::Idiom::Tv
+        || matches!(state, State::SportsGuide | State::SportsLargeText)
+    {
         Input::Keys
     } else {
         Input::Pointer
@@ -140,6 +158,9 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
                 }
                 State::GuideMatched | State::GuideNoData | State::GuideFiltered => {
                     mount_guide(state, kit, touch).into_element()
+                }
+                State::SportsGuide | State::SportsLargeText => {
+                    sports_page::mount(kit, touch).into_element()
                 }
                 State::SettingsGeneral | State::SettingsFontSize | State::SettingsClearHistory => {
                     mount_settings(state, settings, tasks, kit, touch).into_element()

@@ -17,8 +17,8 @@
 use nsh_core::prelude::*;
 
 use super::pan::Pan;
-use crate::kit::guide_appearance::{self as appearance, CELL_GAP, CELL_H, Look};
 use crate::kit::facts::{Kit, TouchHook};
+use crate::kit::guide_appearance::{self as appearance, CELL_GAP, CELL_H, Look};
 use crate::kit::scale::Scale;
 use crate::stores::guide::{GuideCommand, GuideStore};
 use iptv_core::guide::{Program, floor_of};

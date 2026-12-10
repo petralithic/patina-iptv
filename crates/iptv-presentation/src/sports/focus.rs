@@ -1,3 +1,4 @@
+use iptv_core::sports::identity::EventLinks;
 use iptv_core::sports::{Event, EventKey, Interval};
 
 use crate::guide::Move;
@@ -16,6 +17,7 @@ pub struct Focus {
     /// The requested time for vertical movement and recovery if the game disappears.
     pub anchor: i64,
     interval: Option<Interval>,
+    original: Option<(RowKey, EventKey)>,
 }
 
 impl Focus {
@@ -27,6 +29,7 @@ impl Focus {
             event: None,
             anchor,
             interval: None,
+            original: None,
         }
     }
 
@@ -47,17 +50,36 @@ impl Focus {
     /// Retains the event in its original row when possible. If the event disappears,
     /// falls back within the original row and then the group.
     pub fn reconcile(&mut self, rows: &[Row<'_>]) {
-        let focused_row = rows.iter().find(|row| Some(&row.key) == self.row.as_ref());
+        self.reconcile_current(rows, None);
+    }
+
+    /// Remaps visible focus through the owner's current verified redirects.
+    /// Keeps the original selection so a revoked link can restore it.
+    pub fn reconcile_with_links(&mut self, rows: &[Row<'_>], links: &EventLinks) {
+        self.reconcile_current(rows, Some(links));
+    }
+
+    fn reconcile_current(&mut self, rows: &[Row<'_>], links: Option<&EventLinks>) {
+        let mut preferred_row = self.row.as_ref();
+        let mut selected = self.event.as_ref();
+        if let (Some(links), Some((origin_row, origin_event))) = (links, &self.original) {
+            let current = links.canonical(origin_event).unwrap_or(origin_event);
+            if selected != Some(current) {
+                preferred_row = Some(origin_row);
+                selected = Some(current);
+            }
+        }
+        let focused_row = rows.iter().find(|row| Some(&row.key) == preferred_row);
         let retained = focused_row
-            .and_then(|row| event_in_rows(std::slice::from_ref(row), self.event.as_ref()))
-            .or_else(|| event_in_rows(rows, self.event.as_ref()));
+            .and_then(|row| event_in_rows(std::slice::from_ref(row), selected))
+            .or_else(|| event_in_rows(rows, selected));
         if let Some((row, event)) = retained {
             if let Some(interval) = event.interval
                 && self.interval.map(Interval::start) != Some(interval.start())
             {
                 self.anchor = interval.start();
             }
-            self.set(row, event);
+            self.retain(row, event);
             return;
         }
         if let Some(row) = focused_row
@@ -134,10 +156,16 @@ impl Focus {
             self.row = None;
             self.event = None;
             self.interval = None;
+            self.original = None;
         }
     }
 
     fn set(&mut self, row: &Row<'_>, event: &Event) {
+        self.original = Some((row.key.clone(), event.key.clone()));
+        self.retain(row, event);
+    }
+
+    fn retain(&mut self, row: &Row<'_>, event: &Event) {
         self.row = Some(row.key.clone());
         self.event = Some(event.key.clone());
         self.interval = event.interval;
@@ -179,7 +207,8 @@ fn event_in_rows<'r, 'e>(
 mod tests {
     use super::*;
     use crate::sports::rows;
-    use iptv_core::sports::{EventStatus, LeagueKey, Team, TeamKey};
+    use iptv_core::sports::identity::{EventRecord, LinkAuthority, VerifiedLink};
+    use iptv_core::sports::{EventStatus, FixtureRef, LeagueKey, Team, TeamKey};
 
     fn fixture(key: &str, interval: Option<Interval>) -> Event {
         Event {
@@ -221,5 +250,63 @@ mod tests {
             Some(RowKey::Team(events[0].participants[0].key.clone()))
         );
         assert_eq!(focus.anchor, 300);
+    }
+
+    #[test]
+    fn focus_follows_verified_identity_and_returns_to_the_unlinked_original() {
+        let mut original = fixture("later-observation", Interval::new(150, 220));
+        original.participants[0].key = TeamKey("observed-team".into());
+        let canonical = fixture("earlier-observation", Interval::new(100, 160));
+        let other = fixture("another-game", Interval::new(180, 270));
+        let records = [
+            EventRecord {
+                key: original.key.clone(),
+                persisted_at: Some(20),
+            },
+            EventRecord {
+                key: canonical.key.clone(),
+                persisted_at: Some(10),
+            },
+            EventRecord {
+                key: other.key.clone(),
+                persisted_at: None,
+            },
+        ];
+        let linked = EventLinks::from_verified(
+            &records,
+            &[VerifiedLink {
+                first: original.key.clone(),
+                second: canonical.key.clone(),
+                revision: "generated-guide-revision".into(),
+                authority: LinkAuthority::Fixture(FixtureRef {
+                    provider: "generated-provider".into(),
+                    sport: "basketball".into(),
+                    league: "generated-league".into(),
+                    event: "shared-fixture".into(),
+                }),
+            }],
+        );
+        let unlinked = EventLinks::from_verified(&records, &[]);
+        let original_row = RowKey::Team(original.participants[0].key.clone());
+        let mut focus = Focus::new(GroupKey::Today, 150);
+        focus.reconcile_with_links(&rows(std::slice::from_ref(&original)), &unlinked);
+        assert_eq!(focus.event.as_ref(), Some(&original.key));
+
+        let published = [canonical.clone(), other.clone()];
+        focus.reconcile_with_links(&rows(&published), &linked);
+        assert_eq!(focus.event.as_ref(), Some(&canonical.key));
+        assert_eq!(focus.anchor, 100);
+        focus.reconcile(&rows(&published));
+
+        let split = [canonical.clone(), original.clone(), other.clone()];
+        focus.reconcile_with_links(&rows(&split), &unlinked);
+        assert_eq!(focus.event.as_ref(), Some(&original.key));
+        assert_eq!(focus.row, Some(original_row));
+        assert_eq!(focus.anchor, 150);
+
+        focus.reconcile_with_links(&rows(&published), &linked);
+        assert!(focus.step(&rows(&published), Move::Right));
+        focus.reconcile_with_links(&rows(&split), &unlinked);
+        assert_eq!(focus.event.as_ref(), Some(&other.key));
     }
 }

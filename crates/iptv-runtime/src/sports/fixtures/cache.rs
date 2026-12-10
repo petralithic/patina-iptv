@@ -1,0 +1,421 @@
+//! Owner-local fixture cache, cancellation and one fetch per scope.
+use super::{
+    FixtureBatch, FixtureConsent, FixtureCoverage, FixtureError, FixtureProvider, FixtureRecord,
+    FixtureSnapshot, FixtureWindow, MAX_RECORDS, relevant,
+};
+use crate::store_service::Services;
+use crate::time::Instant;
+use futures_channel::oneshot;
+use iptv_core::sports::{EventStatus, FixtureRef};
+use iptv_import::CancelToken;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::task::Poll;
+use std::time::Duration;
+
+const MAX_CACHED_WINDOWS: usize = 12;
+const MAX_IN_FLIGHT: usize = 2;
+const MAX_WAITERS: usize = 16;
+const SCHEDULE_TTL: i64 = 15 * 60;
+const LIVE_TTL: i64 = 60;
+const RETENTION: i64 = 7 * 86_400;
+const DEADLINE: Duration = Duration::from_secs(8);
+
+type Outcome = Result<FixtureSnapshot, FixtureError>;
+
+#[derive(Clone, Default)]
+pub(crate) struct Cache(Rc<RefCell<State>>);
+
+#[derive(Default)]
+struct State {
+    provider: Option<Arc<dyn FixtureProvider>>,
+    /// Activity controls network work independently of the provider's opt-in.
+    visible: bool,
+    consent: bool,
+    next: u64,
+    blocked_until: i64,
+    failures: u8,
+    cache: BTreeMap<FixtureWindow, Entry>,
+    current: BTreeMap<FixtureWindow, Flight>,
+}
+
+struct Entry {
+    records: BTreeMap<FixtureRef, CachedRecord>,
+    coverage: FixtureCoverage,
+    fetched_at: i64,
+    degraded: bool,
+}
+
+#[derive(Clone)]
+struct CachedRecord {
+    record: FixtureRecord,
+    observed_at: i64,
+}
+
+struct Flight {
+    ticket: u64,
+    cancel: CancelToken,
+    waiters: Vec<oneshot::Sender<Outcome>>,
+}
+
+struct Lease {
+    cache: Rc<RefCell<State>>,
+    window: FixtureWindow,
+    ticket: u64,
+    cancel: CancelToken,
+}
+
+enum Load {
+    Done(Outcome),
+    Joined(oneshot::Receiver<Outcome>),
+    New {
+        provider: Arc<dyn FixtureProvider>,
+        lease: Lease,
+    },
+}
+
+impl Cache {
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn replace(&self, provider: Option<Arc<dyn FixtureProvider>>) {
+        let flights = {
+            let mut state = self.0.borrow_mut();
+            state.cache.clear();
+            state.blocked_until = 0;
+            state.failures = 0;
+            state.visible = false;
+            state.consent = false;
+            state.provider = provider;
+            std::mem::take(&mut state.current)
+        };
+        cancel_all(flights);
+    }
+
+    pub(super) fn supported(&self) -> bool {
+        self.0.borrow().provider.is_some()
+    }
+
+    pub(super) fn enabled(&self) -> bool {
+        let state = self.0.borrow();
+        state.consent && state.provider.is_some()
+    }
+
+    pub(super) fn consent(&self, consent: FixtureConsent) {
+        let flights = {
+            let mut state = self.0.borrow_mut();
+            state.consent = consent == FixtureConsent::OptedIn && state.provider.is_some();
+            if state.consent {
+                return;
+            }
+            state.cache.clear();
+            std::mem::take(&mut state.current)
+        };
+        cancel_all(flights);
+    }
+
+    pub(crate) fn visible(&self, visible: bool) {
+        let flights = {
+            let mut state = self.0.borrow_mut();
+            state.visible = visible;
+            if visible {
+                return;
+            }
+            std::mem::take(&mut state.current)
+        };
+        cancel_all(flights);
+    }
+
+    pub(in crate::sports) fn get(&self, window: &FixtureWindow, now: i64) -> FixtureSnapshot {
+        self.0.borrow().snapshot(window, now)
+    }
+
+    fn admit(&self, window: FixtureWindow, now: i64) -> Load {
+        let mut state = self.0.borrow_mut();
+        let Some(provider) = state.provider.clone() else {
+            return Load::Done(Err(FixtureError::Unsupported));
+        };
+        if !state.consent {
+            return Load::Done(Err(FixtureError::Unsupported));
+        }
+        if !state.visible {
+            return Load::Done(Err(FixtureError::Canceled));
+        }
+        if let Some(flight) = state.current.get_mut(&window) {
+            if flight.waiters.len() == MAX_WAITERS {
+                return Load::Done(Err(FixtureError::Busy));
+            }
+            let (tx, rx) = oneshot::channel();
+            flight.waiters.push(tx);
+            return Load::Joined(rx);
+        }
+        if let Some(entry) = state.cache.get(&window)
+            && !entry.degraded
+            && now.saturating_sub(entry.fetched_at) < entry.ttl()
+        {
+            return Load::Done(Ok(state.snapshot(&window, now)));
+        }
+        if now < state.blocked_until {
+            let seconds = state.blocked_until.saturating_sub(now) as u64;
+            return Load::Done(Err(FixtureError::RateLimited(Duration::from_secs(seconds))));
+        }
+        if state.current.len() == MAX_IN_FLIGHT {
+            return Load::Done(Err(FixtureError::Busy));
+        }
+        state.next = state.next.wrapping_add(1);
+        let ticket = state.next;
+        let cancel = CancelToken::new();
+        state.current.insert(
+            window.clone(),
+            Flight {
+                ticket,
+                cancel: cancel.clone(),
+                waiters: Vec::new(),
+            },
+        );
+        Load::New {
+            provider,
+            lease: Lease {
+                cache: self.0.clone(),
+                window,
+                ticket,
+                cancel,
+            },
+        }
+    }
+
+    pub(super) fn refresh(
+        &self,
+        window: FixtureWindow,
+        now: i64,
+        services: Services,
+    ) -> impl Future<Output = Outcome> + use<> {
+        let load = self.admit(window, now);
+        async move {
+            if !services.is_current() {
+                return Err(FixtureError::Canceled);
+            }
+            match load {
+                Load::Done(result) => result,
+                Load::Joined(result) => result.await.unwrap_or(Err(FixtureError::Canceled)),
+                Load::New { provider, lease } => {
+                    let until = Instant::now() + DEADLINE;
+                    let request = provider.fixtures(lease.window.clone(), lease.cancel.clone());
+                    let result = guarded(&services, &lease.cancel, until, request).await;
+                    lease.finish(&services, result, now)
+                }
+            }
+        }
+    }
+}
+
+impl State {
+    fn snapshot(&self, window: &FixtureWindow, now: i64) -> FixtureSnapshot {
+        if self.provider.is_none() || !self.consent {
+            return FixtureSnapshot::default();
+        }
+        let Some(entry) = self.cache.get(window) else {
+            return FixtureSnapshot {
+                coverage: FixtureCoverage::Unknown,
+                ..Default::default()
+            };
+        };
+        let age = now.saturating_sub(entry.fetched_at);
+        let delayed = age >= entry.ttl() || entry.degraded || age < 0;
+        FixtureSnapshot {
+            records: if age >= RETENTION {
+                Vec::new()
+            } else {
+                entry
+                    .records
+                    .values()
+                    .map(|cached| {
+                        let mut record = cached.record.clone();
+                        let old_score = now.saturating_sub(cached.observed_at) >= LIVE_TTL;
+                        if (delayed || old_score) && record.event.status == EventStatus::Live {
+                            record.event.scores = None;
+                        }
+                        record
+                    })
+                    .collect()
+            },
+            coverage: if delayed {
+                FixtureCoverage::Stale
+            } else {
+                entry.coverage
+            },
+            observed_at: Some(entry.fetched_at),
+        }
+    }
+
+    fn publish(&mut self, window: &FixtureWindow, batch: FixtureBatch, now: i64) -> Outcome {
+        if batch.records.len() > MAX_RECORDS {
+            return Err(FixtureError::LimitExceeded);
+        }
+        if !matches!(
+            batch.coverage,
+            FixtureCoverage::Partial | FixtureCoverage::Complete
+        ) {
+            return Err(FixtureError::InvalidResponse);
+        }
+        let existing = self.cache.get(window);
+        let mut records = BTreeMap::new();
+        for record in batch
+            .records
+            .into_iter()
+            .filter(|record| relevant(record, window))
+        {
+            let key = record.identity.clone();
+            if records
+                .insert(
+                    key,
+                    CachedRecord {
+                        record,
+                        observed_at: now,
+                    },
+                )
+                .is_some()
+            {
+                return Err(FixtureError::InvalidResponse);
+            }
+        }
+        if batch.coverage == FixtureCoverage::Partial
+            && let Some(existing) = existing
+        {
+            for (key, record) in &existing.records {
+                records.entry(key.clone()).or_insert_with(|| record.clone());
+                if records.len() > MAX_RECORDS {
+                    return Err(FixtureError::LimitExceeded);
+                }
+            }
+        }
+        if !self.cache.contains_key(window)
+            && self.cache.len() == MAX_CACHED_WINDOWS
+            && let Some(key) = self
+                .cache
+                .iter()
+                .min_by_key(|(_, value)| value.fetched_at)
+                .map(|(key, _)| key.clone())
+        {
+            self.cache.remove(&key);
+        }
+        self.cache.insert(
+            window.clone(),
+            Entry {
+                records,
+                coverage: batch.coverage,
+                fetched_at: now,
+                degraded: false,
+            },
+        );
+        self.failures = 0;
+        Ok(self.snapshot(window, now))
+    }
+}
+
+impl Entry {
+    fn ttl(&self) -> i64 {
+        if self
+            .records
+            .values()
+            .any(|cached| cached.record.event.status == EventStatus::Live)
+        {
+            LIVE_TTL
+        } else {
+            SCHEDULE_TTL
+        }
+    }
+}
+
+impl Lease {
+    fn take(&self, state: &mut State) -> Option<Flight> {
+        state
+            .current
+            .get(&self.window)
+            .filter(|flight| flight.ticket == self.ticket)?;
+        state.current.remove(&self.window)
+    }
+
+    fn finish(
+        &self,
+        services: &Services,
+        loaded: Result<FixtureBatch, FixtureError>,
+        now: i64,
+    ) -> Outcome {
+        let mut state = self.cache.borrow_mut();
+        let Some(flight) = self.take(&mut state) else {
+            return Err(FixtureError::Canceled);
+        };
+        let result = if services.is_current() && !self.cancel.is_canceled() {
+            loaded.and_then(|batch| state.publish(&self.window, batch, now))
+        } else {
+            Err(FixtureError::Canceled)
+        };
+        if let Err(error) = &result
+            && *error != FixtureError::Canceled
+        {
+            if let Some(entry) = state.cache.get_mut(&self.window) {
+                entry.degraded = true;
+            }
+            state.failures = state.failures.saturating_add(1);
+            let backoff = i64::from(1u32 << state.failures.min(8));
+            let wait = match error {
+                FixtureError::RateLimited(delay) => i64::try_from(delay.as_secs())
+                    .unwrap_or(i64::MAX)
+                    .max(backoff),
+                _ => backoff,
+            };
+            state.blocked_until = state.blocked_until.max(now.saturating_add(wait));
+        }
+        drop(state);
+        for subscriber in flight.waiters {
+            let _ = subscriber.send(result.clone());
+        }
+        result
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        let mut state = self.cache.borrow_mut();
+        if let Some(flight) = self.take(&mut state) {
+            flight.cancel.cancel();
+            drop(state);
+            for subscriber in flight.waiters {
+                let _ = subscriber.send(Err(FixtureError::Canceled));
+            }
+        }
+    }
+}
+
+fn cancel_all(flights: BTreeMap<FixtureWindow, Flight>) {
+    for (_, flight) in flights {
+        flight.cancel.cancel();
+        for subscriber in flight.waiters {
+            let _ = subscriber.send(Err(FixtureError::Canceled));
+        }
+    }
+}
+
+async fn guarded(
+    services: &Services,
+    cancel: &CancelToken,
+    until: Instant,
+    request: impl Future<Output = Result<FixtureBatch, FixtureError>>,
+) -> Result<FixtureBatch, FixtureError> {
+    let mut request = pin!(request);
+    let mut canceled = pin!(cancel.canceled());
+    let mut closed = pin!(services.closed());
+    let work = poll_fn(|cx| {
+        if canceled.as_mut().poll(cx).is_ready() || closed.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Err(FixtureError::Canceled));
+        }
+        request.as_mut().poll(cx)
+    });
+    services
+        .timeout_at(until, work)
+        .await
+        .unwrap_or(Err(FixtureError::Transport))
+}

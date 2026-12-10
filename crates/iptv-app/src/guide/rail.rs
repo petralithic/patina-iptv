@@ -175,11 +175,14 @@ pub(crate) fn column(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
     });
     let part = move |bottom: bool| {
         view().children(
-            iptv_presentation::browse::rail_items_with_sports(iptv_presentation::browse::VodAvailability {
-                shown: true,
-                any: true,
-                live_only: false,
-            }, true)
+            iptv_presentation::browse::rail_items_with_sports(
+                iptv_presentation::browse::VodAvailability {
+                    shown: true,
+                    any: true,
+                    live_only: false,
+                },
+                true,
+            )
             .into_iter()
             .filter(move |i| i.at_bottom() == bottom)
             .map(move |item| item_view(store, kit, touch, size, item)),

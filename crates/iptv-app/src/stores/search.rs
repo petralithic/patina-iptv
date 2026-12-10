@@ -8,12 +8,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::Playback;
+use iptv_core::sports::EventKey;
 use iptv_epg::UnixTime;
 use iptv_nav::Action;
 use iptv_presentation::menu::Origin;
 use iptv_presentation::search::{
     Focus, Phase, ResultId, ResultPolicy, ResultSelection as Outcome, SearchAction, SearchEffect,
-    SearchState, Tab, select_result,
+    SearchState, SportsHit, Tab, select_result,
 };
 use iptv_search::{ChannelHit, ChannelId, ProgramHit, ProgramIndex, SearchHistory};
 use nsh_core::prelude::*;
@@ -37,11 +38,17 @@ pub(crate) enum ProgramSearch {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SearchScreen {
     pub(crate) state: SearchState,
-    /// A result is playing full screen; the screen returns when it ends.
-    pub(crate) suspended: bool,
+    /// The screen returns to the active result after leaving its destination.
+    suspended: Option<Suspension>,
     pub(crate) programs: ProgramSearch,
     /// Picking a channel for multiview (Search and add).
     pub(crate) pick: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Suspension {
+    Fullscreen,
+    Sports,
 }
 
 /// Shared registry of every live window's [`SearchStore`] (keyed by player
@@ -173,6 +180,9 @@ pub(crate) struct SearchHooks {
     pub(crate) multiview_picked: Rc<dyn Fn(usize) -> bool>,
     pub(crate) watch: Rc<dyn Fn(usize, Playback)>,
     pub(crate) open_description: Rc<dyn Fn(Origin)>,
+    pub(crate) sports_offered: Rc<dyn Fn() -> bool>,
+    pub(crate) sports_matches: Rc<dyn Fn(&str) -> Vec<SportsHit>>,
+    pub(crate) open_sports_event: Rc<dyn Fn(&EventKey) -> bool>,
 }
 
 struct SearchDeps {
@@ -422,14 +432,20 @@ impl SearchStore {
         let port = self.port();
         let channels = port.search_channels(query, &favorites, LIMIT);
         let programs = port.search_programs(query, &favorites, past_without_replay, LIMIT);
+        let sports = if self.sports_offered() {
+            (self.hooks().sports_matches)(query)
+        } else {
+            Vec::new()
+        };
         self.screen.update(|s| {
             if let Some(s) = s {
-                s.state.set_results(query, channels, programs);
+                s.state
+                    .set_results_with_sports(query, channels, programs, sports);
             }
         });
     }
 
-    fn search_again(&self) {
+    pub(crate) fn search_again(&self) {
         if !self.owner.is_live() {
             return;
         }
@@ -461,8 +477,8 @@ impl SearchStore {
             .screen
             .with_untracked(|s| s.as_ref().map(|s| s.suspended));
         match suspended {
-            Some(true) => self.resume(),
-            Some(false) => {}
+            Some(Some(_)) => self.resume(),
+            Some(None) => {}
             None => {
                 let history = if untracked(|| self.show_history()) {
                     self.load_history()
@@ -471,7 +487,7 @@ impl SearchStore {
                 };
                 self.screen.set(Some(SearchScreen {
                     state: SearchState::new(history).with_filter(),
-                    suspended: false,
+                    suspended: None,
                     programs: ProgramSearch::Building,
                     pick: false,
                 }));
@@ -494,7 +510,7 @@ impl SearchStore {
         log::info!("iptv search: picking for multiview");
         self.screen.set(Some(SearchScreen {
             state: SearchState::new(history),
-            suspended: false,
+            suspended: None,
             programs: ProgramSearch::Building,
             pick: true,
         }));
@@ -516,7 +532,7 @@ impl SearchStore {
 
     pub(crate) fn is_open(&self) -> bool {
         self.screen
-            .with(|s| s.as_ref().is_some_and(|s| !s.suspended))
+            .with(|s| s.as_ref().is_some_and(|s| s.suspended.is_none()))
     }
 
     pub(crate) fn picking(&self) -> bool {
@@ -526,12 +542,29 @@ impl SearchStore {
     /// Resumes a suspended search screen when playback leaves fullscreen.
     pub(crate) fn on_left_fullscreen(&self) {
         if self.owner.is_live()
-            && self
-                .screen
-                .with_untracked(|s| s.as_ref().is_some_and(|s| s.suspended))
+            && self.screen.with_untracked(|s| {
+                s.as_ref()
+                    .is_some_and(|s| s.suspended == Some(Suspension::Fullscreen))
+            })
         {
             self.resume();
         }
+    }
+
+    /// Returns to the same query and result when the Sports destination closes.
+    pub(crate) fn on_left_sports(&self) {
+        if self.owner.is_live()
+            && self.screen.with_untracked(|s| {
+                s.as_ref()
+                    .is_some_and(|s| s.suspended == Some(Suspension::Sports))
+            })
+        {
+            self.resume();
+        }
+    }
+
+    pub(crate) fn sports_offered(&self) -> bool {
+        !self.picking() && (self.hooks().sports_offered)()
     }
 
     /// Refreshes indexes and re-runs the query when guide data changes while open.
@@ -570,7 +603,7 @@ impl SearchStore {
         let mut effect = SearchEffect::None;
         self.screen.update(|s| {
             if let Some(s) = s {
-                s.suspended = false;
+                s.suspended = None;
                 effect = s.state.resume();
             }
         });
@@ -581,8 +614,19 @@ impl SearchStore {
     }
 
     fn choose(&self, id: ResultId) {
+        if let ResultId::Sports(event) = &id {
+            if untracked(|| self.sports_offered()) {
+                self.suspend(Suspension::Sports);
+                self.keyboard().dismiss_keyboard();
+                if !(self.hooks().open_sports_event)(event) {
+                    self.resume();
+                }
+            }
+            return;
+        }
+        let Some(identity) = id.channel() else { return };
         if untracked(|| self.picking()) {
-            let Some(channel) = self.port().resolve_result_channel(id.channel()) else {
+            let Some(channel) = self.port().resolve_result_channel(identity) else {
                 return;
             };
             if (self.hooks().multiview_picked)(channel) {
@@ -605,7 +649,7 @@ impl SearchStore {
             })
         });
         let port = self.port();
-        let channel = port.resolve_result_channel(id.channel());
+        let channel = port.resolve_result_channel(identity);
         let mut outcome = select_result(&id, hit.as_ref(), channel, ResultPolicy::Guide);
         if self.surface() != 0
             && let Outcome::CatchUp { channel, start } = outcome
@@ -632,9 +676,18 @@ impl SearchStore {
     fn watch(&self, channel: usize, playback: Playback) {
         self.save_history();
         (self.hooks().watch)(channel, playback);
+        self.set_suspension(Suspension::Fullscreen);
+    }
+
+    fn suspend(&self, destination: Suspension) {
+        self.save_history();
+        self.set_suspension(destination);
+    }
+
+    fn set_suspension(&self, destination: Suspension) {
         self.screen.update(|s| {
             if let Some(s) = s {
-                s.suspended = true;
+                s.suspended = Some(destination);
             }
         });
     }
@@ -659,13 +712,31 @@ impl SearchStore {
                     };
                     (id, Some(h.clone()))
                 }),
+                Tab::Sports => s
+                    .state
+                    .sports()
+                    .get(i)
+                    .map(|hit| (ResultId::Sports(hit.event.key.clone()), None)),
             }
         })?;
-        let channel = self.port().resolve_result_channel(id.channel())?;
-        if let Some(hit) = hit.as_mut() {
-            hit.channel = channel;
+        if let Some(identity) = id.channel() {
+            let channel = self.port().resolve_result_channel(identity)?;
+            if let Some(hit) = hit.as_mut() {
+                hit.channel = channel;
+            }
         }
         Some((id, hit))
+    }
+
+    pub(crate) fn sports_result_at(&self, index: usize) -> Option<SportsHit> {
+        self.read_screen(|screen| {
+            if screen.state.tab() == Tab::Sports {
+                screen.state.sports().get(index).cloned()
+            } else {
+                None
+            }
+        })
+        .flatten()
     }
 
     pub(crate) fn is_desktop(&self) -> bool {
@@ -835,11 +906,11 @@ mod tests {
             1_800_000_000,
         );
         assert_eq!(
-            owner.resolve_search_channel(channel.channel(), &after),
+            owner.resolve_search_channel(channel.channel().unwrap(), &after),
             Some(2)
         );
         assert_eq!(
-            owner.resolve_search_channel(program.channel(), &after),
+            owner.resolve_search_channel(program.channel().unwrap(), &after),
             Some(2)
         );
     }

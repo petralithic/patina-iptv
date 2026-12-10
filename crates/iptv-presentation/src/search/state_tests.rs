@@ -460,3 +460,33 @@ fn resume_refreshes_results_and_keeps_input_focus() {
     state.set_results("owl", vec![ch(1)], vec![pr(2, 100)]);
     assert_eq!(state.focus(), &Focus::Input);
 }
+
+#[test]
+fn sports_search_retains_the_exact_fixture_across_reordering() {
+    use iptv_core::sports::{Event, EventKey, EventStatus, LeagueKey, WatchStatus};
+
+    let mut state = SearchState::new(SearchHistory::default()).with_filter();
+    state.apply(SearchAction::Type("Northport".to_owned()));
+    let fixture = |name: &str| SportsHit {
+        event: Event {
+            key: EventKey(name.to_owned()),
+            league: LeagueKey("nba".to_owned()),
+            participants: Vec::new(),
+            interval: None,
+            status: EventStatus::Unknown,
+            scores: None,
+        },
+        watch: Some(WatchStatus::Possible),
+    };
+    let first = fixture("fixture-one");
+    let other = fixture("fixture-two");
+    assert!(state.set_results_with_sports("Northport", vec![], vec![], vec![first.clone()]));
+    assert_eq!(state.tab(), Tab::Sports);
+    assert!(!state.filter_shown());
+
+    let result = ResultId::Sports(first.event.key.clone());
+    assert!(state.focus_listed(&result));
+    assert!(state.set_results_with_sports("Northport", vec![], vec![], vec![other, first]));
+    assert_eq!(state.focus(), &Focus::Result(result.clone()));
+    assert_eq!(state.apply(SearchAction::Ok), SearchEffect::Play(result));
+}
