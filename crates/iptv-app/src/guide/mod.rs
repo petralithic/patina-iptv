@@ -1,6 +1,7 @@
 //! Guide views, schedule navigation, and channel lists.
 
 pub(crate) use crate::kit::clock;
+pub(crate) mod appearance;
 pub(crate) mod fav_editor;
 pub(crate) mod favorites;
 pub(crate) mod grid;

@@ -8,7 +8,8 @@ use super::BAND;
 use iptv_presentation::guide::timeline::MARGIN;
 use nsh_core::prelude::*;
 
-use super::{NOW_W, Pan};
+use super::Pan;
+use crate::guide::appearance::{self, DOT, RULER_H, SEPARATOR_H, TICK_INSET};
 use crate::kit::facts::Kit;
 use crate::kit::fonts::{RULER, SANS};
 use crate::kit::scale::Scale;
@@ -17,13 +18,6 @@ use crate::theme::{RESTING_ALPHA, TEXT_SECONDARY_ALPHA};
 use crate::{clock, tint};
 use iptv_presentation::guide::{PAST, STEP};
 
-/// The ruler's height, the line under it and the now dot's diameter (the
-/// height, dot and inset at full size, scaled with the grid).
-pub const RULER_H: f32 = 36.0;
-const SEPARATOR_H: f32 = 1.0;
-const DOT: f32 = 8.0;
-/// A slot time's inset from its half hour.
-const TICK_INSET: f32 = 8.0;
 const WHITE: u32 = 0xFFFFFF;
 
 pub(super) fn ruler(
@@ -66,7 +60,7 @@ pub(super) fn ruler(
     };
     let tick = move |i: i32| {
         // The epoch comes with the data; now decides which day is "today".
-        text(move || {
+        appearance::ruler_tick(size, move || {
             (store.hooks().guide_data)();
             store.focus_now();
             clock(first() + i * tick_step())
@@ -82,10 +76,6 @@ pub(super) fn ruler(
         // as "2" or "…" (CoreText, Pango) though it showed on screen. The
         // strip's clip cuts what passes its edge, as the cells' titles.
         .w(move || px((tick_step() as f32 * pan.scale() - size.of(TICK_INSET)).max(0.0)))
-        .number_of_lines(1)
-        .font_family(SANS)
-        .text_size(move || size.text_px(RULER))
-        .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA))
     };
     let separator =
         move || crate::guide::panels::grid_fill(store, kit.with_theme(|t| t.guide().separator));
@@ -135,40 +125,13 @@ pub(super) fn ruler(
                 .overflow_hidden()
                 .pointer_events(PointerEvents::None)
                 .child(
-                    view()
-                        .absolute()
-                        .inset_0()
-                        .bind_translate_x(&pan.offset())
-                        .opacity(move || if now_x.get().is_some() { 1.0_f32 } else { 0.0 })
-                        .child(
-                            view()
-                                .absolute()
-                                .top(px(0.0))
-                                .w(move || size.px(DOT))
-                                .h(move || size.px(DOT))
-                                .rounded(move || size.px(DOT / 2.0))
-                                .left(move || px(now_x.get().unwrap_or(0.0) - size.of(DOT) / 2.0))
-                                .bg(move || {
-                                    crate::guide::panels::grid_fill(
-                                        store,
-                                        kit.with_theme(|t| t.guide().now_line),
-                                    )
-                                }),
+                    appearance::now_marker(size, now_x, move || {
+                        crate::guide::panels::grid_fill(
+                            store,
+                            kit.with_theme(|t| t.guide().now_line),
                         )
-                        .child(
-                            view()
-                                .absolute()
-                                .bottom(px(0.0))
-                                .h(move || px(SEPARATOR_H + size.of(DOT) / 2.0))
-                                .w(px(NOW_W))
-                                .left(move || px(now_x.get().unwrap_or(0.0) - NOW_W / 2.0))
-                                .bg(move || {
-                                    crate::guide::panels::grid_fill(
-                                        store,
-                                        kit.with_theme(|t| t.guide().now_line),
-                                    )
-                                }),
-                        ),
+                    })
+                    .bind_translate_x(&pan.offset()),
                 ),
         )
 }
