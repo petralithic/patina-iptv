@@ -63,8 +63,22 @@ use crate::wiring::{data, device_wiring, runtime_wiring, settings, settings_wiri
 use crate::wiring::{guide_window_walkthrough, performance_probe};
 use crate::{IOS, Input, ViewMode};
 
+/// Native shell configuration for the application entry point.
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct AppProps {
+    /// The TSX entry point supplies the optional Sports schedule renderer.
+    #[prop(default)]
+    pub sports_guide_tsx: Prop<bool>,
+    /// The Sports schedule renderer, made only while its route places it.
+    #[prop(lazy)]
+    pub children: Prop<Children>,
+}
+
 #[component]
-pub fn App() -> impl IntoElement {
+pub fn App(props: AppProps) -> impl IntoElement {
+    if props.sports_guide_tsx.get_untracked() {
+        crate::sports_ui::provide_slot(props.children);
+    }
     if desktop::DESKTOP {
         nsh_core::element::desktop::set_quit_mode(nsh_core::desktop::QuitMode::LastWindowClosed);
     }
