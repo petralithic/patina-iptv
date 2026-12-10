@@ -528,3 +528,47 @@ fn controlled_first_wait_clears_startup_splash_via_run_until() {
         "zero-budget run_until must leave the manual clock untouched"
     );
 }
+
+/// How many `Create` items an observer set up now sees: `[in the batches
+/// the start applied, in later ones]`.
+fn observe_creates(app: &mut Headless) -> Arc<[AtomicUsize; 2]> {
+    let creates: Arc<[AtomicUsize; 2]> = Arc::default();
+    let counted = creates.clone();
+    app.observe(move |step, batch| {
+        let created = batch
+            .items
+            .iter()
+            .filter(|item| matches!(item, nsh_core::MountItem::Create { .. }))
+            .count();
+        counted[usize::from(step != "open")].fetch_add(created, Ordering::SeqCst);
+    });
+    creates
+}
+
+/// #792: pausing a controlled start's clock applies what the engine sent by
+/// then, before a launch's setup hook can observe. An observer set before
+/// anything else is applied still sees those batches; one set later sees
+/// only what comes after it.
+#[test]
+fn an_observer_set_up_after_the_start_sees_the_batches_the_start_applied() {
+    // The first frame, applied before anything observes (`settle` names no
+    // step, as the drain in `pause_clock` comes before its step's name).
+    let mut app = Headless::start(EngineConfig::new(Root::of::<StaticApp>())).unwrap();
+    assert!(app.settle());
+    assert!(app.shows("Steady"));
+    let creates = observe_creates(&mut app);
+    assert!(creates[0].load(Ordering::SeqCst) > 0, "the start's views");
+    assert_eq!(creates[1].load(Ordering::SeqCst), 0);
+
+    let release = install_worker_gate();
+    let mut app = Headless::start(EngineConfig::new(Root::of::<HeldWorkerApp>())).unwrap();
+    app.wait_for("text:Initial").unwrap();
+    release.send("Released").unwrap();
+    app.wait_for("text:Released").unwrap();
+    let creates = observe_creates(&mut app);
+    assert_eq!(
+        creates[0].load(Ordering::SeqCst),
+        0,
+        "an observer set after later batches sees none from before"
+    );
+}

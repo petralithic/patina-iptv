@@ -45,7 +45,7 @@ sweeps.
 
 ---
 
-## The Seven Recurring Flake Categories
+## The Eight Recurring Flake Categories
 
 ### 1. Container or action mounts before async data / state settles (`iptv-app`)
 - **Symptom:** `press(...)` or `assert!` fails immediately after `open_rail_item`, `right_click`, `drag`, or `scroll` because the shell mounted synchronously while SQLite/EPG/menu state was still loading on a worker thread.
@@ -108,7 +108,31 @@ sweeps.
 - **Preferred:** Wait for the previous overlay/control to disappear (`wait_for_gone("id:parental-layer >> text:Enter parental PIN", ...)`), or wait for the in-flight transition's post-condition before sampling the baseline.
 - **Historical examples:** `app_updates.rs`, `multiview_heard.rs`.
 
-### 5. Debug-build CPU spikes & unscaled waits (`iptv-app`, `iptv-runtime`)
+### 5. State a test recorded itself, read without a wait (`iptv-app`)
+- **Symptom:** A batch observer (`app.observe`) or a fake records state (`tv.player` mounts, `source` props, cast events), and the test reads it right after an action, or after a wait on a neighboring fact. An observer records only when the test applies the app's batches. `player_opens(n)` and `player_has_source(n)` count on the engine thread before the batch with the new `source` reaches the observer. A fake that clears a flag and then records its event can be caught between the two.
+- **Anti-pattern:**
+  ```rust
+  step(app.remote_tap(RemoteKey::Right));
+  let player = *lifetime.lock().unwrap().players.first().expect("one tv.player");
+
+  step(app.wait_outside("reopened", WAIT, || iptv_app::player_opens(0) == before + 1));
+  let token = props.lock().unwrap()["source"]["token"].clone(); // may still be the old one
+  ```
+- **Preferred:** Record into a `recorded::Recorded` (`tests/app/recorded.rs`). It has no plain read. Wait for the state you need, and assert on the copy the wait returns. To check that something did not happen once a wait acknowledged the transition, use `never`:
+  ```rust
+  let lifetime = Players::default(); // tv_shared_controls: Recorded<Lifetime>
+  // ... record_players_into(app, lifetime.clone()) in the launch's setup hook
+  let player = lifetime.first_player(app); // waits until a tv.player mounted
+  let seen = lifetime.wait(app, "Local B plays", WAIT, |l| l.sources.last().is_some_and(|u| u == B));
+  assert_eq!(seen.sources, [B]);
+  lifetime.never("an unknown number tuned", |l| l.sources != [B]);
+  ```
+  Put the recorded fact itself in the wait condition: wait on the event a fake records, not on a flag it sets just before.
+- **Observers see the whole start:** pausing a controlled start's clock applies the batches the engine has sent by then. On a slow runner that includes the first frame, before a launch's setup hook can call `observe`. The first observer set before anything else is applied gets those batches replayed (`Headless::observe`, #792).
+- **Guardrail:** `observers_record_into_recorded_state` keeps a shrink-only list of observers that lock state of their own.
+- **Historical examples:** `tv_remote_journey.rs` (#792), `recordings_transport.rs`, `casting.rs`.
+
+### 6. Debug-build CPU spikes & unscaled waits (`iptv-app`, `iptv-runtime`)
 - **Symptom:** Unoptimized debug-build Argon2id hashing (PIN setup hashes both PIN and recovery code) exceeds 5–10 s under 6× parallel CI load; unscaled `Instant::now() + 5s` loops or `occupy_writer(3s)` bypass `IPTV_TEST_WAIT_SCALE` (which macOS and Windows CI set to `2`).
 - **Preferred:**
   - Use `Duration::from_secs(20)` for Argon2id PIN setup/verification waits.
@@ -116,14 +140,14 @@ sweeps.
   - Use `iptv_app::hold_writer()` instead of `occupy_writer(Duration)`.
 - **Historical examples:** `archive_external.rs`, `app_updates.rs`, `foundation_repair.rs`, `recordings_transport.rs`, `combined_playlists.rs`, `guide_check_recovery.rs`, `tv_replay.rs`, `desktop_workflows.rs`, `parental.rs`.
 
-### 6. Paused Tokio time (`start_paused = true`) vs real I/O or `spawn_blocking` (`iptv-net`)
+### 7. Paused Tokio time (`start_paused = true`) vs real I/O or `spawn_blocking` (`iptv-net`)
 - **Symptom:** With `tokio::time::pause()`, Tokio auto-advances virtual time whenever all tasks are parked—including while real loopback TCP or `spawn_blocking` file I/O is in flight—tripping deadlines prematurely. Measuring elapsed time with `std::time::Instant` under a paused Tokio clock also measures real wall time instead of virtual time.
 - **Preferred:**
   - Pair `#[tokio::test(start_paused = true)]` on loopback sockets with `pace_socket_clock()`, `crate::playback::use_inline_relay_runtime()`, and `tokio::time::Instant`.
   - When testing `spawn_blocking` + loopback socket stalls, bound virtual-time advance passes tightly (e.g., at most 2 passes) so regressions in the timeout constant are not masked.
 - **Historical examples:** `crates/iptv-net/src/live/tests.rs` (`#671`, `#672`, `#684`), `crates/iptv-net/tests/it/recording.rs`.
 
-### 7. Wall-clock & OS-scheduler races in runtime/network mocks (`iptv-runtime`, `iptv-net`, `iptv-cast`)
+### 8. Wall-clock & OS-scheduler races in runtime/network mocks (`iptv-runtime`, `iptv-net`, `iptv-cast`)
 - **Common hazards:**
   - **Mock `peak == 1` vs loopback FIN delivery:** When a client closes connection 1 and opens connection 2, the OS can deliver SYN on connection 2 in the same epoll batch as FIN on connection 1 before connection 1's server task runs `Drop`.
   - **Edge-triggered `Notify::notify_waiters()`:** Lost wakeups whenever the receiver is suspended inside `write_all().await` or between two `select!` blocks. Use `tokio::sync::watch::channel(false)` (wrapping `wait_for` in `async { let _ = rx.wait_for(...).await; }` inside `tokio::spawn` `select!` so the `!Send` `watch::Ref` is not held across awaits).
@@ -139,7 +163,7 @@ sweeps.
 - **Source-scanning stability ratchets** live in `crates/iptv-app/tests/app/architecture/stability.rs` and run in `architecture::`:
   - `wait_until_never_ignores_screen`
   - `app_tests_start_headless_through_wrapper`
-  - Shrink-only caps on `system_clock_headless_start_files_only_shrink`, `thread::sleep`, and `clock_moving_wait_loops` (shrink the list/constant whenever you convert files or remove occurrences).
+  - Shrink-only caps on `system_clock_headless_start_files_only_shrink`, `thread::sleep`, `clock_moving_wait_loops`, and `observers_record_into_recorded_state` (shrink the list/constant whenever you convert files or remove occurrences).
 - **Boundary-delay testing:** Reproduce and verify async boundary races locally with:
   ```bash
   IPTV_TEST_BOUNDARY_DELAY_MS=250 IPTV_TEST_BOUNDARY_DELAY_OPERATION=<seam> \
