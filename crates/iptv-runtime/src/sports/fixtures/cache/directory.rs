@@ -104,12 +104,13 @@ impl Cache {
         now: i64,
         services: Services,
     ) -> impl Future<Output = Outcome> + use<> {
-        let admitted = self.admit_directory(now, services.is_current());
+        let cache = self.clone();
+        let revision = self.0.borrow().access_revision;
         async move {
-            if !services.is_current() {
+            if !services.is_current() || cache.0.borrow().access_revision != revision {
                 return Err(FixtureError::Canceled);
             }
-            match admitted? {
+            let result = match cache.admit_directory(now)? {
                 Read::Cached => Ok(false),
                 Read::Joined(reply) => reply.await.unwrap_or(Err(FixtureError::Canceled)),
                 Read::New { provider, lease } => {
@@ -118,13 +119,17 @@ impl Cache {
                         guarded(&services, &lease.cancel, Instant::now() + DEADLINE, request).await;
                     lease.finish(&services, result, now)
                 }
+            };
+            if result.is_ok() && cache.0.borrow().access_revision != revision {
+                return Err(FixtureError::Canceled);
             }
+            result
         }
     }
 
-    fn admit_directory(&self, now: i64, owner_current: bool) -> Result<Read, FixtureError> {
+    fn admit_directory(&self, now: i64) -> Result<Read, FixtureError> {
         let mut state = self.0.borrow_mut();
-        if !owner_current || !state.visible {
+        if !state.visible {
             return Err(FixtureError::Canceled);
         }
         let provider = state

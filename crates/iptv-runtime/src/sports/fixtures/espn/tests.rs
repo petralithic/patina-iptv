@@ -216,6 +216,9 @@ fn owner_refresh_requires_consent_and_clears_data_when_endpoints_are_removed() {
         owner.cached_sports_fixtures(&window(), NOW).records,
         snapshot.records
     );
+    let pending = owner.refresh_sports_fixtures(window(), NOW);
+    owner.set_sports_fixture_consent(FixtureConsent::Disabled);
+    assert_eq!(run.block_on(pending), Err(FixtureError::Canceled));
     owner.set_espn_nba_endpoints(None).unwrap();
     assert!(!owner.sports_fixtures_enabled());
     assert!(

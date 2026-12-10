@@ -10,7 +10,8 @@ mod tests;
 pub use super::fixture_links::FixtureLinkApproval;
 pub use artwork::{ArtworkCache, ArtworkPolicy, ArtworkProbe, ArtworkVisibility, VettedArtwork};
 pub(crate) use cache::Cache;
-pub use espn::{EspnNbaEndpoints, EspnNbaProvider};
+pub use espn::EspnNbaEndpoints;
+use espn::EspnNbaProvider;
 pub use scoreboard::ProviderTeam;
 #[cfg(any(test, feature = "test-support"))]
 pub use scoreboard::{ScoreboardMock, parse_scoreboard, parse_teams};

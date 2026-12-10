@@ -39,6 +39,7 @@ struct State {
     visible: bool,
     consent: bool,
     denied: bool,
+    access_revision: u64,
     next: u64,
     blocked_until: i64,
     failures: u8,
@@ -89,9 +90,9 @@ impl Cache {
             state.cache.clear();
             state.blocked_until = 0;
             state.failures = 0;
-            state.visible = false;
             state.consent = false;
             state.denied = false;
+            state.access_revision = state.access_revision.wrapping_add(1);
             state.provider = provider;
             (
                 std::mem::take(&mut state.current),
@@ -119,6 +120,10 @@ impl Cache {
                 return;
             }
             state.cache.clear();
+            state.blocked_until = 0;
+            state.failures = 0;
+            state.denied = false;
+            state.access_revision = state.access_revision.wrapping_add(1);
             (
                 std::mem::take(&mut state.current),
                 state.directory.retire(true),
@@ -131,6 +136,9 @@ impl Cache {
     pub(crate) fn visible(&self, visible: bool) {
         let (flights, directory) = {
             let mut state = self.0.borrow_mut();
+            if state.visible && !visible {
+                state.access_revision = state.access_revision.wrapping_add(1);
+            }
             state.visible = visible;
             if visible {
                 return;
@@ -208,12 +216,13 @@ impl Cache {
         now: i64,
         services: Services,
     ) -> impl Future<Output = Outcome> + use<> {
-        let load = self.admit(window, now);
+        let cache = self.clone();
+        let revision = self.0.borrow().access_revision;
         async move {
-            if !services.is_current() {
+            if !services.is_current() || cache.0.borrow().access_revision != revision {
                 return Err(FixtureError::Canceled);
             }
-            match load {
+            let result = match cache.admit(window, now) {
                 Load::Done(result) => result,
                 Load::Joined(result) => result.await.unwrap_or(Err(FixtureError::Canceled)),
                 Load::New { provider, lease } => {
@@ -222,7 +231,11 @@ impl Cache {
                     let result = guarded(&services, &lease.cancel, until, request).await;
                     lease.finish(&services, result, now)
                 }
+            };
+            if result.is_ok() && cache.0.borrow().access_revision != revision {
+                return Err(FixtureError::Canceled);
             }
+            result
         }
     }
 }
@@ -347,15 +360,17 @@ impl State {
 
 impl Entry {
     fn ttl(&self) -> i64 {
-        if self
-            .records
-            .values()
-            .any(|cached| cached.record.event.status == EventStatus::Live)
-        {
-            LIVE_TTL
-        } else {
-            SCHEDULE_TTL
-        }
+        self.records.values().fold(SCHEDULE_TTL, |ttl, cached| {
+            let event = &cached.record.event;
+            match event.status {
+                EventStatus::Live => LIVE_TTL,
+                EventStatus::Scheduled => event.interval.map_or(ttl, |interval| {
+                    let until_kickoff = interval.start().saturating_sub(self.fetched_at);
+                    ttl.min(until_kickoff.max(LIVE_TTL))
+                }),
+                _ => ttl,
+            }
+        })
     }
 }
 

@@ -54,7 +54,7 @@ fn reviewed_endpoint(endpoint: &str) -> Result<SecretUrl, FixtureError> {
 }
 
 /// Bounded, uncredentialed NBA fixture and team-directory client.
-pub struct EspnNbaProvider {
+pub(super) struct EspnNbaProvider {
     endpoints: EspnNbaEndpoints,
     client: Client,
 }
