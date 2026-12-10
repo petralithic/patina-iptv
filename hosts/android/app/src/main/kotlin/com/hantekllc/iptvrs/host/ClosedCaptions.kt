@@ -41,24 +41,32 @@ import androidx.media3.extractor.ts.TsExtractor
  */
 @OptIn(UnstableApi::class)
 internal object ClosedCaptions {
-    /** Format ids of the channels offered without a declaration: `cc1`..`cc4` after it. */
-    private const val ID = "patina-cc"
+    /**
+     * What marks the channels offered without a declaration: their
+     * initialization data, which every Media3 caption reader copies to the
+     * track's format (MPEG-2's `UserDataReader` gives the track a new id;
+     * the CEA-608 decoder reads no initialization data).
+     */
+    private val MARK = "patina-cc".toByteArray()
 
     /** CC1..CC4: field 1 channels 1 and 2, field 2 channels 1 and 2. */
     val formats: List<Format> =
         (1..4).map {
             Format
                 .Builder()
-                .setId("$ID$it")
+                .setId("patina-cc$it")
                 .setSampleMimeType(MimeTypes.APPLICATION_CEA608)
                 .setAccessibilityChannel(it)
+                .setInitializationData(listOf(MARK))
                 .build()
         }
 
     /** The channel (1..4) of one of [formats], else null. */
     fun offered(format: Format): Int? =
         format.accessibilityChannel.takeIf {
-            format.id?.startsWith(ID) == true && it in 1..4
+            it in 1..4 &&
+                format.sampleMimeType == MimeTypes.APPLICATION_CEA608 &&
+                format.initializationData.any { data -> data.contentEquals(MARK) }
         }
 
     /**

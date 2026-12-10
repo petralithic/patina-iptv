@@ -977,7 +977,7 @@ fn closed_captions_in_the_video_are_a_subtitle_track() {
     let tracks = p.events("tracks").pop().unwrap();
     let text = tracks["text"].as_array().unwrap();
     assert_eq!(text.len(), 1, "{tracks}");
-    assert_eq!(text[0]["label"], "CC1", "{tracks}");
+    assert_eq!(text[0]["label"], "CC", "{tracks}");
     assert_eq!(
         tracks["selected"]["text"], "off",
         "until the viewer picks it"

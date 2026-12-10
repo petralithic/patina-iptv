@@ -81,7 +81,7 @@ SEI): invented text on CC1 and CC3, nothing on CC2 and CC4. The desktop
 player's test plays the committed 4 s copy,
 `crates/iptv-player-mpv/fixtures/cc608.ts`. For a device, make a longer one,
 segment it for HLS if needed (`ffmpeg -i OUT.ts -c copy -f hls ...`) and
-serve both: Android lists CC1 and CC3 (#768), desktop lists CC1.
+serve both: Android lists CC1 and CC3 (#768), desktop lists CC.
 
 ### Cadence fixtures
 
