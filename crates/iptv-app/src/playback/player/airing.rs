@@ -15,11 +15,22 @@ use crate::Playback;
 pub(super) struct OpenIdentity {
     authority: ResolutionAuthority,
     input: PlaySource,
+    opened_at: i64,
 }
 
 impl OpenIdentity {
     pub(super) fn new(authority: ResolutionAuthority, input: PlaySource) -> Self {
-        Self { authority, input }
+        let schedule = crate::wiring::runtime_owner::schedule();
+        let opened_at = if schedule.follows_wall_clock() {
+            crate::kit::clock::wall_unix()
+        } else {
+            iptv_core::guide::unix_of(&*schedule, crate::kit::clock::now_minute_in(&*schedule))
+        };
+        Self {
+            authority,
+            input,
+            opened_at,
+        }
     }
 }
 
@@ -87,6 +98,18 @@ fn same_event(left: &WatchOption, right: &WatchOption) -> bool {
     left.event == right.event && left.channel == right.channel && left.airing == right.airing
 }
 
+fn supports_direct_reuse(
+    bound: Option<(&WatchOption, Playback)>,
+    option: &WatchOption,
+    playback: Playback,
+    opened_at: i64,
+) -> bool {
+    match bound {
+        Some((current, mode)) => mode == playback && same_event(current, option),
+        None => playback == Playback::Live && option.airing.contains(opened_at),
+    }
+}
+
 pub(crate) fn sports_event_playing(ui: Owner, option: &WatchOption) -> Option<Playback> {
     let stream = crate::root::player::try_player(ui)?.main();
     let session = ready_session(stream)?;
@@ -113,8 +136,8 @@ pub(crate) fn mark_sports_event(ui: Owner, choice: SportsOption, playback: Playb
     }
 }
 
-/// An existing guide session can be attached to a newly selected, verified
-/// airing when its current effective direct stream is unchanged.
+/// Reuse requires the same effective stream and evidence that the current
+/// session was opened for this airing. A recycled slot can keep its locator.
 pub(crate) fn can_reuse_sports(
     ui: Owner,
     channel: usize,
@@ -154,6 +177,15 @@ pub(crate) fn can_reuse_sports(
                 owner.apply_user_agent(&mut source.headers);
                 source.allow_https_downgrade = owner.allows_https_downgrade();
                 source == open.input
+                    && supports_direct_reuse(
+                        state
+                            .event
+                            .as_ref()
+                            .map(|event| (&event.choice.option, event.playback)),
+                        option,
+                        playback,
+                        open.opened_at,
+                    )
             }
             // An async portal locator can produce a different stream on the
             // next request. Only promote the already verified event/session.
@@ -167,7 +199,8 @@ pub(crate) fn can_reuse_sports(
 
 #[cfg(test)]
 mod tests {
-    use super::same_event;
+    use super::{same_event, supports_direct_reuse};
+    use crate::Playback;
     use iptv_core::{
         live::Identity,
         sports::{EventKey, Interval, WatchOption, WatchStatus},
@@ -202,5 +235,28 @@ mod tests {
         refreshed.channel = playing.channel.clone();
         refreshed.event = EventKey("another-generated-game".into());
         assert!(!same_event(&playing, &refreshed));
+    }
+
+    #[test]
+    fn a_recycled_locator_cannot_keep_the_previous_game_session() {
+        let earlier = option();
+        let mut next = option();
+        next.event = EventKey("next-generated-game".into());
+        next.airing = Interval::new(100, 200).unwrap();
+
+        assert!(!supports_direct_reuse(
+            Some((&earlier, Playback::Live)),
+            &next,
+            Playback::Live,
+            150
+        ));
+        assert!(!supports_direct_reuse(None, &next, Playback::Live, 99));
+        assert!(supports_direct_reuse(None, &next, Playback::Live, 100));
+        assert!(supports_direct_reuse(
+            Some((&next, Playback::Live)),
+            &next,
+            Playback::Live,
+            150
+        ));
     }
 }
