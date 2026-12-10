@@ -670,7 +670,10 @@ impl GuideStore {
             }
             GuideCommand::ClaimRow => {
                 self.default_row.with(|d| *d = false);
-                self.opening.with(|o| *o = Opening::Settled);
+                // No row to pick before the first channels arrive.
+                if self.list.with_untracked(|l| !l.is_empty()) {
+                    self.opening.with(|o| *o = Opening::Settled);
+                }
             }
 
             GuideCommand::SetVisibleRows(rows) => {
@@ -763,6 +766,31 @@ mod tests {
             let facts = store.facts();
             assert_eq!(facts.channel_number(0, &schedule), 1);
         });
+        owner.dispose();
+    }
+
+    /// Input settles the startup list only once the guide has rows to pick:
+    /// keys over a guide still empty leave it to open on Favorites.
+    #[test]
+    fn only_input_over_rows_settles_the_opening() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let (owner, store) = create_root(|| {
+            GuideStore::new(
+                Rc::new(ChannelList::new(0, Vec::new())),
+                GuideHooks::default(),
+            )
+        });
+        store.command(GuideCommand::ClaimRow);
+        assert_eq!(store.defaults().1, Opening::Pending);
+        store.command(GuideCommand::RestoreCatalog {
+            list: Rc::new(ChannelList::new(0, vec![0, 1])),
+            focus: Default::default(),
+            default_row: false,
+            opening: Opening::Favorites,
+        });
+        store.command(GuideCommand::ClaimRow);
+        assert_eq!(store.defaults().1, Opening::Settled);
         owner.dispose();
     }
 

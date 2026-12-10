@@ -37,20 +37,18 @@ fn a_clock_edit_with_reordered_rows_keeps_the_menu_focus_and_preview() {
     }));
     group(app, "News");
     step(app.run_for(Duration::from_millis(600)));
-    step(app.wait_outside(
+    let recorded = lifetime.wait(
+        app,
         "Local A plays in the preview",
         Duration::from_secs(5),
-        || {
-            lifetime
-                .lock()
-                .unwrap()
-                .sources
+        |l| {
+            l.sources
                 .last()
                 .is_some_and(|url| url == "http://example.test/a")
         },
-    ));
+    );
     assert!(preview(app));
-    let player = lifetime.lock().unwrap().players[0];
+    let player = recorded.players[0];
     let opens = iptv_app::player_opens(0);
 
     // Stage a saved reorder without publishing it. The clock edit will
@@ -112,7 +110,7 @@ fn guide_activates_a_live_channel_twice_and_wraps_rows_and_groups() {
         env.idiom = nsh_core::platform::Idiom::Desktop;
         env.os = nsh_core::platform::Os::Linux;
     }));
-    let player = lifetime.lock().unwrap().players[0];
+    let player = lifetime.first_player(app);
     let row = |channel: &str| format!("id:guide-ui >> label:{channel}");
     let selected = |app: &crate::Headless, selector: &str| {
         app.screen().accessibility_state(selector).unwrap().selected
@@ -167,18 +165,16 @@ fn guide_activates_a_live_channel_twice_and_wraps_rows_and_groups() {
 
     step(app.press(&row("Local B")));
     step(app.run_for(Duration::from_millis(500)));
-    step(app.wait_outside(
+    lifetime.wait(
+        app,
         "Local B plays in the preview",
         Duration::from_secs(5),
-        || {
-            lifetime
-                .lock()
-                .unwrap()
-                .sources
+        |l| {
+            l.sources
                 .last()
                 .is_some_and(|url| url == "http://example.test/b")
         },
-    ));
+    );
     assert!(preview(app));
     assert!(selected(app, &row("Local B")));
     step(app.press(&row("Local B")));

@@ -35,14 +35,7 @@ fn an_open_history_drops_its_numbers_when_they_are_turned_off() {
         let shown = signal(true);
         let mut hooks = chooser::hooks();
         hooks.channel_number = Rc::new(move |channel| shown.get().then_some(channel as u32 + 1));
-        let port = chooser::FakeChooserPort {
-            history: vec![HistoryItem {
-                channel: 4,
-                name: "Local E".into(),
-                listing: None,
-                key: "e".into(),
-            }],
-        };
+        let port = history_of_local_e();
         let store = ChooserStore::new(port, NoTasks, hooks);
         store.open(Kind::History);
         (store, shown)
@@ -51,6 +44,59 @@ fn an_open_history_drops_its_numbers_when_they_are_turned_off() {
     assert!(label().starts_with("5  Local E · "), "{}", label());
     shown.set(false);
     assert!(label().starts_with("Local E · "), "{}", label());
+    owner.dispose();
+}
+
+/// A History of Local E, channel 4 of the catalog by its key.
+fn history_of_local_e() -> chooser::FakeChooserPort {
+    let port = chooser::FakeChooserPort {
+        history: vec![HistoryItem {
+            name: "Local E".into(),
+            listing: None,
+            key: "e".into(),
+        }],
+        ..Default::default()
+    };
+    port.channels.borrow_mut().insert("e".into(), 4);
+    port
+}
+
+/// Refreshes while the History is open, as drawn: each catalog swap
+/// redraws the row with the channel's number in the catalog now, none
+/// while it is gone, and its number again once a refresh restores it.
+#[test]
+fn an_open_history_numbers_its_channels_in_the_current_catalog() {
+    let runtime = Runtime::default();
+    let _entered = runtime.enter();
+    let port = history_of_local_e();
+    let channels = Rc::clone(&port.channels);
+    let (owner, (label, catalog)) = create_root(|| {
+        let catalog = signal(0u64);
+        let mut hooks = chooser::hooks();
+        hooks.channel_number = Rc::new(|channel| Some(channel as u32 + 1));
+        hooks.data_version = Rc::new(move || catalog.get());
+        let store = ChooserStore::new(port, NoTasks, hooks);
+        store.open(Kind::History);
+        // The row's label as its view draws it: recomputed only when what
+        // it read changes.
+        let label = computed(move || store.row(0).map(|row| row.label));
+        (label, catalog)
+    });
+    let refresh = |channel: Option<usize>| {
+        match channel {
+            Some(channel) => channels.borrow_mut().insert("e".into(), channel),
+            None => channels.borrow_mut().remove("e"),
+        };
+        catalog.update(|v| *v += 1);
+        label.get().unwrap()
+    };
+    assert!(label.get().unwrap().starts_with("5  Local E · "));
+    let moved = refresh(Some(7));
+    assert!(moved.starts_with("8  Local E · "), "{moved}");
+    let removed = refresh(None);
+    assert!(removed.starts_with("Local E · "), "{removed}");
+    let restored = refresh(Some(2));
+    assert!(restored.starts_with("3  Local E · "), "{restored}");
     owner.dispose();
 }
 

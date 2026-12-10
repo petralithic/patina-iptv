@@ -532,6 +532,111 @@ fn system_clock_headless_start_files_only_shrink() {
     );
 }
 
+/// Exact sorted list of `tests/app/` files whose batch observers
+/// (`app.observe(…)`) lock state of their own (`.lock()` in the closure),
+/// with how many such observers each has.
+///
+/// What an observer records comes in as the test applies the app's
+/// batches, so a test that reads it right after an action, without waiting
+/// for what it needs, can read the state from before the action (#792).
+/// New observers record into a `recorded::Recorded`, which has no plain
+/// read: a test waits for what it needs (`wait`, `run_until`) or checks what
+/// never happened (`never`). Shrink-only: lower a file's count, or drop the
+/// file, as its observers move to `Recorded`.
+const OBSERVERS_LOCKING_STATE: &[(&str, usize)] = &[
+    ("archive_external.rs", 1),
+    ("casting.rs", 1),
+    ("combined_playlists.rs", 3),
+    ("combined_resume.rs", 1),
+    ("cov_data_player.rs", 1),
+    ("desktop_workflows.rs", 1),
+    ("foundation_repair.rs", 1),
+    ("guide_check_recovery.rs", 1),
+    ("guide_player_windows.rs", 1),
+    ("guide_scroll_cost.rs", 1),
+    ("interface_languages.rs", 1),
+    ("ipad_windows.rs", 1),
+    ("multiview_menu.rs", 1),
+    ("parental.rs", 1),
+    ("performance.rs", 1),
+    ("personalization_order.rs", 1),
+    ("personalization_playback.rs", 1),
+    ("personalization_selection.rs", 1),
+    ("personalization_zapping.rs", 1),
+    ("pip_control.rs", 1),
+    ("pointer.rs", 1),
+    ("rate_match.rs", 1),
+    ("recordings_transport.rs", 1),
+    ("sports_playback.rs", 1),
+    ("stalker_cancel.rs", 2),
+    ("store_latency.rs", 1),
+    ("tablet_gestures.rs", 1),
+    ("tablet_journey.rs", 1),
+    ("touch_zap.rs", 1),
+    ("tv_remote_journey.rs", 2),
+    ("tv_replay.rs", 1),
+    ("vod_library.rs", 2),
+];
+
+/// How many `.observe(…)` calls in `source` lock a mutex in their argument.
+fn observers_locking_state(source: &str) -> usize {
+    let tokens = rust_tokens(source);
+    (1..tokens.len().saturating_sub(1))
+        .filter(|&i| tokens[i - 1] == "." && tokens[i] == "observe" && tokens[i + 1] == "(")
+        .filter(|&i| {
+            let end = group_end(&tokens, i + 1);
+            tokens[i + 2..end]
+                .windows(3)
+                .any(|w| w == [".", "lock", "("])
+        })
+        .count()
+}
+
+#[test]
+fn observers_record_into_recorded_state() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    files.sort();
+    let mut actual = Vec::new();
+    for file in files {
+        let name = file_name(&root, &file);
+        if is_architecture_source(&name) {
+            continue;
+        }
+        let count = observers_locking_state(&std::fs::read_to_string(&file).unwrap());
+        if count > 0 {
+            actual.push((name, count));
+        }
+    }
+    let expected: Vec<(String, usize)> = OBSERVERS_LOCKING_STATE
+        .iter()
+        .map(|&(name, count)| (name.to_owned(), count))
+        .collect();
+    assert_eq!(
+        actual, expected,
+        "batch observers locking state of their own must only shrink: record into a \
+         `recorded::Recorded` (read by waiting) and lower `OBSERVERS_LOCKING_STATE`"
+    );
+}
+
+#[test]
+fn observer_lock_detector_counts_observers_not_locks() {
+    let source = r#"
+        app.observe(move |_, batch| seen.lock().unwrap().push(batch.items.len()));
+        app.observe(move |_, batch| {
+            let mut seen = seen.lock().unwrap();
+            seen.extend(batch.items.iter().cloned());
+            more.lock().unwrap().clear();
+        });
+        app.observe(move |_, batch| recorded.record(|r| r.push(batch.items.len())));
+        // app.observe(move |_, batch| seen.lock().unwrap().clear());
+        let held = seen.lock().unwrap();
+        journey.observe("key_to_mounted_frame_max_us", maximum);
+    "#;
+    assert_eq!(observers_locking_state(source), 2);
+}
+
 /// Shrink-only cap on `thread::sleep` calls across `tests/app/` (excluding
 /// harness internals `isolated.rs` and `support.rs`). Prefer deterministic
 /// waits (`wait_outside`, `wait_for*`, manual-clock `run_for`) or latches.

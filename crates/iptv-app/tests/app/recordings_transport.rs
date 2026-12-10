@@ -236,9 +236,11 @@ fn saved_recording_resumes_seeks_paused_and_starts_again_without_changing_surfac
     send(&mut app, "state", json!({"state":"ended"}));
     step(app.wait_for("text:Playback finished"));
     step(app.press("text:Play again"));
+    // The open counts before its batch comes: wait for the new source too.
     step(
         app.wait_outside("recording reopened", Duration::from_secs(10), || {
             iptv_app::player_opens(0) == before + 1
+                && props.lock().unwrap()["source"]["token"].as_u64() != Some(token)
         }),
     );
     let next_token = props.lock().unwrap()["source"]["token"].as_u64().unwrap();
@@ -618,10 +620,14 @@ fn foreground_before_ready_reauthorizes_retained_recording_without_transport_err
             data: json!({"token":token,"allowed":true}),
         },
     );
+    // The open counts before its batch comes: wait for the new token too.
     step(app.wait_outside(
         "foreground publishes a newly authorized token",
         Duration::from_secs(10),
-        || iptv_app::player_opens(0) > before,
+        || {
+            iptv_app::player_opens(0) > before
+                && props.lock().unwrap()["source"]["token"] != source["token"]
+        },
     ));
     let next = props.lock().unwrap()["source"]["token"].clone();
     assert_ne!(next, source["token"]);

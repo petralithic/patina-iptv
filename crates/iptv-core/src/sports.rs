@@ -4,6 +4,7 @@ pub mod editions;
 mod evidence;
 pub mod identity;
 pub mod leagues;
+pub mod profile;
 pub mod reminders;
 
 pub use evidence::{

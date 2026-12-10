@@ -526,9 +526,11 @@ fn a_changed_airplay_identity_requires_an_explicit_forget_and_new_selection() {
     pick_generated_tv(app, true);
     step(app.wait_for("text:Forget pairing"));
     step(app.press("text:Forget pairing"));
+    // The fake clears the identity, then records the forget.
     step(
         app.wait_outside("old pairing removed", Duration::from_secs(10), || {
             !fake.changed_identity.load(Ordering::SeqCst)
+                && fake.events.lock().unwrap().contains(&"forgot pairing")
         }),
     );
     assert!(iptv_app::player_has_source(0));
@@ -564,9 +566,11 @@ fn an_unreadable_airplay_pairing_can_be_reset_without_ending_local_playback() {
     pick_generated_tv(app, true);
     step(app.wait_for("text:The saved AirPlay pairing is invalid."));
     step(app.press("text:Forget pairing"));
+    // The fake clears the identity, then records the forget.
     step(
         app.wait_outside("invalid pairing removed", Duration::from_secs(10), || {
             !fake.changed_identity.load(Ordering::SeqCst)
+                && fake.events.lock().unwrap().contains(&"forgot pairing")
         }),
     );
     assert!(iptv_app::player_has_source(0));
@@ -1840,8 +1844,15 @@ fn the_picker_lists_receivers_while_the_scan_continues() {
     *fake.held_discovery.lock().unwrap() = Some(held);
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
-    // The receiver was selectable from the first report, before the scan ended.
-    assert!(fake.events.lock().unwrap().contains(&"scanning"));
+    // The receiver was selectable from the first report, before the scan
+    // ended. The fake records "scanning" just after that report, and
+    // "scanned" only once the scan is released below.
+    step(
+        app.wait_outside("the first report recorded", Duration::from_secs(10), || {
+            fake.events.lock().unwrap().contains(&"scanning")
+        }),
+    );
+    assert!(!fake.events.lock().unwrap().contains(&"scanned"));
     step(app.wait_outside("handoff", Duration::from_secs(10), || {
         fake.events.lock().unwrap().contains(&"allow")
     }));
