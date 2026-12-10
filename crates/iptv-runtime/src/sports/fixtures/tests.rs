@@ -1,0 +1,330 @@
+//! Generated provider data and owner lifecycle tests.
+use super::*;
+use crate::{Ports, Runtime, model::DatabaseKey};
+use iptv_core::sports::EventStatus;
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::future::Future;
+use std::pin::pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
+
+const NOW: i64 = 1_794_009_600;
+const ONE_DAY: i64 = 86_400;
+
+fn window() -> FixtureWindow {
+    FixtureWindow::new(
+        LeagueKey("nba".into()),
+        Interval::new(NOW, NOW + ONE_DAY).unwrap(),
+    )
+    .unwrap()
+}
+
+fn iso(time: i64) -> String {
+    chrono::DateTime::<chrono::Utc>::from_timestamp(time, 0)
+        .unwrap()
+        .to_rfc3339()
+}
+
+fn fixture(id: &str, kickoff: i64, score: Option<u16>) -> Value {
+    json!({
+        "id": id, "season": {"year": 2026},
+        "date": iso(kickoff),
+        "competitions": [{
+            "id": id,
+            "status": {"type": {"state": "in"}},
+            "competitors": [
+                {"homeAway": "home", "score": 3,
+                    "team": {"id": "b", "displayName": "Generated Lake City",
+                        "logo": "https://art.synthetic.invalid/b.png"}},
+                {"homeAway": "away", "score": score,
+                    "team": {"id": "a", "displayName": "Generated Northport",
+                        "logo": "http://private.invalid/invalid.png"}}
+            ],
+            "broadcasts": [{"names": ["Generated Arena"]}]
+        }]
+    })
+}
+
+fn json_board(events: Vec<Value>, certify: bool) -> Vec<u8> {
+    let count = events.len();
+    let mut value = json!({"events": events});
+    if certify {
+        value["coverage"] = json!({
+            "complete": true, "totalEvents": count, "nextPage": null,
+            "from": iso(NOW), "to": iso(NOW + ONE_DAY)
+        });
+    }
+    serde_json::to_vec(&value).unwrap()
+}
+
+#[test]
+fn scoreboard_requires_positive_complete_coverage_and_preserves_zero_scores() {
+    let scope = window();
+    let first = fixture("x", NOW + 1, Some(0));
+    let second = fixture("y", NOW + 1, None);
+    let batch = parse_scoreboard(&json_board(vec![first, second], true), &scope).unwrap();
+    assert_eq!(batch.coverage, FixtureCoverage::Complete);
+    assert_eq!(
+        batch.records.len(),
+        2,
+        "same time and teams can represent two fixtures"
+    );
+    assert_eq!(batch.records[0].event.scores, Some([0, 3]));
+    assert_eq!(batch.records[0].roles, [Role::Away, Role::Home]);
+    assert_eq!(
+        batch.records[0].logos.len(),
+        1,
+        "reject non-HTTPS artwork metadata"
+    );
+    assert_eq!(batch.records[0].broadcasts[0].network, "Generated Arena");
+    assert_ne!(batch.records[0].event.key, batch.records[1].event.key);
+    assert_eq!(batch.records[1].event.scores, None);
+    assert_eq!(
+        parse_scoreboard(&json_board(vec![], false), &scope)
+            .unwrap()
+            .coverage,
+        FixtureCoverage::Partial
+    );
+    assert_eq!(
+        parse_scoreboard(&json_board(vec![], true), &scope)
+            .unwrap()
+            .coverage,
+        FixtureCoverage::Complete
+    );
+    assert_eq!(
+        parse_scoreboard(b"{bad", &scope),
+        Err(FixtureError::InvalidResponse)
+    );
+}
+
+#[test]
+fn moves_keep_identity_and_malformed_or_conflicting_rows_cannot_prove_absence() {
+    let original = fixture("x", NOW + 1, Some(0));
+    let mut moved = fixture("x", NOW + 3600, Some(0));
+    moved["competitions"][0]["status"]["type"] = json!({"name": "STATUS_POSTPONED"});
+    let old = parse_scoreboard(&json_board(vec![original.clone()], true), &window()).unwrap();
+    let new = parse_scoreboard(&json_board(vec![moved.clone()], true), &window()).unwrap();
+    assert_eq!(old.records[0].event.key, new.records[0].event.key);
+    assert_eq!(new.records[0].event.status, EventStatus::Postponed);
+    let conflicting =
+        parse_scoreboard(&json_board(vec![original, moved], true), &window()).unwrap();
+    assert_eq!(conflicting.coverage, FixtureCoverage::Partial);
+    assert!(
+        conflicting.records.is_empty(),
+        "duplicate upstream ID disagrees"
+    );
+    let malformed = parse_scoreboard(&json_board(vec![json!({})], true), &window()).unwrap();
+    assert!(malformed.records.is_empty());
+    assert_eq!(malformed.coverage, FixtureCoverage::Partial);
+}
+
+#[test]
+fn explicit_tbd_keeps_identity_and_offset_timestamps_obey_the_utc_window() {
+    let mut game = fixture("x", NOW + 90, None);
+    game["competitions"][0]["dateValid"] = json!(false);
+    let tbd = parse_scoreboard(&json_board(vec![game.clone()], true), &window()).unwrap();
+    assert!(tbd.records[0].event.interval.is_none());
+    game["competitions"][0]["dateValid"] = json!(true);
+    let offset = chrono::FixedOffset::west_opt(4 * 3600).unwrap();
+    game["date"] = json!(
+        chrono::DateTime::<chrono::Utc>::from_timestamp(NOW + 90, 0)
+            .unwrap()
+            .with_timezone(&offset)
+            .to_rfc3339()
+    );
+    let timed = parse_scoreboard(&json_board(vec![game], true), &window()).unwrap();
+    assert_eq!(timed.records[0].event.key, tbd.records[0].event.key);
+    assert_eq!(timed.records[0].event.interval.unwrap().start(), NOW + 90);
+}
+
+struct Script(Arc<Mutex<VecDeque<Result<FixtureBatch, FixtureError>>>>);
+impl FixtureProvider for Script {
+    fn fixtures(
+        &self,
+        _: FixtureWindow,
+        _: CancelToken,
+    ) -> NetFuture<'_, Result<FixtureBatch, FixtureError>> {
+        Box::pin(async { self.0.lock().unwrap().pop_front().unwrap() })
+    }
+}
+
+fn runtime() -> (tempfile::TempDir, Runtime, tokio::runtime::Runtime) {
+    let directory = tempfile::tempdir().unwrap();
+    let owner = Runtime::new(Ports::new(directory.path().into(), |_| {
+        Ok(DatabaseKey::from_bytes([0x36; 32]))
+    }));
+    owner.start_services();
+    let executor = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    (directory, owner, executor)
+}
+
+fn allow(owner: &Runtime, provider: impl FixtureProvider + 'static) {
+    owner.set_synthetic_sports_provider(Some(Arc::new(provider)));
+    owner.set_sports_fixture_consent(FixtureConsent::OptedIn);
+    owner.set_sports_fixtures_visible(true);
+}
+
+#[test]
+fn partial_and_failed_refresh_keep_last_good_fixtures_then_complete_absence_replaces() {
+    let (_directory, owner, executor) = runtime();
+    let generated = parse_scoreboard(
+        &json_board(vec![fixture("x", NOW + 1, Some(0))], true),
+        &window(),
+    )
+    .unwrap();
+    let partial = FixtureBatch {
+        records: Vec::new(),
+        coverage: FixtureCoverage::Partial,
+    };
+    let empty = FixtureBatch {
+        records: Vec::new(),
+        coverage: FixtureCoverage::Complete,
+    };
+    let responses = Arc::new(Mutex::new(VecDeque::from([
+        Ok(generated),
+        Ok(partial),
+        Err(FixtureError::RateLimited(Duration::from_secs(120))),
+        Ok(empty),
+    ])));
+    allow(&owner, Script(responses.clone()));
+    let fetch = |now| executor.block_on(owner.refresh_sports_fixtures(window(), now));
+    assert_eq!(fetch(NOW).unwrap().records.len(), 1);
+    assert_eq!(fetch(NOW + 1).unwrap().records.len(), 1, "use fresh cache");
+    let partial = fetch(NOW + 60).unwrap();
+    assert_eq!(
+        partial.records.len(),
+        1,
+        "partial absence must retain last good event"
+    );
+    assert_eq!(partial.coverage, FixtureCoverage::Partial);
+    assert_eq!(
+        fetch(NOW + 120),
+        Err(FixtureError::RateLimited(Duration::from_secs(120)))
+    );
+    let stale = owner.cached_sports_fixtures(&window(), NOW + 120);
+    assert_eq!(stale.coverage, FixtureCoverage::Stale);
+    assert_eq!(stale.records[0].event.scores, None);
+    assert_eq!(
+        fetch(NOW + 239),
+        Err(FixtureError::RateLimited(Duration::from_secs(1)))
+    );
+    assert_eq!(
+        responses.lock().unwrap().len(),
+        1,
+        "rate limit must not issue another fetch"
+    );
+    let empty = fetch(NOW + 240).unwrap();
+    assert_eq!(empty.coverage, FixtureCoverage::Complete);
+    assert!(empty.records.is_empty());
+    owner.set_sports_fixture_consent(FixtureConsent::Disabled);
+    assert_eq!(
+        owner.cached_sports_fixtures(&window(), NOW + 240),
+        FixtureSnapshot::default()
+    );
+    assert_eq!(fetch(NOW + 241), Err(FixtureError::Unsupported));
+}
+
+struct Paused(Arc<AtomicUsize>);
+impl FixtureProvider for Paused {
+    fn fixtures(
+        &self,
+        _: FixtureWindow,
+        _: CancelToken,
+    ) -> NetFuture<'_, Result<FixtureBatch, FixtureError>> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Box::pin(std::future::pending())
+    }
+}
+
+#[test]
+fn same_window_joins_one_fetch_and_background_retires_every_waiter() {
+    let (_directory, owner, executor) = runtime();
+    let calls = Arc::new(AtomicUsize::new(0));
+    owner.set_synthetic_sports_provider(Some(Arc::new(Paused(calls.clone()))));
+    owner.set_sports_fixtures_visible(true);
+    assert!(owner.sports_fixture_provider_supported());
+    assert!(!owner.sports_fixtures_enabled());
+    assert_eq!(
+        executor.block_on(owner.refresh_sports_fixtures(window(), NOW)),
+        Err(FixtureError::Unsupported)
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    owner.set_sports_fixture_consent(FixtureConsent::OptedIn);
+    let _enter = executor.enter();
+    let mut first = pin!(owner.refresh_sports_fixtures(window(), NOW));
+    let mut second = pin!(owner.refresh_sports_fixtures(window(), NOW));
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(first.as_mut().poll(&mut cx).is_pending());
+    assert!(second.as_mut().poll(&mut cx).is_pending());
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    owner.set_sports_fixtures_visible(false);
+    assert_eq!(
+        first.as_mut().poll(&mut cx),
+        Poll::Ready(Err(FixtureError::Canceled))
+    );
+    assert_eq!(
+        second.as_mut().poll(&mut cx),
+        Poll::Ready(Err(FixtureError::Canceled))
+    );
+    assert_eq!(
+        owner.cached_sports_fixtures(&window(), NOW).coverage,
+        FixtureCoverage::Unknown
+    );
+}
+
+#[test]
+fn mock_scoreboard_uses_bounded_public_identifiers_without_iptv_headers() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", server.local_addr().unwrap());
+    let listening = std::thread::spawn(move || {
+        let (mut peer, _) = server.accept().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+        let mut lines = BufReader::new(&peer).lines();
+        let request = lines.next().unwrap().unwrap();
+        assert!(
+            request.starts_with("GET /apis/site/v2/sports/basketball/nba/scoreboard?dates="),
+            "{request}"
+        );
+        assert!(request.contains("&limit=512"), "{request}");
+        for header in lines
+            .map_while(Result::ok)
+            .take_while(|line| !line.is_empty())
+        {
+            let header = header.to_ascii_lowercase();
+            assert!(!header.starts_with("authorization:"));
+            assert!(!header.starts_with("cookie:"));
+            assert!(!header.starts_with("referer:"));
+        }
+        let body = json_board(Vec::new(), true);
+        write!(
+            peer,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
+        peer.write_all(&body).unwrap();
+    });
+    let (_directory, owner, executor) = runtime();
+    let local = ScoreboardMock::new(&crate::native::network::NativeNetwork, &origin).unwrap();
+    assert!(
+        ScoreboardMock::new(
+            &crate::native::network::NativeNetwork,
+            "https://public.invalid"
+        )
+        .is_err()
+    );
+    allow(&owner, local);
+    let empty = executor
+        .block_on(owner.refresh_sports_fixtures(window(), NOW))
+        .unwrap();
+    assert_eq!(empty.coverage, FixtureCoverage::Complete);
+    listening.join().unwrap();
+}
