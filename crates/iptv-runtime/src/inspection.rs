@@ -132,6 +132,7 @@ pub(crate) fn recheck_sports_airing<F>(
     (dismissal, prior): (SportsDismissal, Option<SportsDismissal>),
     window: TimeWindow,
     now: i64,
+    description_at: Option<i64>,
     verify: F,
 ) -> impl Future<Output = InspectionResult<i64>> + use<F>
 where
@@ -147,11 +148,12 @@ where
             },
             |store| {
                 let subject = &dismissal.channel;
-                let evidence = match store.sports_evidence(
+                let evidence = match store.sports_evidence_with_descriptions(
                     &Query::source(subject.source),
                     window,
                     now,
                     Some(subject),
+                    |_, _, start| description_at == Some(start),
                     |_, _, _, _| true,
                 )? {
                     Ok(value) => value,

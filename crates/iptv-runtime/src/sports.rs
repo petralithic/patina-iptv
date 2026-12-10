@@ -393,11 +393,12 @@ impl Runtime {
                     to: window.end(),
                 };
                 let retrieval = retrieval::Retrieval::new(initial.fresh_records());
-                let evidence = match store.sports_evidence(
+                let evidence = match store.sports_evidence_with_descriptions(
                     &source_query(),
                     window_bounds,
                     now,
                     None,
+                    |title, category, start| retrieval.needs_description(title, category, start),
                     |title, category, description, start| {
                         directory::is_sports_listing(title, category)
                             || retrieval.may_retain(title, category, description, start)
@@ -650,12 +651,18 @@ impl Runtime {
                 from: proof.airing.start(),
                 to: proof.airing.end(),
             };
+            let description_at = proof
+                .fixture
+                .as_ref()
+                .filter(|fixture| fixture.names == retrieval::NameEvidence::Description)
+                .map(|_| window.from);
             let read = recheck_sports_airing(
                 self,
                 control,
                 (proof.dismissal.clone(), proof.prior_dismissal.clone()),
                 window,
                 now,
+                description_at,
                 move |evidence, dismissed| local::recheck(evidence, &proof, now, dismissed),
             );
             (read, fences)
