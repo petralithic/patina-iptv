@@ -293,7 +293,15 @@ fn ruler(
                         }))
                         .children(ticks.into_iter().map(move |tick| {
                             look::ruler_tick(size, move || {
-                                crate::kit::clock::label(tick.instant, now)
+                                let time = crate::kit::clock::time_only(tick.instant);
+                                if tick.date {
+                                    format!(
+                                        "{} · {time}",
+                                        crate::kit::clock::date_only(tick.instant)
+                                    )
+                                } else {
+                                    time
+                                }
                             })
                             .absolute()
                             .left(px(tick.x + inset))
