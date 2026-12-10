@@ -10,8 +10,8 @@ pub mod panic_guard;
 
 pub use panic_guard::{PanicGuard, ThreadRecorder};
 
-use nsh_core::TextEngine;
 use nsh_core::picker::{Pick, PickedFile};
+use nsh_core::{MountBatch, TextEngine};
 use nsh_engine::EngineConfig;
 use nsh_testing::{DragOptions, Screen};
 use std::ops::{Deref, DerefMut};
@@ -160,6 +160,9 @@ pub struct Headless {
     picker: Option<Arc<Picker>>,
     clock_paused: bool,
     panics: PanicGuard,
+    /// The batches the app's first drain applied (the step NSH names
+    /// `open`), kept for the test's first [`Headless::observe`].
+    opening: Arc<Mutex<Vec<MountBatch>>>,
 }
 
 impl Headless {
@@ -455,18 +458,49 @@ impl Headless {
             recorder.register_current_thread();
             factory()
         }) {
-            Ok(inner) => Ok(Self {
-                inner,
-                ready_for_input: false,
-                picker: None,
-                clock_paused: false,
-                panics,
-            }),
+            Ok(mut inner) => {
+                let opening: Arc<Mutex<Vec<MountBatch>>> = Arc::default();
+                let kept = opening.clone();
+                inner.observe(move |step, batch| {
+                    if step == "open" {
+                        kept.lock().unwrap().push(MountBatch {
+                            items: batch.items.clone(),
+                        });
+                    }
+                });
+                Ok(Self {
+                    inner,
+                    ready_for_input: false,
+                    picker: None,
+                    clock_paused: false,
+                    panics,
+                    opening,
+                })
+            }
             Err(err) => {
                 let _ = panics.into_panics();
                 Err(err)
             }
         }
+    }
+
+    /// Calls `observer` with each batch applied from now on and the step it
+    /// came in, as [`nsh_testing::Headless::observe`] (one observer: a later
+    /// call replaces it).
+    ///
+    /// An observer set before anything more is applied (a launch's setup
+    /// hook) also sees the batches the app's start applied: pausing a
+    /// controlled start's clock applies what the engine sent by then, which
+    /// on a slow runner is the first frame, so a recorder set up after
+    /// [`Headless::start_controlled`] would miss what mounted in it (#792).
+    pub fn observe(&mut self, mut observer: impl FnMut(&str, &MountBatch) + Send + 'static) {
+        let opening = std::mem::take(&mut *self.opening.lock().unwrap());
+        if self.inner.applied() == opening.len() as u64 {
+            for batch in &opening {
+                observer("open", batch);
+            }
+        }
+        self.inner.observe(observer);
     }
 
     /// Drains panics caught on this engine thread so far while continuing to
