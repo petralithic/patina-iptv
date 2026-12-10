@@ -328,6 +328,11 @@ impl MultiviewStore {
         self.session.get_untracked()
     }
 
+    /// The coordinator has already checked and allocated the new tile's surface.
+    pub(crate) fn commit_sports_state(&self, state: State) {
+        self.session.set(Some(state));
+    }
+
     pub(crate) fn command(&self, cmd: MultiviewCommand) {
         if matches!(
             cmd,
