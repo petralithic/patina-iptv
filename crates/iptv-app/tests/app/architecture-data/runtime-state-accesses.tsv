@@ -157,7 +157,9 @@ sports	catalog	catalog	sports.rs::revalidate_sports	2
 sports	catalog	catalog	sports.rs::sports_approved_row	1
 sports	catalog	catalog	sports.rs::sports_schedule_row	1
 sports	catalog	catalog	sports/fixtures.rs::cached_sports_fixtures	1
+sports	catalog	catalog	sports/fixtures.rs::cached_sports_team_directory	1
 sports	catalog	catalog	sports/fixtures.rs::refresh_sports_fixtures	1
+sports	catalog	catalog	sports/fixtures.rs::refresh_sports_team_directory	1
 sports	catalog	catalog	sports/fixtures.rs::set_espn_nba_endpoints	1
 sports	catalog	catalog	sports/fixtures.rs::set_sports_fixture_consent	1
 sports	catalog	catalog	sports/fixtures.rs::set_sports_fixtures_visible	1

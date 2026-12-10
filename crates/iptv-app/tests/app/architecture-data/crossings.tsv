@@ -1376,6 +1376,9 @@ wiring	shared	library_shown_untracked	method
 wiring	shared	library_version	method
 wiring	shared	settings_version	method
 wiring	shell	input::synthetic_enter	method
+wiring	stores	focus	method
+wiring	stores	group_events	method
+wiring	stores	window	method
 wizard	backup	offered	return-value
 wizard	backup	picks_files	return-value
 wizard	backup	request_restore	closure-body

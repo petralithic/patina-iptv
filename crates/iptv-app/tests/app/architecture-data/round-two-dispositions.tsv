@@ -1376,6 +1376,9 @@ wiring	shared	library_shown_untracked	stay	read-fact	proposal		Keep the independ
 wiring	shared	library_version	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 wiring	shared	settings_version	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 wiring	shell	input::synthetic_enter	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
+wiring	stores	focus	stay	read-fact	source-traced	wiring/sports_artwork.rs:51	Limit approved artwork requests to rows near the active Sports focus.
+wiring	stores	group_events	stay	read-fact	source-traced	wiring/sports_artwork.rs:52	Read canonical participants from the current group before asking for artwork.
+wiring	stores	window	stay	read-fact	source-traced	wiring/sports_artwork.rs:95	Resolve logo evidence only within the requested canonical fixture window.
 wizard	backup	offered	stay	read-fact	traced	shell/app.rs:414–416,665–668; stores/backup.rs:218–246,255–268; stores/wizard.rs:230–237	Traced for one of two independent availability values. The Android picker report pushes the same facts, so the push and pull count once under ruling 5.
 wizard	backup	picks_files	stay	read-fact	traced	shell/app.rs:414–416,665–668; stores/backup.rs:218–246,255–268; stores/wizard.rs:230–237	Traced for one of two independent availability values. The Android picker report pushes the same facts, so the push and pull count once under ruling 5.
 wizard	backup	request_restore	stay	command	traced	shell/app.rs:417–419	Restore is a named command, distinct from the two availability values.

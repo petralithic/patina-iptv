@@ -412,7 +412,7 @@ root/shared.rs	settings_version	entry-point	-
 root/shared.rs	share_from	builder-or-workflow	-
 root/shared.rs	theme_facts	builder-or-workflow	-
 root/shared.rs	with_favorites	builder-or-workflow	-
-root/sports.rs	SportsRoute::bind_runtime	builder-or-workflow	-
+root/sports.rs	SportsRoute::bind_runtime	forwarder	-
 root/sports.rs	SportsRoute::current	builder-or-workflow	-
 root/sports.rs	SportsRoute::explore	builder-or-workflow	-
 root/sports.rs	SportsRoute::explore_offered	builder-or-workflow	-
