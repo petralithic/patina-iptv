@@ -1,0 +1,223 @@
+use super::*;
+use crate::network::{Body, Client, Network, NetworkConfig, Transport};
+use iptv_import::{FetchError, StreamingResponse};
+use iptv_providers::{HttpRequest, HttpResponse};
+use std::future::pending;
+
+const SCOREBOARD: &str = "https://fixtures.synthetic.invalid/nba/scoreboard";
+const TEAMS: &str = "https://fixtures.synthetic.invalid/nba/teams";
+
+#[derive(Default)]
+struct Script {
+    configs: Vec<NetworkConfig>,
+    requests: Vec<HttpRequest>,
+    responses: VecDeque<Option<HttpResponse>>,
+}
+
+#[derive(Clone, Default)]
+struct FakeNetwork(Arc<Mutex<Script>>);
+
+impl FakeNetwork {
+    fn replies(&self, responses: impl IntoIterator<Item = Option<HttpResponse>>) {
+        self.0.lock().unwrap().responses.extend(responses);
+    }
+}
+
+impl Network for FakeNetwork {
+    fn client(&self, config: &NetworkConfig) -> Result<Client, FetchError> {
+        self.0.lock().unwrap().configs.push(config.clone());
+        Ok(Client::new(self.clone(), config.clone()))
+    }
+}
+
+impl Transport for FakeNetwork {
+    fn elapsed(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    fn sleep(&self, _: Duration) -> NetFuture<'_, ()> {
+        Box::pin(async {})
+    }
+
+    fn fetch(&self, request: HttpRequest) -> NetFuture<'_, Result<HttpResponse, FetchError>> {
+        Box::pin(async move {
+            let response = {
+                let mut script = self.0.lock().unwrap();
+                script.requests.push(request);
+                script.responses.pop_front().expect("one reply per request")
+            };
+            match response {
+                Some(response) => Ok(response),
+                None => pending().await,
+            }
+        })
+    }
+
+    fn fetch_stream(
+        &self,
+        _: HttpRequest,
+    ) -> NetFuture<'_, Result<StreamingResponse<Body>, FetchError>> {
+        panic!("fixtures use the bounded buffered client")
+    }
+}
+
+fn endpoints() -> EspnNbaEndpoints {
+    EspnNbaEndpoints::new(SCOREBOARD, TEAMS).unwrap()
+}
+
+fn executor() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn only_public_uncredentialed_https_endpoints_are_accepted() {
+    for invalid in [
+        "http://fixtures.synthetic.invalid/board",
+        "https://user:password@fixtures.synthetic.invalid/board",
+        "https://fixtures.synthetic.invalid/board?token=generated",
+        "https://fixtures.synthetic.invalid/board#generated",
+        "https://127.0.0.1/nba/board",
+        "https://fixture.internal/nba/board",
+    ] {
+        assert_eq!(
+            EspnNbaEndpoints::new(invalid, TEAMS),
+            Err(FixtureError::Unsupported)
+        );
+        assert_eq!(
+            EspnNbaEndpoints::new(SCOREBOARD, invalid),
+            Err(FixtureError::Unsupported)
+        );
+    }
+    assert!(!format!("{:?}", endpoints()).contains("synthetic.invalid"));
+}
+
+#[test]
+fn both_reads_use_the_reviewed_urls_and_share_a_distinct_provider_namespace() {
+    let net = FakeNetwork::default();
+    let generated = json_board(vec![fixture("x", NOW + 1, Some(0))], true);
+    let directory = json!({"sports": [{"slug": "basketball", "leagues": [{
+        "slug": "nba",
+        "teams": [{"team": {"id": "a", "displayName": "Generated Northport"}}]
+    }]}]});
+    net.replies([
+        Some(HttpResponse::ok(generated.clone())),
+        Some(HttpResponse::ok(serde_json::to_vec(&directory).unwrap())),
+    ]);
+    let provider = EspnNbaProvider::new(&net, endpoints()).unwrap();
+    let run = executor();
+    let batch = run
+        .block_on(provider.fixtures(window(), CancelToken::default()))
+        .unwrap();
+    let teams = run
+        .block_on(provider.teams(CancelToken::default()))
+        .unwrap();
+
+    assert_eq!(batch.coverage, FixtureCoverage::Partial);
+    assert_eq!(batch.records[0].event.scores, Some([0, 3]));
+    assert_eq!(batch.records[0].identity.provider, "espn");
+    assert_eq!(teams[0].team.key.0, "fixture:espn:basketball:nba:a");
+    assert_eq!(
+        batch.records[0].event.participants[0].key,
+        teams[0].team.key
+    );
+    let mock = parse_scoreboard(&generated, &window()).unwrap();
+    assert_eq!(mock.coverage, FixtureCoverage::Complete);
+    assert_ne!(batch.records[0].event.key, mock.records[0].event.key);
+
+    let script = net.0.lock().unwrap();
+    let [config] = script.configs.as_slice() else {
+        panic!("one isolated client")
+    };
+    assert_eq!(config.max_redirects, 0);
+    assert_eq!(config.max_buffered_bytes, MAX_BODY);
+    assert!(!config.allow_files);
+    #[cfg(debug_assertions)]
+    assert!(!config.allow_private_fixture);
+    let [scoreboard, teams] = script.requests.as_slice() else {
+        panic!("one read per endpoint")
+    };
+    assert!(scoreboard.url.starts_with(&format!("{SCOREBOARD}?dates=")));
+    assert!(scoreboard.url.ends_with("&limit=512"));
+    assert_eq!(teams.url, TEAMS);
+    for request in &script.requests {
+        assert!(request.public_only);
+        assert_eq!(request.headers.len(), 2);
+        assert_eq!(request.header("Accept"), Some("application/json"));
+        assert_eq!(request.header("User-Agent"), Some("Patina-Sports"));
+    }
+}
+
+#[test]
+fn team_reads_honor_retry_hints_and_can_be_canceled_in_flight() {
+    let net = FakeNetwork::default();
+    net.replies([
+        Some(HttpResponse::new(503, b"busy".to_vec()).with_retry_after(Some("75"))),
+        None,
+    ]);
+    let provider = EspnNbaProvider::new(&net, endpoints()).unwrap();
+    assert_eq!(
+        executor().block_on(provider.teams(CancelToken::default())),
+        Err(FixtureError::RateLimited(Duration::from_secs(75)))
+    );
+
+    let cancel = CancelToken::default();
+    let mut future = pin!(provider.teams(cancel.clone()));
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(future.as_mut().poll(&mut cx).is_pending());
+    cancel.cancel();
+    assert_eq!(
+        future.as_mut().poll(&mut cx),
+        Poll::Ready(Err(FixtureError::Canceled))
+    );
+}
+
+#[test]
+fn owner_refresh_requires_consent_and_clears_data_when_endpoints_are_removed() {
+    let net = FakeNetwork::default();
+    net.replies([Some(HttpResponse::ok(json_board(
+        vec![fixture("x", NOW + 1, Some(0))],
+        true,
+    )))]);
+    let directory = tempfile::tempdir().unwrap();
+    let mut ports = Ports::new(directory.path().into(), |_| {
+        Ok(DatabaseKey::from_bytes([0x36; 32]))
+    });
+    ports.network = Arc::new(net.clone());
+    let owner = Runtime::new(ports);
+    owner.start_services();
+    let run = executor();
+
+    assert!(!owner.sports_fixture_provider_supported());
+    owner.set_espn_nba_endpoints(Some(endpoints())).unwrap();
+    owner.set_sports_fixtures_visible(true);
+    assert!(owner.sports_fixture_provider_supported());
+    assert!(!owner.sports_fixtures_enabled());
+    assert_eq!(
+        run.block_on(owner.refresh_sports_fixtures(window(), NOW)),
+        Err(FixtureError::Unsupported)
+    );
+    assert!(net.0.lock().unwrap().requests.is_empty());
+
+    owner.set_sports_fixture_consent(FixtureConsent::OptedIn);
+    let snapshot = run
+        .block_on(owner.refresh_sports_fixtures(window(), NOW))
+        .unwrap();
+    assert_eq!(snapshot.coverage, FixtureCoverage::Partial);
+    assert_eq!(snapshot.records[0].identity.provider, "espn");
+    assert_eq!(
+        owner.cached_sports_fixtures(&window(), NOW).records,
+        snapshot.records
+    );
+    owner.set_espn_nba_endpoints(None).unwrap();
+    assert!(!owner.sports_fixtures_enabled());
+    assert!(
+        owner
+            .cached_sports_fixtures(&window(), NOW)
+            .records
+            .is_empty()
+    );
+    assert_eq!(net.0.lock().unwrap().requests.len(), 1);
+}

@@ -80,7 +80,6 @@ enum Load {
 }
 
 impl Cache {
-    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn replace(&self, provider: Option<Arc<dyn FixtureProvider>>) {
         let flights = {
             let mut state = self.0.borrow_mut();

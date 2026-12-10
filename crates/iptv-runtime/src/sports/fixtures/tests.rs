@@ -1,4 +1,7 @@
 //! Generated provider data and owner lifecycle tests.
+#[path = "espn/tests.rs"]
+mod espn;
+
 use super::*;
 use crate::{Ports, Runtime, model::DatabaseKey};
 use iptv_core::sports::EventStatus;

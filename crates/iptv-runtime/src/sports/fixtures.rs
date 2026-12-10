@@ -1,15 +1,17 @@
 //! Optional fixture metadata, independent of lineup, transport and playback authority.
 mod artwork;
 mod cache;
-#[cfg(any(test, feature = "test-support"))]
+mod espn;
 mod scoreboard;
 #[cfg(all(test, feature = "native"))]
 mod tests;
 
 pub use artwork::{ArtworkCache, ArtworkPolicy, ArtworkProbe, ArtworkVisibility, VettedArtwork};
 pub(crate) use cache::Cache;
+pub use espn::{EspnNbaEndpoints, EspnNbaProvider};
+pub use scoreboard::ProviderTeam;
 #[cfg(any(test, feature = "test-support"))]
-pub use scoreboard::{ProviderTeam, ScoreboardMock, parse_scoreboard, parse_teams};
+pub use scoreboard::{ScoreboardMock, parse_scoreboard, parse_teams};
 
 use crate::Runtime;
 use crate::network::NetFuture;
@@ -19,7 +21,6 @@ use std::time::Duration;
 
 const MAX_WINDOW: i64 = 14 * 86_400;
 const MAX_RECORDS: usize = 512;
-#[cfg(any(test, feature = "test-support"))]
 const MAX_BODY: usize = 1024 * 1024;
 
 /// The exact UTC range and canonical league to request.
@@ -280,6 +281,24 @@ impl Runtime {
     /// Drop pending refreshes when Sports is no longer visible or the host backgrounds.
     pub fn set_sports_fixtures_visible(&self, visible: bool) {
         self.catalog.sports.fixtures.visible(visible);
+    }
+
+    /// Installs reviewed NBA endpoints in this owner. Changing or removing the
+    /// provider clears cached data, cancels requests, and requires fresh consent.
+    pub fn set_espn_nba_endpoints(
+        &self,
+        endpoints: Option<EspnNbaEndpoints>,
+    ) -> Result<(), FixtureError> {
+        let services = self.services();
+        if !services.is_current() {
+            return Err(FixtureError::Canceled);
+        }
+        let provider = endpoints
+            .map(|endpoints| EspnNbaProvider::new(services.ports().network.as_ref(), endpoints))
+            .transpose()?
+            .map(|provider| std::sync::Arc::new(provider) as std::sync::Arc<dyn FixtureProvider>);
+        self.catalog.sports.fixtures.replace(provider);
+        Ok(())
     }
 
     /// Installs a generated fixture source for explicitly opted-in development scenarios.

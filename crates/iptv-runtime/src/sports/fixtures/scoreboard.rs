@@ -1,30 +1,55 @@
-//! Development-only evaluator for generated scoreboard and team-directory responses.
+//! Bounded normalization shared by the reviewed NBA endpoint and generated evaluator.
+#[cfg(any(test, feature = "test-support"))]
+use super::FixtureProvider;
 use super::{
-    FixtureBatch, FixtureCoverage, FixtureError, FixtureProvider, FixtureRecord, FixtureWindow,
-    LogoCandidate, MAX_BODY, MAX_RECORDS, Role, relevant,
+    FixtureBatch, FixtureCoverage, FixtureError, FixtureRecord, FixtureWindow, LogoCandidate,
+    MAX_BODY, MAX_RECORDS, Role, relevant,
 };
-use crate::network::{Client, NetFuture, Network, NetworkConfig};
+#[cfg(any(test, feature = "test-support"))]
+use crate::network::NetFuture;
+use crate::network::{Client, Network, NetworkConfig};
 use chrono::{DateTime, Days, Utc};
 use iptv_core::sports::{
-    BroadcastOffer, Event, EventKey, EventStatus, FixtureRef, Interval, Team, TeamKey,
+    BroadcastOffer, Event, EventKey, EventStatus, FixtureRef, Interval, LeagueKey, Team, TeamKey,
 };
 use iptv_import::{CancelToken, Fetch};
 use iptv_providers::{HttpRequest, content_url};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::task::Poll;
 use std::time::Duration;
 
-const PROVIDER: &str = "generated-scoreboard";
 const SPORT: &str = "basketball";
 const LEAGUE: &str = "nba";
 const NOMINAL_GAME_SECONDS: i64 = 135 * 60;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Namespace {
+    Espn,
+    #[cfg(any(test, feature = "test-support"))]
+    Generated,
+}
+
+impl Namespace {
+    fn provider(self) -> &'static str {
+        match self {
+            Self::Espn => "espn",
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Generated => "generated-scoreboard",
+        }
+    }
+}
+
 /// A generated scoreboard reader. It cannot address a real fixture endpoint.
+#[cfg(any(test, feature = "test-support"))]
 pub struct ScoreboardMock {
     origin: String,
     client: Client,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl std::fmt::Debug for ScoreboardMock {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -33,6 +58,7 @@ impl std::fmt::Debug for ScoreboardMock {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl ScoreboardMock {
     /// Opens a dedicated, uncredentialed client to an explicitly local test server.
     pub fn new(network: &dyn Network, origin: &str) -> Result<Self, FixtureError> {
@@ -45,30 +71,17 @@ impl ScoreboardMock {
         {
             return Err(FixtureError::Unsupported);
         }
-        let config = NetworkConfig {
-            user_agent: "Patina-Fixture-Evaluation".into(),
-            request_timeout: Duration::from_secs(5),
-            read_timeout: Duration::from_secs(3),
-            max_redirects: 0,
-            max_streamed_bytes: MAX_BODY as u64,
-            max_buffered_bytes: MAX_BODY,
-            allow_files: false,
-            #[cfg(debug_assertions)]
-            allow_private_fixture: true,
-        };
-        let client = network
-            .client(&config)
-            .map_err(|_| FixtureError::Transport)?;
         Ok(Self {
             origin: origin.to_owned(),
-            client,
+            client: client(network, Namespace::Generated)?,
         })
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl FixtureProvider for ScoreboardMock {
-    fn supports(&self, league: &iptv_core::sports::LeagueKey) -> bool {
-        league.0 == LEAGUE
+    fn supports(&self, league: &LeagueKey) -> bool {
+        supports(league)
     }
 
     fn fixtures(
@@ -77,44 +90,108 @@ impl FixtureProvider for ScoreboardMock {
         cancel: CancelToken,
     ) -> NetFuture<'_, Result<FixtureBatch, FixtureError>> {
         Box::pin(async move {
-            if cancel.is_canceled() {
-                return Err(FixtureError::Canceled);
-            }
-            if window.league().0 != LEAGUE {
-                return Err(FixtureError::Unsupported);
-            }
-            let from = DateTime::<Utc>::from_timestamp(window.interval().start(), 0)
-                .and_then(|time| time.date_naive().checked_sub_days(Days::new(1)))
-                .ok_or(FixtureError::InvalidResponse)?;
-            let to = DateTime::<Utc>::from_timestamp(window.interval().end().saturating_sub(1), 0)
-                .and_then(|time| time.date_naive().checked_add_days(Days::new(1)))
-                .ok_or(FixtureError::InvalidResponse)?;
-            let from = from.format("%Y%m%d");
-            let to = to.format("%Y%m%d");
-            let request = HttpRequest::get(format!(
-                "{}/apis/site/v2/sports/{SPORT}/{LEAGUE}/scoreboard?dates={from}-{to}&limit={MAX_RECORDS}",
+            let endpoint = format!(
+                "{}/apis/site/v2/sports/{SPORT}/{LEAGUE}/scoreboard",
                 self.origin
-            )).with_header("Accept", "application/json");
-            let response = self.client.fetch(request).await.map_err(|error| {
+            );
+            fixtures(
+                &self.client,
+                &endpoint,
+                &window,
+                cancel,
+                Namespace::Generated,
+            )
+            .await
+        })
+    }
+}
+
+pub(super) fn supports(league: &LeagueKey) -> bool {
+    league.0 == LEAGUE
+}
+
+pub(super) fn client(network: &dyn Network, namespace: Namespace) -> Result<Client, FixtureError> {
+    let config = NetworkConfig {
+        user_agent: match namespace {
+            Namespace::Espn => "Patina-Sports",
+            #[cfg(any(test, feature = "test-support"))]
+            Namespace::Generated => "Patina-Fixture-Evaluation",
+        }
+        .into(),
+        request_timeout: Duration::from_secs(5),
+        read_timeout: Duration::from_secs(3),
+        max_redirects: 0,
+        max_streamed_bytes: MAX_BODY as u64,
+        max_buffered_bytes: MAX_BODY,
+        allow_files: false,
+        #[cfg(debug_assertions)]
+        allow_private_fixture: namespace != Namespace::Espn,
+    };
+    network.client(&config).map_err(|_| FixtureError::Transport)
+}
+
+pub(super) async fn fixtures(
+    client: &Client,
+    endpoint: &str,
+    window: &FixtureWindow,
+    cancel: CancelToken,
+    namespace: Namespace,
+) -> Result<FixtureBatch, FixtureError> {
+    if cancel.is_canceled() {
+        return Err(FixtureError::Canceled);
+    }
+    if !supports(window.league()) {
+        return Err(FixtureError::Unsupported);
+    }
+    let from = DateTime::<Utc>::from_timestamp(window.interval().start(), 0)
+        .and_then(|time| time.date_naive().checked_sub_days(Days::new(1)))
+        .ok_or(FixtureError::InvalidResponse)?;
+    let to = DateTime::<Utc>::from_timestamp(window.interval().end().saturating_sub(1), 0)
+        .and_then(|time| time.date_naive().checked_add_days(Days::new(1)))
+        .ok_or(FixtureError::InvalidResponse)?;
+    let from = from.format("%Y%m%d");
+    let to = to.format("%Y%m%d");
+    let url = format!("{endpoint}?dates={from}-{to}&limit={MAX_RECORDS}");
+    let body = fetch_json(client, &url, cancel, namespace).await?;
+    parse_scoreboard_for(&body, window, namespace)
+}
+
+pub(super) async fn fetch_json(
+    client: &Client,
+    endpoint: &str,
+    cancel: CancelToken,
+    namespace: Namespace,
+) -> Result<Vec<u8>, FixtureError> {
+    let mut request = HttpRequest::get(endpoint).with_header("Accept", "application/json");
+    request.public_only = namespace == Namespace::Espn;
+    let mut response = pin!(client.fetch(request));
+    let mut stop = pin!(cancel.canceled());
+    let response = poll_fn(|cx| {
+        if stop.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Err(FixtureError::Canceled));
+        }
+        response.as_mut().poll(cx).map(|result| {
+            result.map_err(|error| {
                 if error.kind == iptv_import::FetchErrorKind::TooLarge {
                     FixtureError::LimitExceeded
                 } else {
                     FixtureError::Transport
                 }
-            })?;
-            if cancel.is_canceled() {
-                return Err(FixtureError::Canceled);
-            }
-            match response.status {
-                200..=299 => parse_scoreboard(&response.body, &window),
-                401 | 403 => Err(FixtureError::Unsupported),
-                429 | 503 if response.retry_after().is_some() || response.status == 429 => {
-                    let seconds = retry_after(response.retry_after(), crate::time::now_unix());
-                    Err(FixtureError::RateLimited(Duration::from_secs(seconds)))
-                }
-                _ => Err(FixtureError::Transport),
-            }
+            })
         })
+    })
+    .await?;
+    if cancel.is_canceled() {
+        return Err(FixtureError::Canceled);
+    }
+    match response.status {
+        200..=299 => Ok(response.body),
+        401 | 403 => Err(FixtureError::Unsupported),
+        429 | 503 if response.retry_after().is_some() || response.status == 429 => {
+            let seconds = retry_after(response.retry_after(), crate::time::now_unix());
+            Err(FixtureError::RateLimited(Duration::from_secs(seconds)))
+        }
+        _ => Err(FixtureError::Transport),
     }
 }
 
@@ -139,14 +216,26 @@ fn document(bytes: &[u8]) -> Result<Value, FixtureError> {
 /// Normalizes one generated NBA scoreboard without trusting envelope success or an empty list.
 /// Completeness requires an explicit test-server coverage witness; an undocumented upstream
 /// has no authority to assert that this response includes all schedule pages.
+#[cfg(any(test, feature = "test-support"))]
 pub fn parse_scoreboard(
     bytes: &[u8],
     window: &FixtureWindow,
 ) -> Result<FixtureBatch, FixtureError> {
-    if window.league().0 != LEAGUE {
+    parse_scoreboard_for(bytes, window, Namespace::Generated)
+}
+
+fn parse_scoreboard_for(
+    bytes: &[u8],
+    window: &FixtureWindow,
+    namespace: Namespace,
+) -> Result<FixtureBatch, FixtureError> {
+    if !supports(window.league()) {
         return Err(FixtureError::Unsupported);
     }
     let json = document(bytes)?;
+    if namespace == Namespace::Espn && other_slug(&json["leagues"][0], LEAGUE) {
+        return Err(FixtureError::InvalidResponse);
+    }
     let rows = json["events"]
         .as_array()
         .ok_or(FixtureError::InvalidResponse)?;
@@ -154,7 +243,8 @@ pub fn parse_scoreboard(
         return Err(FixtureError::LimitExceeded);
     }
     let mut unique = BTreeMap::new();
-    let mut complete = certified(&json["coverage"], window, rows.len());
+    let mut complete =
+        namespace != Namespace::Espn && certified(&json["coverage"], window, rows.len());
     let mut conflicts = BTreeSet::new();
     for row in rows {
         let Some(event_id) = identifier(&row["id"]) else {
@@ -170,7 +260,7 @@ pub fn parse_scoreboard(
             continue;
         }
         for value in competitions {
-            let Some(record) = normalize(event_id, row, value, window) else {
+            let Some(record) = normalize(event_id, row, value, window, namespace) else {
                 complete = false;
                 continue;
             };
@@ -216,6 +306,7 @@ fn normalize(
     row: &Value,
     competition: &Value,
     scope: &FixtureWindow,
+    namespace: Namespace,
 ) -> Option<FixtureRecord> {
     let competition_id = identifier(&competition["id"])?;
     let competitors = competition["competitors"].as_array()?;
@@ -233,7 +324,10 @@ fn normalize(
         let end = start.checked_add(NOMINAL_GAME_SECONDS)?;
         Some(Interval::new(start, end)?)
     };
-    let participants: Option<Vec<_>> = competitors.iter().map(participant).collect();
+    let participants: Option<Vec<_>> = competitors
+        .iter()
+        .map(|value| participant(value, namespace))
+        .collect();
     let mut participants = participants?;
     if participants[0].team.key == participants[1].team.key {
         return None;
@@ -252,7 +346,7 @@ fn normalize(
         None
     };
     let reference = FixtureRef {
-        provider: PROVIDER.into(),
+        provider: namespace.provider().into(),
         sport: SPORT.into(),
         league: scope.league().0.clone(),
         event: format!("{id}:{competition_id}"),
@@ -343,9 +437,22 @@ pub struct ProviderTeam {
 }
 
 /// Normalizes a generated team directory, rejecting overlong and contradictory entries.
+#[cfg(any(test, feature = "test-support"))]
 pub fn parse_teams(bytes: &[u8]) -> Result<Vec<ProviderTeam>, FixtureError> {
+    parse_teams_for(bytes, Namespace::Generated)
+}
+
+pub(super) fn parse_teams_for(
+    bytes: &[u8],
+    namespace: Namespace,
+) -> Result<Vec<ProviderTeam>, FixtureError> {
     let json = document(bytes)?;
-    let rows = json["sports"][0]["leagues"][0]["teams"]
+    let sport = &json["sports"][0];
+    let league = &sport["leagues"][0];
+    if namespace == Namespace::Espn && (other_slug(sport, SPORT) || other_slug(league, LEAGUE)) {
+        return Err(FixtureError::InvalidResponse);
+    }
+    let rows = league["teams"]
         .as_array()
         .ok_or(FixtureError::InvalidResponse)?;
     if rows.len() > MAX_RECORDS {
@@ -353,7 +460,7 @@ pub fn parse_teams(bytes: &[u8]) -> Result<Vec<ProviderTeam>, FixtureError> {
     }
     let mut teams = BTreeMap::new();
     for row in rows {
-        let team = provider_team(&row["team"]).ok_or(FixtureError::InvalidResponse)?;
+        let team = provider_team(&row["team"], namespace).ok_or(FixtureError::InvalidResponse)?;
         if let Some(previous) = teams.insert(team.team.key.clone(), team.clone())
             && previous != team
         {
@@ -363,6 +470,10 @@ pub fn parse_teams(bytes: &[u8]) -> Result<Vec<ProviderTeam>, FixtureError> {
     Ok(teams.into_values().collect())
 }
 
+fn other_slug(value: &Value, expected: &str) -> bool {
+    value["slug"].as_str().is_some_and(|slug| slug != expected)
+}
+
 struct Participant {
     team: Team,
     logos: Vec<LogoCandidate>,
@@ -370,8 +481,8 @@ struct Participant {
     score: Option<u16>,
 }
 
-fn participant(value: &Value) -> Option<Participant> {
-    let provider = provider_team(&value["team"])?;
+fn participant(value: &Value, namespace: Namespace) -> Option<Participant> {
+    let provider = provider_team(&value["team"], namespace)?;
     let score = value["score"]
         .as_u64()
         .and_then(|score| u16::try_from(score).ok())
@@ -389,10 +500,13 @@ fn participant(value: &Value) -> Option<Participant> {
     })
 }
 
-fn provider_team(value: &Value) -> Option<ProviderTeam> {
+fn provider_team(value: &Value, namespace: Namespace) -> Option<ProviderTeam> {
     let id = identifier(&value["id"])?;
     let name = label(&value["displayName"]).or_else(|| label(&value["shortDisplayName"]))?;
-    let key = TeamKey(format!("fixture:{PROVIDER}:{SPORT}:{LEAGUE}:{id}"));
+    let key = TeamKey(format!(
+        "fixture:{}:{SPORT}:{LEAGUE}:{id}",
+        namespace.provider()
+    ));
     let marks = value["logos"]
         .as_array()
         .into_iter()
