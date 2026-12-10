@@ -296,7 +296,7 @@ impl State {
 
     fn cache(&mut self, league: &'static League, date: NaiveDate, entry: CachedDay) {
         let days = self.cached.entry(league.key).or_default();
-        let limit = if league.supports_exact_team_identity() {
+        let limit = if matches!(league.key, "nba" | "nfl") {
             MAX_DAYS
         } else {
             EXPANDED_LEAGUE_CACHED_DAYS
@@ -488,6 +488,10 @@ mod tests {
             "premier-league",
             "champions-league",
             "world-cup",
+            "ncaab",
+            "ncaawb",
+            "europa-league",
+            "conference-league",
         ] {
             assert!(!state.cached[league].contains_key(&first));
             assert_eq!(state.cached[league].len(), EXPANDED_LEAGUE_CACHED_DAYS);

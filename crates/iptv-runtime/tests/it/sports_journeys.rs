@@ -1127,14 +1127,15 @@ fn verify_partial_espn_fixture(
     assert_eq!(corroborated.links.canonical(&remote_key), Some(displayed));
     assert_eq!(corroborated.events[0].scores, Some([12, 7]));
     assert_eq!(corroborated.options.len(), 2);
-    for choice in corroborated.options {
+    for choice in &corroborated.options {
         assert_eq!(&choice.option.event, displayed);
         assert_eq!(choice.option.status, WatchStatus::Confirmed);
         assert!(
-            block_on(
-                app.owner
-                    .revalidate_sports(choice, now, InspectionControl::default())
-            )
+            block_on(app.owner.revalidate_sports(
+                choice.clone(),
+                now,
+                InspectionControl::default()
+            ))
             .is_ok()
         );
     }

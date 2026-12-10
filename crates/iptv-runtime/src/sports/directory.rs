@@ -232,7 +232,8 @@ pub(super) fn league_and_body<'a>(
 }
 
 pub(super) fn is_sports_listing(title: &str, category: &str) -> bool {
-    league_and_body(&iptv_search::fold(title), &iptv_search::fold(category)).is_some()
+    let title = iptv_search::fold(title);
+    league_and_body(strip_title_markers(&title), &iptv_search::fold(category)).is_some()
 }
 
 pub(super) fn parse(title: &str, category: &str, broadcast: Broadcast) -> Option<Listing> {
@@ -264,8 +265,7 @@ pub(super) fn fold_matchup(text: &str) -> String {
         &text
             .replace('@', " at ")
             .replace(" - ", " vs ")
-            .replace(" – ", " vs ")
-            .replace(" — ", " vs "),
+            .replace(['–', '—'], " vs "),
     )
 }
 
@@ -301,6 +301,11 @@ pub(super) fn airing_kind(title: &str, broadcast: Broadcast) -> AiringKind {
             "studio",
             "analysis",
             "countdown",
+            "magazine",
+            "roundtable",
+            "roundup",
+            "discussion",
+            "review",
         ],
     ) || title.contains("pre game")
         || title.contains("post game")

@@ -694,7 +694,6 @@ impl Runtime {
         proof.initially_confirmed
             && choice.option.status == WatchStatus::Confirmed
             && proof.fresh_until.is_some_and(|until| now < until)
-            && recheck_fixture(&self.sports_state().fixtures, proof, now)
             && self
                 .sports_schedule_row(&*schedule, choice)
                 .is_ok_and(|row| {

@@ -49,7 +49,7 @@ impl<'a> Retrieval<'a> {
                     .into_iter()
                     .flatten()
                     .map(String::as_str)
-                    .chain(std::iter::once(team.name.as_str()))
+                    .chain([team.name.as_str(), team.initials.as_str()])
                     .flat_map(|name| name_variants(name, &record.event.league.0))
                     .collect::<BTreeSet<_>>()
             });
@@ -70,12 +70,16 @@ impl<'a> Retrieval<'a> {
 
     pub(super) fn may_retain(&self, title: &str, category: &str) -> bool {
         !self.by_name.is_empty()
+            && has_matchup_delimiter(title)
             && Matchup::new(title, category)
                 .pairs()
                 .any(|(first, second)| self.pair(first, second).next().is_some())
     }
 
     pub(super) fn find(&self, title: &str, category: &str, station: &str, start: i64) -> Match<'a> {
+        if self.by_name.is_empty() || !has_matchup_delimiter(title) {
+            return Match::Unknown;
+        }
         let matchup = Matchup::new(title, category);
         let channel = iptv_search::fold(station);
         let channel_gender = gender(&channel);
@@ -198,6 +202,15 @@ impl Matchup {
                 .filter(|(left, right)| !left.is_empty() && !right.is_empty())
         })
     }
+}
+
+fn has_matchup_delimiter(title: &str) -> bool {
+    title.contains(['@', ':', '–', '—'])
+        || title.split_whitespace().any(|word| {
+            ["at", "versus", "vs", "vs.", "v", "-"]
+                .iter()
+                .any(|separator| word.eq_ignore_ascii_case(separator))
+        })
 }
 
 fn gender(folded: &str) -> Option<&'static str> {
