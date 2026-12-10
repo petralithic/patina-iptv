@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use iptv_core::sports::identity::EventLinks;
 use iptv_core::sports::reminders::{Reminder, ReminderKey};
 use iptv_core::sports::{
     Event, EventKey, EventStatus, Interval, LeagueKey, WatchOption, WatchStatus,
@@ -31,6 +32,7 @@ pub(crate) struct Snapshot {
     pub options: Vec<Choice>,
     pub guide: GuideCoverage,
     pub fixture_coverage: Coverage,
+    pub links: EventLinks,
     pub follows: SportsFollows,
 }
 
@@ -41,6 +43,7 @@ impl Default for Snapshot {
             options: Vec::new(),
             guide: GuideCoverage::Unknown,
             fixture_coverage: Coverage::Unverified,
+            links: EventLinks::default(),
             follows: SportsFollows::default(),
         }
     }
@@ -294,6 +297,7 @@ impl SportsStore {
         self.loading.set(false);
         self.failed.set(snapshot.is_none());
         if let Some(snapshot) = snapshot {
+            self.apply_event_links(&snapshot.links);
             self.snapshot.set(Rc::new(snapshot));
             self.reconcile();
         } else {
@@ -308,6 +312,28 @@ impl SportsStore {
                     }
                 }
             });
+        }
+    }
+
+    fn apply_event_links(self, links: &EventLinks) {
+        let redirect = |key: &EventKey| links.canonical(key).filter(|canonical| *canonical != key);
+        let focused = self
+            .focus
+            .with_untracked(|focus| focus.event.as_ref().and_then(redirect).cloned());
+        if let Some(canonical) = focused {
+            self.focus.update(|focus| focus.event = Some(canonical));
+        }
+        let detail = self.panel.with_untracked(|pane| {
+            let event = match pane {
+                Pane::Details(event, ..) => event,
+                Pane::StartOver(option, ..) => &option.event,
+                _ => return None,
+            };
+            redirect(event).cloned()
+        });
+        if let Some(canonical) = detail {
+            // A confirmed action still needs selection from the new exact options.
+            self.panel.set(Pane::Details(canonical, None, false));
         }
     }
 
@@ -357,6 +383,8 @@ impl SportsStore {
     }
 
     pub(crate) fn open_event(self, key: &EventKey) -> bool {
+        let snapshot = self.snapshot();
+        let key = snapshot.links.canonical(key).unwrap_or(key);
         let Some(event) = self.event(key) else {
             return false;
         };

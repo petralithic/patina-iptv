@@ -434,6 +434,7 @@ fn publish_snapshot(
             }
             _ => iptv_presentation::sports::Coverage::Unverified,
         },
+        links: snapshot.links.clone(),
         follows: snapshot.follows.clone(),
     }));
     index.set(Some(Rc::new(snapshot)));
