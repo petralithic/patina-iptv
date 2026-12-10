@@ -87,7 +87,9 @@ impl Controls<'_> {
             .ids
             .previous
             .iter()
-            .find(|binding| binding.press == press)
+            .find(|binding| {
+                binding.press == press && self.current.iter().all(|used| used.id != binding.id)
+            })
             .map(|binding| binding.id.clone())
             .unwrap_or_else(|| {
                 let id = format!("{}-{}", self.ids.epoch, self.ids.next);
@@ -399,5 +401,29 @@ mod tests {
             current: Vec::new(),
         };
         assert_ne!(returned.action(group_a, "League".into(), false).id, first_a);
+    }
+
+    #[test]
+    fn repeated_exact_actions_keep_distinct_renderer_keys() {
+        let mut ids = PressIds {
+            epoch: 1,
+            next: 0,
+            previous: Vec::new(),
+        };
+        let mut render = || {
+            let mut frame = Controls {
+                ids: &mut ids,
+                current: Vec::new(),
+            };
+            let keys = [
+                frame.action(Press::Refresh, "Refresh".into(), false).id,
+                frame.action(Press::Refresh, "Refresh".into(), false).id,
+            ];
+            frame.finish();
+            keys
+        };
+        let keys = render();
+        assert_ne!(keys[0], keys[1]);
+        assert_eq!(render(), keys);
     }
 }
