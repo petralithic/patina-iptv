@@ -11,8 +11,8 @@ use std::{collections::BTreeSet, future::Future};
 /// Sports inputs and results shared with the app. Operations remain on the runtime owner.
 pub mod sports {
     pub use crate::sports::fixtures::{
-        ArtworkPolicy, ArtworkVisibility, EspnNbaEndpoints, FixtureConsent, FixtureRecord,
-        FixtureSnapshot, FixtureWindow, LogoCandidate, ProviderTeam, VettedArtwork,
+        ArtworkCache, ArtworkPolicy, ArtworkVisibility, EspnNbaEndpoints, FixtureConsent,
+        FixtureRecord, FixtureSnapshot, FixtureWindow, LogoCandidate, ProviderTeam, VettedArtwork,
     };
     #[cfg(feature = "test-support")]
     pub use crate::sports::fixtures::{Role, SyntheticProvider};

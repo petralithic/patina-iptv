@@ -1,5 +1,6 @@
 //! Coordinates optional owner-approved artwork for the foreground Sports window.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -8,8 +9,8 @@ use iptv_presentation::sports::{RowKey, rows};
 use iptv_runtime::{
     Runtime,
     commands::sports::{
-        ArtworkPolicy, ArtworkTeamLink, ArtworkVisibility, FixtureSnapshot, FixtureWindow,
-        LogoCandidate, ProviderTeam, VettedArtwork,
+        ArtworkCache, ArtworkPolicy, ArtworkTeamLink, ArtworkVisibility, FixtureSnapshot,
+        FixtureWindow, LogoCandidate, ProviderTeam, VettedArtwork,
     },
 };
 use nsh_core::prelude::*;
@@ -34,16 +35,18 @@ pub(crate) fn provide_team_artwork(
     approved_links: impl Fn() -> BTreeMap<TeamKey, ArtworkTeamLink> + 'static,
     policy: impl Fn() -> Option<ArtworkPolicy> + 'static,
 ) {
-    let cache = runtime.sports_artwork(raster_extent);
+    let cache = Rc::new(OnceCell::<ArtworkCache>::new());
     let logos = signal(BTreeMap::new());
     let generation = signal(0_u64);
     let current_policy = stored(None::<ArtworkPolicy>);
     TeamArtwork::provide(logos);
     cleanup({
-        let cache = cache.clone();
+        let cache = Rc::clone(&cache);
         move || {
-            cache.set_visibility(ArtworkVisibility::Hidden);
-            cache.set_policy(None);
+            if let Some(cache) = cache.get() {
+                cache.set_visibility(ArtworkVisibility::Hidden);
+                cache.set_policy(None);
+            }
         }
     });
 
@@ -78,14 +81,22 @@ pub(crate) fn provide_team_artwork(
         });
         if changed {
             logos.set(BTreeMap::new());
-            cache.set_policy(approved.clone());
+            if let Some(cache) = cache.get() {
+                cache.set_policy(approved.clone());
+            }
         }
 
         let Some(approved) = approved.filter(|_| is_visible) else {
             logos.set(BTreeMap::new());
-            cache.set_visibility(ArtworkVisibility::Hidden);
+            if let Some(cache) = cache.get() {
+                cache.set_visibility(ArtworkVisibility::Hidden);
+            }
             return;
         };
+        // UI state is installed before the runtime service starts. Create the
+        // cache only once that owner accepts an approved foreground request.
+        let cache = cache.get_or_init(|| runtime.sports_artwork(raster_extent));
+        cache.set_policy(Some(approved.clone()));
         cache.set_visibility(ArtworkVisibility::Visible);
         let keys = teams.get();
         if keys.is_empty() {
