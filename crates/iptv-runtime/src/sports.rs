@@ -2,7 +2,7 @@
 #![warn(missing_docs)]
 
 mod directory;
-pub(crate) mod fence;
+mod fence;
 pub mod fixtures;
 mod local;
 
@@ -19,6 +19,12 @@ use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::rc::Rc;
 use std::sync::Arc;
+
+#[derive(Default)]
+pub(super) struct OwnerState {
+    fixtures: fixtures::Cache,
+    dismissals: fence::State,
+}
 
 /// Whether eligible local-channel listings establish coverage in the viewed interval.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -235,7 +241,7 @@ impl Runtime {
             },
         );
         let services = self.services();
-        let fixtures = self.sports_fixtures.clone();
+        let fixtures = self.catalog.sports.fixtures.clone();
         async move {
             let guide = guide.await;
             if !services.is_current() {
@@ -308,7 +314,7 @@ impl Runtime {
                 return Err(InspectionError::OwnerClosed);
             }
             let dismissal = proof.dismissal.clone();
-            let write = self.sports_dismissals.begin_write(&dismissal);
+            let write = self.catalog.sports.dismissals.begin_write(&dismissal);
             Ok(services.call(move |store| {
                 let _write = write;
                 store.dismiss_sports_airing(&dismissal)
@@ -387,7 +393,9 @@ impl Runtime {
                 return Err(InspectionError::StaleEvidence);
             }
             let fence = self
-                .sports_dismissals
+                .catalog
+                .sports
+                .dismissals
                 .admit(&proof.dismissal)
                 .ok_or(InspectionError::StaleEvidence)?;
             Ok((proof.clone(), fence))

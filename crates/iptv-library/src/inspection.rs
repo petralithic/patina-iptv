@@ -42,7 +42,7 @@ pub struct SportsAiring {
 }
 
 /// An explicit, exact rejection of one local option.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SportsDismissal {
     pub channel: ChannelRef,
     pub source_incarnation: String,

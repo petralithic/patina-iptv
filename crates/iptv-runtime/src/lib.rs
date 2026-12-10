@@ -177,8 +177,6 @@ pub struct Runtime {
     settings: settings::State,
     backup: backup::State,
     search: search::State,
-    sports_fixtures: sports::fixtures::Cache,
-    sports_dismissals: sports::fence::State,
     organization: organization::State,
     catalog: catalog::State,
     imports: import_state::State,
@@ -210,8 +208,6 @@ impl Runtime {
             settings: settings::State::default(),
             backup: backup::State::default(),
             search: search::State::default(),
-            sports_fixtures: sports::fixtures::Cache::default(),
-            sports_dismissals: sports::fence::State::default(),
             organization: organization::State::new(favorites::State::with_catalog(&*schedule)),
             catalog: catalog::State::new(schedule),
             imports: import_state::State::new(guide_checks),
@@ -290,7 +286,7 @@ impl Runtime {
         // A Recently added sort still running must not hold the analysis
         // lane's teardown barrier.
         self.vod.cancel_discovery();
-        self.sports_fixtures.visible(false);
+        self.set_sports_fixtures_visible(false);
         self.lifecycle.shutdown_requested().set(true);
         self.close_cast();
         let drained = self

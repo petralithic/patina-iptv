@@ -233,25 +233,25 @@ fn relevant(record: &FixtureRecord, window: &FixtureWindow) -> bool {
 impl Runtime {
     /// Reports whether this runtime has an approved fixture adapter installed.
     pub fn sports_fixture_provider_supported(&self) -> bool {
-        self.services().is_current() && self.sports_fixtures.supported()
+        self.services().is_current() && self.catalog.sports.fixtures.supported()
     }
 
     /// Whether an approved source is installed and the viewer has opted in.
     pub fn sports_fixtures_enabled(&self) -> bool {
-        self.services().is_current() && self.sports_fixtures.enabled()
+        self.services().is_current() && self.catalog.sports.fixtures.enabled()
     }
 
     /// Updates this owner's explicit opt-in. Disabling purges the owner-local cache.
     pub fn set_sports_fixture_consent(&self, consent: FixtureConsent) {
         if self.services().is_current() {
-            self.sports_fixtures.consent(consent);
+            self.catalog.sports.fixtures.consent(consent);
         }
     }
 
     /// Returns cached sports metadata, without making a network request.
     pub fn cached_sports_fixtures(&self, window: &FixtureWindow, now: i64) -> FixtureSnapshot {
         if self.services().is_current() {
-            self.sports_fixtures.get(window, now)
+            self.catalog.sports.fixtures.get(window, now)
         } else {
             FixtureSnapshot::default()
         }
@@ -264,12 +264,15 @@ impl Runtime {
         window: FixtureWindow,
         now: i64,
     ) -> impl std::future::Future<Output = Result<FixtureSnapshot, FixtureError>> + use<> {
-        self.sports_fixtures.refresh(window, now, self.services())
+        self.catalog
+            .sports
+            .fixtures
+            .refresh(window, now, self.services())
     }
 
     /// Drop pending refreshes when Sports is no longer visible or the host backgrounds.
     pub fn set_sports_fixtures_visible(&self, visible: bool) {
-        self.sports_fixtures.visible(visible);
+        self.catalog.sports.fixtures.visible(visible);
     }
 
     /// Installs a generated fixture source for explicitly opted-in development scenarios.
@@ -278,6 +281,6 @@ impl Runtime {
         &self,
         provider: Option<std::sync::Arc<dyn FixtureProvider>>,
     ) {
-        self.sports_fixtures.replace(provider);
+        self.catalog.sports.fixtures.replace(provider);
     }
 }
