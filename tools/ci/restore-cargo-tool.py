@@ -61,5 +61,11 @@ if __name__ == '__main__':
         restored = restore(key, Path(path))
     except (OSError, ValueError, tarfile.TarError, zipfile.BadZipFile) as error:
         print(f'::warning::Could not restore upstream Cargo tool ({type(error).__name__}); trying the cache')
-    with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
-        print(f'restored={str(restored).lower()}', file=output)
+    # CI sets GITHUB_OUTPUT and falls back to building from source when restored=false.
+    # Local runs invoke the script directly, so fail when the restore does not succeed.
+    github_output = os.environ.get('GITHUB_OUTPUT')
+    if github_output:
+        with open(github_output, 'a', encoding='utf-8') as output:
+            print(f'restored={str(restored).lower()}', file=output)
+    elif not restored:
+        raise SystemExit(f'Could not restore upstream Cargo tool: {key}')

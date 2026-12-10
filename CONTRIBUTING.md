@@ -6,6 +6,7 @@ short form, and [docs/architecture.md](docs/architecture.md) explains how the
 code is laid out and why.
 The [subsystem ownership and validation map](docs/development.md) locates
 the domain owner, adapter and nearest checks for a proposed change.
+[Feature recipes](docs/recipes.md) walk through common changes.
 
 ## Set up
 
@@ -23,8 +24,11 @@ Under the hood, a full local check environment needs:
 - The platform libraries listed under
   [Build from source](README.md#build-from-source) in the README
   (`tools/ci/linux-packages.txt` on Debian/Ubuntu).
-- `cargo-deny` 0.20.2 for the dependency audit in `tools/check.sh`:
-  `cargo install cargo-deny --version 0.20.2 --locked`.
+- `cargo-deny` 0.20.2 for the dependency audit in `tools/check.sh` and
+  desktop packaging: `cargo install cargo-deny --version 0.20.2 --locked`.
+- `cargo-about` 0.9.3 for local desktop packaging (`tools/package-macos.sh`,
+  `tools/ci/package-linux.sh`):
+  `cargo install cargo-about --version 0.9.3 --features cli --locked`.
 - `python3` (3.11 or newer) and `ffmpeg` for the scripts and the synthetic
   test streams.
 - On Linux, Xvfb and a Mesa software OpenGL driver for the native player
@@ -38,18 +42,30 @@ Run the app against the synthetic fixtures as the README's
 
 ## Check before you send a change
 
+Run the quick checks from the repository root before opening a pull request
+and again before marking it ready:
+
 ```sh
-tools/check.sh
+python3 tools/ci/check-plan.py format
+cargo clippy --locked --workspace --all-targets --features iptv-runtime/test-support,iptv-app/test-support -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
+cargo test --locked -p iptv-core -p iptv-presentation
+cargo check --locked -p iptv-core -p iptv-presentation --target wasm32-unknown-unknown
+cargo test --locked -p iptv-app --features test-support --test app -- architecture:: catalog_lint::
 ```
 
-It runs the NSH commit check, formatting, line-length and script lints,
+After editing app sources or app tests, rerun the last command. See
+[AGENTS.md](AGENTS.md#pull-requests--verification) for additional checks
+when changing the hosts, dependencies, tooling or CI.
+
+The full `tools/check.sh` plan runs the NSH commit check, formatting, line-length and script lints,
 Clippy with warnings as errors, `cargo deny`, the tests of every workspace
 crate (the app's unit and headless scenario tests included), the app build,
 and the unit tests of the build and release scripts. On Linux it also builds
 and lints for `wasm32-unknown-unknown`, builds the documentation and runs the
-GTK native player scenario on a private Xvfb display. CI runs the same script
-on Linux and macOS, and `tools/build-windows.ps1 -Check` runs the same crate
-set on Windows.
+GTK native player scenario on a private Xvfb display. CI runs `tools/check.sh`
+on Linux and runs the same plan (`tools/ci/check-plan.py run --host macos`) on
+macOS, and `tools/build-windows.ps1 -Check` runs the same crate set on Windows.
 
 One scenario: `cargo test -p iptv-app --features test-support <name>`.
 
@@ -79,6 +95,8 @@ changed journey manually with a synthetic test profile and record the devices an
 results in the pull request. See [physical-device acceptance](docs/testing.md#physical-device-acceptance).
 CI smoke runs on disposable tablet and TV emulators. To run the same checks
 locally, use the [disposable AVD runner](docs/testing.md#running-the-emulator).
+If you lack a required device or access to TalkBack, list the pending runs
+in the PR. A maintainer will complete them before merge.
 
 ## Rules for every change
 
@@ -120,9 +138,10 @@ with `--locked`; a download is checked against a SHA-256.
 
 Open pull requests as drafts while pushing fixups (`gh pr create --draft`).
 Once the change is complete, mark it ready (`gh pr ready`) to start the
-complete validation run. A draft run always fails its gate on purpose and
-lists the heavy lanes it deferred. [CI tiers](docs/ci.md) describes the
-scheduling and required checks.
+complete validation run. The draft gate reports an expected deferral while the
+PR is a draft. The summary names any lanes waiting for ready-for-review.
+Check the individual jobs for failures that need a fix.
+[CI tiers](docs/ci.md) describes the scheduling and required checks.
 
 - Write the subject as one imperative sentence that says what the commit
   does, without a type prefix and without a trailing period: "Keep translated

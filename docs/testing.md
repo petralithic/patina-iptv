@@ -73,6 +73,16 @@ read. Today each end freezes the picture for about 15 s
 ([#569](https://github.com/teng-lin/patina-iptv/issues/569)): for long,
 clean runs (pacing, soak), use the looping HLS channels.
 
+### Closed captions
+
+`python3 -I tools/make-cc-fixture.py OUT.ts [--seconds N]` makes an H.264
+MPEG-TS clip with North American closed captions (CEA-608 in A/53 caption
+SEI): invented text on CC1 and CC3, nothing on CC2 and CC4. The desktop
+player's test plays the committed 4 s copy,
+`crates/iptv-player-mpv/fixtures/cc608.ts`. For a device, make a longer one,
+segment it for HLS if needed (`ffmpeg -i OUT.ts -c copy -f hls ...`) and
+serve both: Android lists CC1 and CC3 (#768), desktop lists CC.
+
 ### Cadence fixtures
 
 `tools/make-hls-fixtures.sh --cadence` makes the frame-rate fixtures in

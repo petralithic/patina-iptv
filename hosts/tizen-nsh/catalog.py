@@ -1,48 +1,74 @@
 #!/usr/bin/env python3
-"""Writes the interface languages' messages as one package file per language,
-for iptv-app's `browser-package` feature (iptv-presentation's `external-catalog`):
-`<tag>.tsv` with a line per message, its English source and its text
-separated by a tab, and `en.tsv` with the sources alone.
+"""Read the interface catalog and optionally write one browser package file per language.
 
-    catalog.py MESSAGES_TSV I18N_RS OUT_DIR
-
-The tags, in the catalog's column order, are read from `LANGUAGES` in
-iptv-presentation's i18n.rs; a catalog with another number of columns fails.
+Each non-English package file contains English source and translated text,
+separated by a tab. en.tsv contains every English source, one per line.
 """
-import os
+import argparse
+from pathlib import Path
 import re
-import sys
 
 
 def tags(i18n_rs):
-    source = open(i18n_rs, encoding="utf-8").read()
+    source = i18n_rs.read_text(encoding="utf-8")
     table = re.search(r"pub const LANGUAGES: &\[Language\] = &\[(.*?)\n\];", source, re.S)
     if not table:
-        raise SystemExit(f"{i18n_rs}: no LANGUAGES table")
+        raise ValueError(f"{i18n_rs}: no LANGUAGES table")
     return re.findall(r'tag: "([^"]+)"', table.group(1))
 
 
-def main(argv):
-    if len(argv) != 4:
-        raise SystemExit(__doc__)
-    messages, i18n_rs, out = argv[1:]
-    languages = tags(i18n_rs)
+def catalog(messages, languages):
     files = {tag: [] for tag in languages}
-    for number, line in enumerate(open(messages, encoding="utf-8").read().splitlines(), 1):
-        if not line:
-            continue
-        columns = line.split("\t")
-        if len(columns) != len(languages):
-            raise SystemExit(f"{messages}:{number}: {len(columns)} columns, {len(languages)} languages")
-        files[languages[0]].append(columns[0])
-        for tag, text in zip(languages[1:], columns[1:]):
-            files[tag].append(f"{columns[0]}\t{text}")
-    os.makedirs(out, exist_ok=True)
-    for tag, lines in files.items():
-        with open(os.path.join(out, f"{tag}.tsv"), "w", encoding="utf-8", newline="\n") as f:
-            f.write("\n".join(lines) + "\n")
+    missing = []
+    seen = set()
+    with messages.open(encoding="utf-8") as stream:
+        for number, line in enumerate(stream, 1):
+            columns = line.rstrip("\n").split("\t")
+            source = columns[0]
+            if (len(columns) > len(languages) or not source.strip() or source in seen
+                    or any(text and not text.strip() for text in columns[1:])):
+                raise ValueError(f"{messages}:{number}: invalid or duplicate catalog row {source!r}")
+            seen.add(source)
+            files[languages[0]].append(source)
+            untranslated = []
+            for index, tag in enumerate(languages[1:], 1):
+                text = columns[index] if index < len(columns) else ""
+                if text:
+                    files[tag].append(f"{source}\t{text}")
+                else:
+                    untranslated.append(tag)
+            if untranslated:
+                missing.append(f"{number}: {source} ({', '.join(untranslated)})")
+    return files, missing
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("messages", type=Path)
+    parser.add_argument("i18n_rs", type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("out", type=Path, nargs="?")
+    mode.add_argument("--check", action="store_true", help="list incomplete rows")
+    mode.add_argument("--require-complete", action="store_true", help="fail if any row is incomplete")
+    args = parser.parse_args()
+    try:
+        files, missing = catalog(args.messages, tags(args.i18n_rs))
+        if args.out is not None:
+            args.out.mkdir(parents=True, exist_ok=True)
+            for tag, lines in files.items():
+                (args.out / f"{tag}.tsv").write_text(
+                    "".join(f"{line}\n" for line in lines), encoding="utf-8", newline="\n"
+                )
+        elif missing:
+            print(f"{len(missing)} catalog rows have missing translations:")
+            print("\n".join(missing))
+            return int(args.require_complete)
+        else:
+            print("Every catalog row has all translations.")
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    raise SystemExit(main())

@@ -118,6 +118,24 @@ class CouplingReportTests(unittest.TestCase):
             ("// head\n", "a\tnew\tb\n", "reviewed in head\n"),
         ])
 
+    def test_deleted_crossing_snapshot_triggers_a_scan(self):
+        self.rows("root-functions", "root/a.rs\tread\tforwarder\n")
+        self.rows("crossings", "a\tb\tread\tcommand\n")
+        base = self.commit("checked-in crossings")
+        (self.data / "crossings.tsv").unlink()
+        head = self.commit("generated crossings")
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "scan"
+            with patch.object(REPORT, "scan_revision") as scan:
+                self.assertEqual(REPORT.report_data(base, output), base)
+                scan.assert_not_called()
+                self.assertEqual(REPORT.report_data(head, output), output)
+                scan.assert_called_once_with(head, output)
+            with patch.object(REPORT, "scan_tree") as scan:
+                self.assertEqual(REPORT.report_data(None, output), output)
+                self.assertTrue((output / "root-functions.tsv").is_file())
+                scan.assert_called_once_with(REPORT.ROOT, output)
+
     def test_head_scenario_timings_use_existing_host_artifacts(self):
         self.rows("ignored", "not a timing")
         (self.data / "vod-empty.txt").write_text("250\n", encoding="utf-8")
@@ -173,7 +191,7 @@ class CouplingReportTests(unittest.TestCase):
         report = "\n".join(out)
         self.assertIn("| Same identity, different evidence route | 1 |", report)
         self.assertIn("| Added identities | 1 |", report)
-        self.assertIn("| Missing identities awaiting disposition | 1 |", report)
+        self.assertIn("| Removed identities | 1 |", report)
 
     def test_two_routes_cannot_duplicate_a_crossing_identity(self):
         self.rows("crossings", "guide\tplayer\tpause\tcallback\nguide\tplayer\tpause\tmethod\n")
