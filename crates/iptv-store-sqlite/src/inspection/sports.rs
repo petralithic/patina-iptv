@@ -279,6 +279,7 @@ impl Store {
 }
 
 type FeedEvidence = (Option<String>, Option<i64>);
+type AiringFilter<'a> = dyn Fn(&str, &str, Option<&str>, i64) -> bool + 'a;
 struct Collect<'a> {
     store: &'a Store,
     window: TimeWindow,
@@ -288,7 +289,7 @@ struct Collect<'a> {
     source_name: String,
     feeds: BTreeMap<FeedId, FeedEvidence>,
     output: &'a mut SportsEvidence,
-    retain: &'a dyn Fn(&str, &str, Option<&str>, i64) -> bool,
+    retain: &'a AiringFilter<'a>,
     program_query: &'a str,
     eligible: &'a mut bool,
     hard_blocks: iptv_core::organization::Blocks,
