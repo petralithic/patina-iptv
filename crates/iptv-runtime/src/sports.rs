@@ -2,6 +2,7 @@
 #![warn(missing_docs)]
 
 mod directory;
+pub(crate) mod fence;
 pub mod fixtures;
 mod local;
 
@@ -161,6 +162,7 @@ pub struct SportsAdmission {
     publication: u64,
     guide_edit: u64,
     import: crate::library::ImportRevision,
+    dismissal: fence::Admission,
 }
 
 impl std::fmt::Debug for SportsAdmission {
@@ -299,18 +301,24 @@ impl Runtime {
         &self,
         choice: &SportsOption,
     ) -> impl Future<Output = InspectionResult<()>> + use<> {
-        let proof = choice.proof().map(|proof| proof.dismissal.clone());
         let services = self.services();
-        async move {
-            let dismissal = proof?;
-            let saved = services
-                .call(move |store| store.dismiss_sports_airing(&dismissal))
-                .await
-                .map_err(|_| InspectionError::Storage)?;
+        let queued = choice.proof().and_then(|proof| {
             if !services.is_current() {
                 return Err(InspectionError::OwnerClosed);
             }
-            if !saved {
+            let dismissal = proof.dismissal.clone();
+            let write = self.sports_dismissals.begin_write(&dismissal);
+            Ok(services.call(move |store| {
+                let _write = write;
+                store.dismiss_sports_airing(&dismissal)
+            }))
+        });
+        async move {
+            let outcome = queued?.await;
+            if !services.is_current() {
+                return Err(InspectionError::OwnerClosed);
+            }
+            if !outcome.map_err(|_| InspectionError::Storage)? {
                 return Err(InspectionError::StaleEvidence);
             }
             Ok(())
@@ -333,6 +341,12 @@ impl Runtime {
         schedule: &dyn Schedule,
         choice: &SportsOption,
     ) -> InspectionResult<usize> {
+        let combined = schedule
+            .as_any()
+            .is_some_and(|value| value.is::<iptv_guide::combined::CombinedSchedule>());
+        if combined != self.catalog.combined() {
+            return Err(InspectionError::ChannelMissing);
+        }
         let channel = &choice.option.channel;
         let identity = ChannelId::in_source(channel.source, &channel.incarnation, &channel.channel);
         let row = self
@@ -364,32 +378,43 @@ impl Runtime {
         let guide_edit = crate::stored::guide_edit_revision(self, source);
         let import = crate::library::import_revision(self, source);
         let request = choice.proof().and_then(|proof| {
+            if !services.is_current() {
+                return Err(InspectionError::OwnerClosed);
+            }
             row?;
             if !proof.initially_confirmed || choice.option.status != WatchStatus::Confirmed {
                 return Err(InspectionError::StaleEvidence);
             }
-            Ok(proof.clone())
+            let fence = self
+                .sports_dismissals
+                .admit(&proof.dismissal)
+                .ok_or(InspectionError::StaleEvidence)?;
+            Ok((proof.clone(), fence))
         });
-        let pending = request.ok().map(|proof| {
-            query_with_deadline(self, control, QUERY_DEADLINE, move |store| {
+        let pending = request.map(|(proof, fence)| {
+            let read = query_with_deadline(self, control, QUERY_DEADLINE, move |store| {
                 // Only an already shown, immutable option can exercise this narrow
                 // recheck. No newly protected program or channel is returned. A
                 // staged PIN is consumed only by ordinary playback admission.
-                let exact = store.inspection_with_access(
+                store.inspection_with_access(
                     iptv_store_sqlite::InspectionAccess {
                         unrestricted: true,
                         grants: Vec::new(),
                     },
                     |store| local::recheck(store, &proof, now),
-                )?;
-                Ok(exact)
-            })
+                )
+            });
+            (read, fence)
         });
         async move {
-            let Some(read) = pending else {
-                return Err(InspectionError::StaleEvidence);
-            };
+            let (read, dismissal) = pending?;
             let fresh_until = read.await?;
+            if !services.is_current() {
+                return Err(InspectionError::OwnerClosed);
+            }
+            if !dismissal.current() {
+                return Err(InspectionError::StaleEvidence);
+            }
             let mut choice = choice;
             if let Some(proof) = &mut choice.proof {
                 proof.fresh_until = Some(fresh_until);
@@ -402,6 +427,7 @@ impl Runtime {
                 publication,
                 guide_edit,
                 import,
+                dismissal,
             })
         }
     }
@@ -463,6 +489,7 @@ impl Runtime {
             || !std::rc::Weak::ptr_eq(&Rc::downgrade(&schedule), &approval.schedule)
             || crate::stored::guide_edit_revision(self, source) != approval.guide_edit
             || !crate::library::import_revision_is_current(self, source, &approval.import)
+            || !approval.dismissal.current()
             || proof.fresh_until.is_none_or(|until| now >= until)
         {
             return Err(InspectionError::StaleEvidence);

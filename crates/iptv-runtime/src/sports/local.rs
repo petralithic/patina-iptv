@@ -6,6 +6,7 @@ use iptv_core::sports::{
     Access, AiringIdentity, AiringKind, Event, EventKey, EventStatus, Evidence, Interval,
     StationTrust, TimingTrust, WatchOption, WatchStatus, classify,
 };
+use iptv_epg::Broadcast;
 use iptv_store_sqlite::{SportsAiring, SportsDismissal, SportsEvidence, Store};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,6 +33,9 @@ pub(super) fn project(
     let mut events = BTreeMap::new();
     let mut guided = BTreeSet::new();
     for airing in evidence.airings {
+        if !airing.title.trim().is_empty() {
+            guided.insert(airing.channel.clone());
+        }
         let Some((event, kind)) = from_guide(&airing, now) else {
             continue;
         };
@@ -39,25 +43,25 @@ pub(super) fn project(
             snapshot.coverage = GuideCoverage::Unknown;
             break;
         }
-        guided.insert(airing.channel.clone());
         let option = option(store, &event, kind, airing, now)?;
         insert(&mut events, event);
         snapshot.options.push(option);
     }
     for (channel, incarnation, source_name, name) in evidence.channels {
-        if snapshot.options.len() >= MAX_DISCOVERY {
-            snapshot.coverage = GuideCoverage::Unknown;
-            break;
-        }
         // A channel label by itself can aid discovery when no listing is
         // published, but supplies no trustworthy date or broadcast window.
         if guided.contains(&channel) {
             continue;
         }
-        let Some(listing) = directory::parse(&name, "").filter(|value| !value.teams.is_empty())
+        let Some(listing) =
+            directory::parse(&name, "", Broadcast::Unknown).filter(|value| !value.teams.is_empty())
         else {
             continue;
         };
+        if snapshot.options.len() >= MAX_DISCOVERY {
+            snapshot.coverage = GuideCoverage::Unknown;
+            break;
+        }
         let key = EventKey(iptv_store_sqlite::inspection_digest([
             "slot-v1",
             channel.content.as_str(),
@@ -138,7 +142,7 @@ fn insert(events: &mut BTreeMap<EventKey, Event>, event: Event) {
 
 fn from_guide(airing: &SportsAiring, now: i64) -> Option<(Event, AiringKind)> {
     let interval = Interval::new(airing.from, airing.to)?;
-    let listing = directory::parse(&airing.title, &airing.category)?;
+    let listing = directory::parse(&airing.title, &airing.category, airing.broadcast)?;
     if matches!(listing.kind, AiringKind::Replay | AiringKind::Studio) {
         return None;
     }

@@ -15,3 +15,14 @@ CREATE TABLE sports_dismissals (
     airing_revision TEXT NOT NULL,
     PRIMARY KEY (source_id, source_incarnation, event_key, channel_id, airing_revision)
 ) WITHOUT ROWID;
+
+-- Disposable feed progress witness. An unchanged or regressing coverage horizon
+-- cannot repeatedly renew Sports playback and definite-absence evidence.
+CREATE TABLE sports_guide_progress (
+    source_id INTEGER NOT NULL REFERENCES sources (id) ON DELETE CASCADE,
+    feed_id INTEGER NOT NULL,
+    incarnation TEXT NOT NULL,
+    horizon INTEGER NOT NULL,
+    advanced_at INTEGER NOT NULL,
+    PRIMARY KEY (source_id, feed_id)
+) WITHOUT ROWID;

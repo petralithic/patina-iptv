@@ -8,10 +8,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
-use iptv_epg::{IngestReport, ProgramData, ScheduleRules, Settled, UnixTime};
+use iptv_epg::{Broadcast, IngestReport, ProgramData, ScheduleRules, Settled, UnixTime};
 use rusqlite::{Connection, params};
 
 use super::StagedChannel;
+use crate::epg::{PROGRAM_EXPLICIT_END, PROGRAM_LIVE, PROGRAM_PREVIOUSLY_SHOWN};
 use crate::error::{Result, StoreError};
 
 /// A missing stop, as stored (sorts below every real stop).
@@ -38,6 +39,7 @@ struct Row {
     stop: i64,
     season: Option<u16>,
     episode: Option<u16>,
+    broadcast: Broadcast,
     /// title, sub-title, category, icon, rating, catch-up id, description.
     text: [Option<(u32, u32)>; TEXTS],
 }
@@ -84,6 +86,7 @@ impl Batch {
             stop: p.stop.unwrap_or(NO_STOP),
             season: p.season,
             episode: p.episode,
+            broadcast: p.broadcast,
             text,
         });
     }
@@ -206,6 +209,16 @@ fn write(conn: &Connection, batch: &Batch) -> Result<()> {
         let mut upsert = conn.prepare_cached(UPSERT)?;
         for r in &batch.rows {
             let t = |i| batch.text(r, i);
+            let broadcast = match r.broadcast {
+                Broadcast::Unknown => 0,
+                Broadcast::Live => PROGRAM_LIVE,
+                Broadcast::PreviouslyShown => PROGRAM_PREVIOUSLY_SHOWN,
+            };
+            let explicit_end = if r.stop == NO_STOP {
+                0
+            } else {
+                PROGRAM_EXPLICIT_END
+            };
             upsert.execute(params![
                 r.ch,
                 r.start,
@@ -219,7 +232,7 @@ fn write(conn: &Connection, batch: &Batch) -> Result<()> {
                 r.season,
                 r.episode,
                 t(6),
-                i64::from(r.stop != NO_STOP),
+                broadcast | explicit_end,
             ])?;
         }
         Ok(())
@@ -240,7 +253,7 @@ fn settle(conn: &Connection, channels: FeedChannels, rules: ScheduleRules) -> Re
             conn.prepare_cached("SELECT start, stop FROM programs WHERE ch = ?1 ORDER BY start")?;
         // Inference and overlap trimming both change the broadcaster's end.
         let mut update = conn.prepare_cached(
-            "UPDATE programs SET stop = ?3, flags = 0 WHERE ch = ?1 AND start = ?2",
+            "UPDATE programs SET stop = ?3, flags = flags & ~?4 WHERE ch = ?1 AND start = ?2",
         )?;
         let mut delete =
             conn.prepare_cached("DELETE FROM programs WHERE ch = ?1 AND start = ?2")?;
@@ -267,7 +280,7 @@ fn settle(conn: &Connection, channels: FeedChannels, rules: ScheduleRules) -> Re
             });
             for &(start, stop) in &changes {
                 match stop {
-                    Some(stop) => update.execute(params![ch, start, stop])?,
+                    Some(stop) => update.execute(params![ch, start, stop, PROGRAM_EXPLICIT_END])?,
                     None => delete.execute(params![ch, start])?,
                 };
             }

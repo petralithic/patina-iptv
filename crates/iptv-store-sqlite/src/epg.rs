@@ -87,7 +87,8 @@
 use std::collections::{HashMap, HashSet};
 
 use iptv_epg::{
-    ChannelKey, EpgRef, GuideStore, MatchKind, SettledBuilder, StoreOptions, TimePolicy, UnixTime,
+    Broadcast, ChannelKey, EpgRef, GuideStore, MatchKind, SettledBuilder, StoreOptions, TimePolicy,
+    UnixTime,
 };
 use iptv_import::{EpgImport, EpgSourceConfig, GuideState};
 
@@ -98,6 +99,20 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use crate::error::Result;
 use crate::sources::{ImportErrorKind, ensure_source};
 use crate::{EpgReplacement, SourceId, Store};
+
+pub(crate) const PROGRAM_EXPLICIT_END: i64 = 1;
+pub(crate) const PROGRAM_LIVE: i64 = 1 << 1;
+pub(crate) const PROGRAM_PREVIOUSLY_SHOWN: i64 = 1 << 2;
+
+pub(crate) fn program_broadcast(flags: i64) -> Broadcast {
+    if flags & PROGRAM_PREVIOUSLY_SHOWN != 0 {
+        Broadcast::PreviouslyShown
+    } else if flags & PROGRAM_LIVE != 0 {
+        Broadcast::Live
+    } else {
+        Broadcast::Unknown
+    }
+}
 
 /// One feed of a guide as written: its settings and fetch metadata.
 /// `Debug` is safe (the URL is a [`SecretUrl`]).
