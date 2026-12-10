@@ -4,8 +4,8 @@ use std::fmt;
 use regex::{Regex, RegexBuilder};
 
 use super::{
-    MAX_OFFSET_MINUTES, MAX_PATTERN_BYTES, MAX_PROFILE_BYTES, MAX_PROFILE_RULES, MAX_REGEX_BYTES,
-    PROFILE_SCHEMA_V0, ProfileRule, RuleAction, SourceProfile, valid_field,
+    ChannelClass, MAX_OFFSET_MINUTES, MAX_PATTERN_BYTES, MAX_PROFILE_BYTES, MAX_PROFILE_RULES,
+    MAX_REGEX_BYTES, PROFILE_SCHEMA_V0, ProfileRule, RuleAction, SourceProfile, valid_field,
 };
 
 /// A v0 document that failed local validation. Diagnostics omit rule values.
@@ -128,6 +128,10 @@ fn validate_rule(rule: &ProfileRule) -> Result<Option<Regex>, &'static str> {
     }
 
     let (pattern, required_captures): (&str, &[&str]) = match &rule.action {
+        RuleAction::ChannelClass {
+            class: ChannelClass::Unknown,
+            ..
+        } => return Err("action.class"),
         RuleAction::ChannelClass { pattern, .. } => {
             if scope.channel_class.is_some() {
                 return Err("scope.channel_class");

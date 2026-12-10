@@ -106,8 +106,8 @@ fn rejects_invalid_rules_and_enforces_encoded_and_compiled_caps() {
         ),
         (
             json!({}),
-            json!({"kind":"pin","event":"demo-fixture","channel":" ","incarnation":"demo-v1"}),
-            "action.channel",
+            json!({"kind":"channel_class","class":"unknown","pattern":".*"}),
+            "action.class",
         ),
         (
             json!({}),
@@ -377,16 +377,57 @@ fn never_truncates_provider_fields_or_captures_into_matches() {
 }
 
 #[test]
-fn resolves_only_unambiguous_scoped_aliases_and_pins_require_a_local_correction() {
+fn appendix_profile_uses_default_and_explicit_scope() {
+    let bytes = r#"{
+        "schema": 0,
+        "rules": [
+            {
+                "id": "live-marker",
+                "origin": "user",
+                "action": { "kind": "marker", "token": "ᴸᶦᵛᵉ", "flag": "live" }
+            },
+            {
+                "id": "slot-title",
+                "origin": "user",
+                "scope": { "channel_group": "Demo event slots" },
+                "action": { "kind": "title", "pattern": "^(?<away>.+?) @ (?<home>.+?)$" }
+            }
+        ]
+    }"#;
+    let profile = ValidatedProfile::from_json(bytes.as_bytes())
+        .unwrap()
+        .bind(7, "demo-v1")
+        .unwrap();
+    let identity = identity();
+    let input = AiringInput {
+        title: "Northport @ Lake City ᴸᶦᵛᵉ",
+        ..Default::default()
+    };
+    let channel_input = channel(&identity);
+    let unscoped = profile.for_channel(channel_input).unwrap().interpret(input);
+    assert!(unscoped.flags.live);
+    assert_eq!(unscoped.participants, None);
+    let scoped = profile
+        .for_channel(ChannelInput {
+            groups: &["Demo event slots"],
+            ..channel_input
+        })
+        .unwrap()
+        .interpret(input);
+    assert!(scoped.flags.live);
+    assert_eq!(
+        scoped.participants,
+        Some(["Northport".into(), "Lake City".into()])
+    );
+}
+
+#[test]
+fn resolves_only_unambiguous_scoped_aliases() {
     let profile = profile(json!([
         {"id":"north","origin":"assistant","action":{"kind":"alias","spelling":"NP","team":"demo:northport"}},
         {"id":"north-dup","origin":"import","action":{"kind":"alias","spelling":"NP","team":"demo:northport"}},
         {"id":"north-other","origin":"agent","scope":{"guide_id":"demo-guide-2"},"action":
             {"kind":"alias","spelling":"NP","team":"demo:ridgefield"}},
-        {"id":"pin","origin":"user","action":{"kind":"pin","event":"demo-event","channel":"demo-channel","incarnation":"demo-v1"}},
-        {"id":"model-pin","origin":"assistant","action":{"kind":"pin","event":"demo-event","channel":"demo-channel","incarnation":"demo-v1"}},
-        {"id":"agent-pin","origin":"agent","action":{"kind":"pin","event":"demo-event","channel":"demo-channel","incarnation":"demo-v1"}},
-        {"id":"import-pin","origin":"import","action":{"kind":"pin","event":"demo-event","channel":"demo-channel","incarnation":"demo-v1"}},
     ]));
     let identity = identity();
     let input = channel(&identity);
@@ -413,7 +454,24 @@ fn resolves_only_unambiguous_scoped_aliases_and_pins_require_a_local_correction(
             .alias("NP"),
         AliasMatch::Ambiguous
     );
+}
 
+#[test]
+fn pins_require_an_explicit_local_correction() {
+    for origin in ["builtin", "induced", "assistant", "agent", "import", "user"] {
+        let rejected = compile(json!([{
+            "id": "pin",
+            "origin": origin,
+            "action": {
+                "kind": "pin", "event": "demo-event", "channel": "demo-channel",
+                "incarnation": "demo-v1"
+            }
+        }]))
+        .unwrap_err();
+        assert!(matches!(rejected, ProfileError::InvalidJson { .. }));
+    }
+
+    let identity = identity();
     let event = EventKey("demo-event".into());
     let pin = LocalPin::from_user_correction(event.clone(), identity.clone()).unwrap();
     assert!(pin.applies(&event, &identity, Access::Eligible, Some(100), 99));
