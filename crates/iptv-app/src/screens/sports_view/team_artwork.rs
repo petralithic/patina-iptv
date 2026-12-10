@@ -23,6 +23,7 @@ const MARK_REVISION: &str = "team-mark";
 #[derive(Clone, Copy)]
 pub(super) struct TeamArtwork(Signal<BTreeMap<TeamKey, Mark>>);
 
+#[derive(Clone, PartialEq, Eq)]
 struct Mark {
     team: TeamKey,
     data: Rc<str>,
