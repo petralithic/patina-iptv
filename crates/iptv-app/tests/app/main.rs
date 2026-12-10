@@ -91,6 +91,7 @@ mod recordings_transport;
 mod resume_favorites;
 mod screens_look;
 mod search_history;
+mod sports_playback;
 mod stalker_cancel;
 mod tablet_gestures;
 mod tablet_journey;

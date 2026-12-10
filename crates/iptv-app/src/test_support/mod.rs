@@ -8,3 +8,6 @@ pub(crate) mod headless {
 pub(crate) mod pages;
 #[cfg(feature = "test-support")]
 pub(crate) mod playback;
+
+#[cfg(feature = "test-support")]
+pub(crate) mod sports_fixture;
