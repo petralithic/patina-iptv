@@ -3300,11 +3300,12 @@ fn named(favorites: &[(&str, &str)]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The guide's rows show these channels (starred), in this order.
+/// The Favorites rows show these channels, in this order (no star: every
+/// row is a favorite).
 #[track_caller]
 fn rows_in_order(app: &mut Headless, names: &[&str]) {
     for (index, name) in names.iter().enumerate() {
-        step(app.wait_for(&format!("id:guide-row >> nth={index} >> text:★ {name}")));
+        step(app.wait_for(&format!("id:guide-row >> nth={index} >> text:{name}")));
     }
 }
 
@@ -3335,14 +3336,14 @@ fn all_playlists_favorites_reorder_as_one_list() {
     crate::personalization::menu(&mut app, "Reorder channel");
     step(app.wait_for("id:guide-reorder-handle"));
     // Same-named channels of two playlists are told apart in the draft.
-    step(app.wait_for("id:guide-row >> text:★ Shared · Alpha"));
-    step(app.wait_for("id:guide-row >> text:★ Only Beta · Beta"));
+    step(app.wait_for("id:guide-row >> text:Shared · Alpha"));
+    step(app.wait_for("id:guide-row >> text:Only Beta · Beta"));
     step(app.wait_for("id:guide-ui >> label:Only Beta, Beta"));
     step(app.drag(
         "id:guide-row >> nth=2 >> id:guide-reorder-handle",
         nsh_core::geometry::point(px(0.0), px(-105.0)),
     ));
-    step(app.wait_for("id:guide-row >> nth=0 >> text:★ Only Alpha · Alpha"));
+    step(app.wait_for("id:guide-row >> nth=0 >> text:Only Alpha · Alpha"));
     step(app.press("id:organization-screen >> text:Save"));
     step(app.wait_for_gone("id:organization-screen", Duration::from_secs(5)));
     rows_in_order(&mut app, &["Only Alpha", "Shared", "Only Beta"]);
@@ -3394,8 +3395,8 @@ fn all_playlists_favorites_offer_reorder_from_the_group_menus() {
     step(app.wait_for_gone(reorder, Duration::from_secs(5)));
     // One favorite left: nothing to reorder.
     crate::personalization::menu(&mut app, "Manage favorites…");
-    step(app.press("text:Only Beta"));
-    step(app.press("text:Done"));
+    step(app.press("id:favorites-editor >> text:Only Beta"));
+    step(app.press("id:favorites-editor >> text:Done"));
     rows_in_order(&mut app, &["Shared"]);
     step(app.wait_for_gone("id:guide-row >> nth=1", Duration::from_secs(5)));
     crate::personalization::open_program_menu(&mut app);
@@ -3438,7 +3439,7 @@ fn a_hidden_playlists_favorites_keep_their_places_through_a_reorder() {
         "id:guide-row >> nth=1 >> id:guide-reorder-handle",
         nsh_core::geometry::point(px(0.0), px(-60.0)),
     ));
-    step(app.wait_for("id:guide-row >> nth=0 >> text:★ Only Alpha · Alpha"));
+    step(app.wait_for("id:guide-row >> nth=0 >> text:Only Alpha · Alpha"));
     step(app.press("id:organization-screen >> text:Save"));
     step(app.wait_for_gone("id:organization-screen", Duration::from_secs(5)));
     rows_in_order(&mut app, &["Only Alpha", "Shared"]);

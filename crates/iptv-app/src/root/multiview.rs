@@ -25,7 +25,7 @@ pub(crate) fn build_multiview_store(owner: Owner) -> MultiviewStore {
             crate::root::player_windows::audible(owner).is_some()
         }),
         is_local_muted: Rc::new(move || crate::root::media::is_local_muted(owner)),
-        channel_number: Rc::new(move |ch| crate::guide::lists::number(owner, ch).to_string()),
+        channel_number: Rc::new(move |ch| crate::guide::lists::shown_number(owner, ch)),
         channel_name: Rc::new(crate::channel_name),
         surface_status: Rc::new(move |surface| {
             let now = crate::root::shared::now_ms(owner);

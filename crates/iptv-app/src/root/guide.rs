@@ -70,8 +70,10 @@ fn hooks(owner: Owner) -> GuideHooks {
         open_rail: Rc::new(move || crate::guide::lists::open_rail(owner)),
         show_channel_logos: Rc::new(move || show_channel_logos(owner)),
         show_channel_numbers: Rc::new(move || {
-            crate::wiring::settings_wiring::read(owner);
-            crate::wiring::settings::flag(iptv_settings::keys::GUIDE_SHOW_CHANNEL_NUMBERS)
+            crate::wiring::settings_wiring::read(owner).bool(
+                iptv_settings::keys::GUIDE_SHOW_CHANNEL_NUMBERS,
+                &iptv_settings::Target::Global,
+            )
         }),
         font_factor: Rc::new(crate::wiring::settings::font_factor),
         playing_channel: Rc::new(move || crate::root::player::playing(owner)),

@@ -240,6 +240,34 @@ pub fn resume_entry(
     (favorites_offered && favorite).then_some(FAVORITES)
 }
 
+/// Whether every row of `entry`'s list is a favorite: Favorites, or a
+/// group set to list only its favorites. Their rows need no favorite mark.
+pub fn only_favorites(entry: usize, catalog: &dyn Schedule) -> bool {
+    match Entry::at(entry) {
+        Entry::Favorites => true,
+        Entry::Group(group) => {
+            group < catalog.group_count() && catalog.group_preferences(group).favorites_only
+        }
+        Entry::Recent | Entry::All => false,
+    }
+}
+
+/// The list the guide opens on, decided as it first shows a playlist:
+/// Favorites when the viewer chose it (`channels.playlist_opens`), the
+/// category is offered and the playlist has favorites; else `usual`.
+pub fn opening_entry(
+    usual: usize,
+    favorites_first: bool,
+    favorites_offered: bool,
+    favorites: &[usize],
+) -> usize {
+    if favorites_first && favorites_offered && !favorites.is_empty() {
+        FAVORITES
+    } else {
+        usual
+    }
+}
+
 /// The channels a list shows: catalog indices in display order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChannelList {

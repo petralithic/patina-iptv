@@ -153,7 +153,8 @@ pub(crate) trait SearchPort {
         limit: usize,
     ) -> Vec<ProgramHit>;
     fn resolve_result_channel(&self, id: &ChannelId) -> Option<usize>;
-    fn channel_info(&self, id: &ChannelId) -> Option<(usize, String, String)>;
+    /// The channel, its number (none while numbers are hidden) and its name.
+    fn channel_info(&self, id: &ChannelId) -> Option<(usize, Option<u32>, String)>;
     fn channel_name(&self, channel: usize) -> String;
     fn guide_epoch(&self) -> UnixTime;
     fn format_clock_minute(&self, minute: i32, now_minute: i32) -> String;
@@ -680,11 +681,9 @@ impl SearchStore {
         let (c, number, name) = self.port().channel_info(id)?;
         let star = (self.hooks().favorites)().contains(&c);
         let playing = (self.hooks().playing_channel)() == Some(c);
-        Some((
-            format!("{number}   {}{name}", if star { "★ " } else { "" }),
-            star,
-            playing,
-        ))
+        let name = format!("{}{name}", if star { "★ " } else { "" });
+        let line = number.map_or_else(|| name.clone(), |number| format!("{number}   {name}"));
+        Some((line, star, playing))
     }
 
     pub(crate) fn program_row_line2(

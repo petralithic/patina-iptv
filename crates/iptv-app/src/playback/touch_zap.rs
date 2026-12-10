@@ -234,7 +234,10 @@ pub(crate) fn layer(store: PanelsStore, kit: Kit) -> impl IntoElement {
                         .child(
                             text(move || {
                                 let channel = channel();
-                                format!("{}  {}", channel_number(channel), channel_name(channel))
+                                crate::kit::listing_labels::numbered(
+                                    channel_number(channel),
+                                    &channel_name(channel),
+                                )
                             })
                             .test_id("swipe-preview-channel")
                             .number_of_lines(1)

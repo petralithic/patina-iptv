@@ -103,6 +103,19 @@ under Settings.
   Favorites, Recently watched, and All channels in the guide, player channel
   list, and multiview picker. The player list follows the **Channel logos**
   setting used in the guide.
+- **Now:** **The guide opens on** (`channels.playlist_opens`, beside those
+  switches while Favorites is offered) chooses the list the guide shows when
+  Patina starts: All channels (the default) or Favorites. Favorites needs a
+  favorite in the playlist shown; without one the guide opens on All
+  channels. A channel resumed at start still chooses its own list, as above
+  (#773).
+- **Now:** Favorites, and a group set to list only its favorites, mark no
+  row with a star; the other lists do (#773).
+- **Now:** with **Channel numbers** off (`guide.show_channel_numbers`) no
+  channel's name carries its number: the guide's rows, the channel list,
+  the banner and info card, the play bar, multiview's tiles and picker, the
+  History chooser, the swipe-to-zap preview and search results. Typed
+  numbers still tune (#773).
 - **Planned:** the same destinations in every layout class. A compact window
   may present them differently (for example a collapsed rail), but never drops
   one or reorders it.

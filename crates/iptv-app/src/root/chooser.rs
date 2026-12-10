@@ -30,10 +30,7 @@ pub(crate) fn build_chooser_store(ui: nsh_core::prelude::Owner, rt: Rc<Runtime>)
         playing_channel: Rc::new(move || crate::root::player::playing_untracked(ui)),
         play_recent: Rc::new(move |channel| crate::root::live_tune::play_recent(ui, channel)),
         guide_now: Rc::new(move || crate::root::guide::focus_now_untracked(ui)),
-        channel_number: Rc::new(move |ch| {
-            let schedule = crate::wiring::runtime_owner::schedule();
-            crate::root::guide::facts(ui).map_or(0, |f| f.channel_number(ch, &*schedule))
-        }),
+        channel_number: Rc::new(move |ch| crate::guide::lists::shown_number(ui, ch)),
         cast_state: Rc::new(move |query| match query {
             CastQuery::IsBusy => crate::root::cast::is_busy(ui),
             CastQuery::DestinationSelected(value) => {

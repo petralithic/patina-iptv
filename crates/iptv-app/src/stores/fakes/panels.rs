@@ -88,7 +88,7 @@ pub(crate) fn hooks() -> PanelsHooks {
         guide_data: Rc::new(|| 0),
         focus_now: Rc::new(|| 0),
         catalog: Rc::new(|| Rc::new(SyntheticSchedule)),
-        channel_number: Rc::new(|i| (i + 1) as u32),
+        channel_number: Rc::new(|i| Some((i + 1) as u32)),
         channel_name: Rc::new(|i| format!("Channel {i}")),
         takes_swipes: Rc::new(|| false),
         touch_zap_apply: Rc::new(|_, _| {}),

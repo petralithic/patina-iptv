@@ -324,7 +324,7 @@ fn reorder_favorites(app: &mut crate::headless::Headless, row: usize) {
         &format!("id:guide-row >> nth={row} >> id:guide-reorder-handle"),
         nsh_core::geometry::point(nsh_core::prelude::px(0.0), nsh_core::prelude::px(-105.0)),
     ));
-    step(app.wait_for("id:guide-row >> nth=0 >> text:★ Local C"));
+    step(app.wait_for("id:guide-row >> nth=0 >> text:Local C"));
     step(app.press("id:organization-screen >> text:Save"));
     step(app.wait_for_gone("id:organization-screen", Duration::from_secs(5)));
 }
@@ -356,7 +356,7 @@ fn the_guide_uses_independent_favorite_and_provider_group_orders() {
     ));
     // Reopening uses the just changed in-memory order, without restarting.
     open_inline_order(app);
-    step(app.wait_for("id:guide-row >> nth=0 >> text:★ Local C"));
+    step(app.wait_for("id:guide-row >> nth=0 >> text:Local C"));
     step(app.back());
     group(app, "News");
     open_inline_order(app);

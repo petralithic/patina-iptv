@@ -509,7 +509,6 @@ root/channels_list.rs	stores::window::WindowSet.channels_list
 root/chooser.rs	root::cast::destination_selected
 root/chooser.rs	root::cast::is_busy
 root/chooser.rs	root::cast::store
-root/chooser.rs	root::guide::facts
 root/chooser.rs	root::guide::focus_now_untracked
 root/chooser.rs	root::live_tune::play_recent
 root/chooser.rs	root::panels::touch_zap_touched

@@ -134,7 +134,7 @@ impl SearchPort for FakeSearchPort {
         None
     }
 
-    fn channel_info(&self, _id: &ChannelId) -> Option<(usize, String, String)> {
+    fn channel_info(&self, _id: &ChannelId) -> Option<(usize, Option<u32>, String)> {
         None
     }
 

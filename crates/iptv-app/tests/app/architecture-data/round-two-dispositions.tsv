@@ -56,8 +56,8 @@ chooser	cast	select	stay	command	prior-independent-audit		Keep the named action 
 chooser	cast	show_receivers::receivers	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 chooser	cast	store	stay	root-workflow	source-traced		Resolve the window's cast owner once before dispatching a chooser action.
 chooser	chrome	touched	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
-chooser	guide	GuideFacts::channel_number	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
 chooser	guide	focus_now_untracked	stay	command	prior-independent-audit		Keep the named action on the owner that carries it out.
+chooser	guide	lists::shown_number	stay	read-fact	source-anchor	root/chooser.rs:33	Keep the foreign value, with the current tracked or untracked access.
 chooser	guide	open_remove_missing::heading	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 chooser	guide	open_remove_missing::keys	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 chooser	guide	open_remove_missing::labels	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
@@ -70,7 +70,6 @@ chooser	playback	PresentedHooks::initial_focus	stay	read-fact	traced	playback/pi
 chooser	playback	PresentedHooks::pick	stay	command	traced	playback/picker.rs:248; stores/chooser.rs:562-570,574-616; playback/picker.rs:240	Playback interprets and dispatches the chosen token after the session closes.
 chooser	playback	PresentedHooks::title	stay	read-fact	traced	playback/picker.rs:247; stores/chooser.rs:334-347; playback/picker.rs:240	Playback supplies the live localized picker title.
 chooser	player	playing_untracked	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
-chooser	runtime	schedule	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
 chooser	shared	data_version	stay	reaction	prior-independent-audit		Keep the owner subscription and the action it wakes.
 chooser	shared	list_version	stay	reaction	prior-independent-audit		Keep the owner subscription and the action it wakes.
 chooser	shell	Overlay::Chooser.accessibility_hidden	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
@@ -325,7 +324,7 @@ menu	shell	Overlay::PlaylistMenu.accessibility_hidden	stay	read-fact	prior-indep
 multiview	chrome	keys_shown	stay	read-fact	source-anchor	root/multiview.rs:49	Keep the foreign value, with the current tracked or untracked access.
 multiview	guide	focus_now	stay	read-fact	source-anchor	root/multiview.rs:68	Keep the foreign value, with the current tracked or untracked access.
 multiview	guide	lists::entries_in	stay	read-fact	source-anchor	root/multiview.rs:62	Keep the foreign value, with the current tracked or untracked access.
-multiview	guide	lists::number	stay	read-fact	source-anchor	root/multiview.rs:28	Keep the foreign value, with the current tracked or untracked access.
+multiview	guide	lists::shown_number	stay	read-fact	source-anchor	root/multiview.rs:28	Keep the foreign value, with the current tracked or untracked access.
 multiview	guide	missing_favorites::empty_list_text	stay	read-fact	source-anchor	root/multiview.rs:67	Keep the foreign value, with the current tracked or untracked access.
 multiview	media	is_local_muted	stay	read-fact	source-anchor	root/multiview.rs:27	Keep the foreign value, with the current tracked or untracked access.
 multiview	play_bar	hover	stay	read-fact	source-anchor	root/multiview.rs:47	Keep the foreign value, with the current tracked or untracked access.
@@ -379,7 +378,7 @@ organization	shell	overlays::top_overlay	stay	read-fact	source-anchor	root/organ
 panels	chrome	keys_shown	stay	read-fact	source-anchor	root/panels.rs:34	Keep the foreign value, with the current tracked or untracked access.
 panels	chrome	mode	stay	read-fact	source-anchor	root/panels.rs:33	Keep the foreign value, with the current tracked or untracked access.
 panels	guide	focus_now	stay	read-fact	source-anchor	root/panels.rs:132	Keep the foreign value, with the current tracked or untracked access.
-panels	guide	lists::number	stay	read-fact	source-anchor	root/panels.rs:134	Keep the foreign value, with the current tracked or untracked access.
+panels	guide	lists::shown_number	stay	read-fact	source-anchor	root/panels.rs:139	Keep the foreign value, with the current tracked or untracked access.
 panels	media	delay_ms	stay	read-fact	source-anchor	root/panels.rs:96	Keep the foreign value, with the current tracked or untracked access.
 panels	media	sleep_remaining_minutes	stay	read-fact	source-anchor	root/panels.rs:98	Keep the foreign value, with the current tracked or untracked access.
 panels	navigation	picture_name	stay	read-fact	source-anchor	root/panels.rs:97	Keep the foreign value, with the current tracked or untracked access.
@@ -460,7 +459,7 @@ play_bar	chooser	open_kind	stay	command	source-anchor	root/play_bar.rs:102	Keep 
 play_bar	chrome	back_controls	stay	read-fact	source-anchor	root/play_bar.rs:44	Keep the foreign value, with the current tracked or untracked access.
 play_bar	chrome	keys_shown	stay	read-fact	source-anchor	root/play_bar.rs:45	Keep the foreign value, with the current tracked or untracked access.
 play_bar	guide	focus_now	stay	read-fact	source-anchor	root/play_bar.rs:149	Keep the foreign value, with the current tracked or untracked access.
-play_bar	guide	lists::number	stay	read-fact	source-anchor	root/play_bar.rs:151	Keep the foreign value, with the current tracked or untracked access.
+play_bar	guide	lists::shown_number	stay	read-fact	source-anchor	root/play_bar.rs:153	Keep the foreign value, with the current tracked or untracked access.
 play_bar	media	audible_volume	stay	read-fact	source-anchor	root/play_bar.rs:118	Keep the foreign value, with the current tracked or untracked access.
 play_bar	media	is_muted	stay	read-fact	source-anchor	root/play_bar.rs:116	Keep the foreign value, with the current tracked or untracked access.
 play_bar	media	set_volume	stay	command	source-anchor	root/play_bar.rs:119	Keep the named request so its owning feature performs the action.

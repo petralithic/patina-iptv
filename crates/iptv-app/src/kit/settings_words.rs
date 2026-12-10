@@ -184,7 +184,7 @@ pub fn label(key: &str) -> &'static str {
         "channels.show_recent" => tr("Recently watched category"),
         "channels.show_all_playlists" => tr("All playlists category"),
         "channels.group_all_playlists_by_playlist" => tr("Keep each playlist together"),
-        "channels.playlist_opens" => tr("A playlist opens on"),
+        "channels.playlist_opens" => tr("The guide opens on"),
         "channels.show_hidden_group_channels" => tr("Channels of hidden groups"),
         "channels.strip_prefixes" => tr("Remove from the start of names"),
         "channels.strip_suffixes" => tr("Remove from the end of names"),

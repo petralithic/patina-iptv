@@ -192,11 +192,14 @@ pub(super) fn cell(
                 let Some(ch) = channel.get() else {
                     return String::new();
                 };
-                let star = (store.hooks().favorites_contains)(ch);
+                let catalog = (store.hooks().catalog)();
+                // In a list of favorites only, every row would carry it.
+                let star = (store.hooks().favorites_contains)(ch)
+                    && !iptv_presentation::lists::only_favorites(store.list_entry(), &*catalog);
                 let mut name = format!(
                     "{}{}",
                     if star { "★ " } else { "" },
-                    (store.hooks().catalog)().channel_name(ch)
+                    catalog.channel_name(ch)
                 );
                 if let Some(playlist) = (store.hooks().draft_playlist)(ch) {
                     name = format!("{name} · {playlist}");

@@ -56,8 +56,8 @@ chooser	cast	select	enum-variant
 chooser	cast	show_receivers::receivers	argument
 chooser	cast	store	closure-body
 chooser	chrome	touched	argument
-chooser	guide	GuideFacts::channel_number	closure-body
 chooser	guide	focus_now_untracked	callback
+chooser	guide	lists::shown_number	callback
 chooser	guide	open_remove_missing::heading	argument
 chooser	guide	open_remove_missing::keys	argument
 chooser	guide	open_remove_missing::labels	argument
@@ -70,7 +70,6 @@ chooser	playback	PresentedHooks::initial_focus	callback
 chooser	playback	PresentedHooks::pick	callback
 chooser	playback	PresentedHooks::title	callback
 chooser	player	playing_untracked	callback
-chooser	runtime	schedule	closure-body
 chooser	shared	data_version	trigger
 chooser	shared	list_version	trigger
 chooser	shell	Overlay::Chooser.accessibility_hidden	argument
@@ -325,7 +324,7 @@ menu	shell	Overlay::PlaylistMenu.accessibility_hidden	argument
 multiview	chrome	keys_shown	callback
 multiview	guide	focus_now	callback
 multiview	guide	lists::entries_in	callback
-multiview	guide	lists::number	callback
+multiview	guide	lists::shown_number	callback
 multiview	guide	missing_favorites::empty_list_text	callback
 multiview	media	is_local_muted	callback
 multiview	play_bar	hover	callback
@@ -379,7 +378,7 @@ organization	shell	overlays::top_overlay	callback
 panels	chrome	keys_shown	callback
 panels	chrome	mode	callback
 panels	guide	focus_now	callback
-panels	guide	lists::number	callback
+panels	guide	lists::shown_number	callback
 panels	media	delay_ms	callback
 panels	media	sleep_remaining_minutes	callback
 panels	navigation	picture_name	callback
@@ -460,7 +459,7 @@ play_bar	chooser	open_kind	callback
 play_bar	chrome	back_controls	callback
 play_bar	chrome	keys_shown	callback
 play_bar	guide	focus_now	callback
-play_bar	guide	lists::number	callback
+play_bar	guide	lists::shown_number	callback
 play_bar	media	audible_volume	callback
 play_bar	media	is_muted	callback
 play_bar	media	set_volume	callback

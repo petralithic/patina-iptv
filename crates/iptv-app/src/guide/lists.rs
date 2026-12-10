@@ -20,7 +20,8 @@ use iptv_presentation::browse::{Columns, Outcome, RailItem, VodAvailability, rai
 use iptv_presentation::channel_list::ChannelList as PlayerList;
 use iptv_presentation::guide::{Focus, Move, Pane};
 use iptv_presentation::lists::{
-    ALL, ChannelList, Entry, ListId, ListView, VisibleEntries, entry_count, resume_entry,
+    ALL, ChannelList, Entry, FAVORITES, ListId, ListView, VisibleEntries, entry_count,
+    opening_entry, resume_entry,
 };
 use iptv_settings::{Settings, Target, keys};
 use nsh_core::prelude::*;
@@ -62,6 +63,15 @@ pub(crate) fn focused_channel(owner: Owner) -> Option<usize> {
 pub(crate) fn number(owner: Owner, channel: usize) -> u32 {
     let catalog = crate::wiring::runtime_owner::schedule();
     crate::root::guide::facts(owner).map_or(0, |f| f.channel_number(channel, &*catalog))
+}
+
+/// [`number`] while channels show their numbers
+/// (`guide.show_channel_numbers`), else none: what goes before a
+/// channel's name on the lines that name it (`listing_labels::numbered`).
+pub(crate) fn shown_number(owner: Owner, channel: usize) -> Option<u32> {
+    crate::wiring::settings_wiring::read(owner)
+        .bool(keys::GUIDE_SHOW_CHANNEL_NUMBERS, &Target::Global)
+        .then(|| number(owner, channel))
 }
 
 /// Catalogs stay visible unless every enabled playlist is M3U; discovery
@@ -235,6 +245,9 @@ pub struct Kept {
     key: Option<String>,
     focus: Focus,
     player: Option<KeptPlayerList>,
+    /// The guide had no channels yet: the new catalog opens it
+    /// ([`opening_list`]).
+    opening: bool,
 }
 
 /// Resolve old rows against the catalog that built the list, which the
@@ -260,6 +273,7 @@ fn keep_list(focus: Focus, list: Rc<ChannelList>, catalog: Rc<dyn Schedule>) -> 
         key: (!owed).then(|| view.channel_key(focus.channel)).flatten(),
         focus,
         player: None,
+        opening: view.catalog().channel_count() == 0,
     }
 }
 
@@ -295,10 +309,17 @@ pub(crate) fn restore(ui: nsh_core::prelude::Owner, mut kept: Kept, catalog: Rc<
     let defaulted = forget_default_row(&mut kept, &*catalog, default_row);
     let now = crate::guide::clock::now_minute_in(&*catalog);
     let entries = entries_in(ui, &*catalog);
+    let favorites = crate::guide::favorites::favorite_channels();
+    if kept.opening {
+        let favorites_first = crate::wiring::settings_wiring::read(ui)
+            .choice(keys::PLAYLIST_OPENS, &Target::Global)
+            == "favorites";
+        opening_list(&mut kept, &*catalog, &favorites, (favorites_first, entries));
+    }
     let (mut focus, list) = restored_list(
         kept,
         catalog.clone(),
-        &crate::guide::favorites::favorite_channels(),
+        &favorites,
         &crate::guide::favorites::recent_channels(),
         now,
         entries,
@@ -317,6 +338,30 @@ pub(crate) fn restore(ui: nsh_core::prelude::Owner, mut kept: Kept, catalog: Rc<
         );
         restore_player_list(ui, player, &view, entries);
     });
+}
+
+/// The first catalog the guide shows (at startup, or once a first
+/// playlist is added): Favorites when **The guide opens on** says so
+/// (`channels.playlist_opens`) and the playlist has favorites to list, from
+/// the top. Otherwise the list stays the usual one, All channels.
+fn opening_list(
+    kept: &mut Kept,
+    catalog: &dyn Schedule,
+    favorites: &[usize],
+    (favorites_first, entries): (bool, VisibleEntries),
+) {
+    let usual = kept.list.find(catalog);
+    let listed = ChannelList::build(FAVORITES, catalog, favorites, &[]);
+    let entry = opening_entry(
+        usual,
+        favorites_first,
+        entries.position(FAVORITES).is_some(),
+        listed.channels(),
+    );
+    if entry != usual {
+        kept.list = ListId::of(entry, catalog);
+        kept.key = None;
+    }
 }
 
 fn restored_list(
@@ -442,7 +487,7 @@ fn into_resume_list(ui: nsh_core::prelude::Owner, channel: usize, group: Option<
         channel,
         &*catalog,
         &crate::guide::favorites::favorite_channels(),
-        crate::wiring::settings::flag(iptv_settings::keys::SHOW_FAVORITES),
+        entries_in(ui, &*catalog).position(FAVORITES).is_some(),
         group,
     ) else {
         return false;

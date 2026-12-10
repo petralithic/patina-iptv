@@ -317,6 +317,7 @@ fn channel_row(
     let keys_shown = hooks.keys_shown.clone();
     let picker_choose = hooks.picker_choose.clone();
     let focus_now = hooks.focus_now.clone();
+    let channel_number = hooks.channel_number.clone();
     let channel = move || state(store, |p| p.channels().get(at.index()).cloned()).flatten();
     let mark = move || {
         Mark::of(
@@ -332,7 +333,12 @@ fn channel_row(
         })
         .child(
             list_rows::name(size, move || {
-                channel().map_or(String::new(), |c| format!("{}  {}", c.number, c.name))
+                channel().map_or(String::new(), |c| {
+                    // Its place in the picker's list, shown where the guide
+                    // shows numbers (the hook has none while they are hidden).
+                    let shown = channel_number(c.index).is_some();
+                    crate::kit::listing_labels::numbered(shown.then_some(c.number), &c.name)
+                })
             })
             .text_color(move || mark_name().text()),
         )

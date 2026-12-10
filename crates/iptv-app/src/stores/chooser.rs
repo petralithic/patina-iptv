@@ -167,7 +167,8 @@ pub(crate) struct ChooserHooks {
     pub(crate) playing_channel: Rc<dyn Fn() -> Option<usize>>,
     pub(crate) play_recent: Rc<dyn Fn(usize)>,
     pub(crate) guide_now: Rc<dyn Fn() -> i32>,
-    pub(crate) channel_number: Rc<dyn Fn(usize) -> u32>,
+    /// The number before a channel's name; none while numbers are hidden.
+    pub(crate) channel_number: Rc<dyn Fn(usize) -> Option<u32>>,
     pub(crate) cast_state: Rc<dyn Fn(CastQuery) -> bool>,
     pub(crate) cast_action: Rc<dyn Fn(CastAction)>,
     pub(crate) touch_zap: Rc<dyn Fn()>,
@@ -271,9 +272,11 @@ impl ChooserStore {
                         let listing =
                             iptv_presentation::listings::listing_text(item.listing.clone(), lang);
                         format!(
-                            "{}  {}{marker} · {listing}",
-                            (hooks.channel_number)(item.channel),
-                            item.name,
+                            "{}{marker} · {listing}",
+                            crate::kit::listing_labels::numbered(
+                                (hooks.channel_number)(item.channel),
+                                &item.name,
+                            ),
                         )
                     })
                     .collect();

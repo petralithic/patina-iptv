@@ -52,10 +52,9 @@ fn program_info(store: PlayBarStore) -> Option<ProgramInfo> {
         None
     };
     Some(ProgramInfo {
-        channel: format!(
-            "{}  {}",
+        channel: crate::kit::listing_labels::numbered(
             (hooks.channel_number)(channel),
-            (hooks.channel_name)(channel)
+            &(hooks.channel_name)(channel),
         ),
         title: crate::kit::listing_labels::listing(catalog.listing(channel, program)),
         next,
