@@ -61,17 +61,19 @@ impl Focus {
                 self.set(row, event);
                 return;
             }
-            if let Some(event) = nearest(row, self.anchor) {
-                self.set(row, event);
-                return;
-            }
         }
         // A timed event may move to the TBD strip (or vice versa) after a
-        // schedule correction. Preserve identity when the old row vanished.
-        if focused_row.is_none()
-            && let Some((row, event)) = event_in_rows(rows, self.event.as_ref())
+        // schedule correction. Stay with that identity across the two surfaces.
+        if let Some((row, event)) = event_in_rows(rows, self.event.as_ref())
+            && (focused_row.is_none() || self.interval.is_none() != event.interval.is_none())
         {
             self.select(row, event);
+            return;
+        }
+        if let Some(row) = focused_row
+            && let Some(event) = nearest(row, self.anchor)
+        {
+            self.set(row, event);
             return;
         }
         self.focus_at(rows, self.anchor);
