@@ -108,6 +108,7 @@ impl<'a> Case<'a> {
                 from: program.start,
                 to: program.stop.unwrap_or(program.start + PROGRAM_DURATION),
                 title: program.title,
+                description: program.desc,
                 category: program.categories.join(" "),
                 explicit_end: program.stop.is_some(),
                 broadcast: program.broadcast,

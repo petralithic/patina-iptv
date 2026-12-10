@@ -60,6 +60,7 @@ fn option(channel: &str, event: Event) -> SportsOption {
             },
             prior_dismissal: None,
             category: String::new(),
+            description: None,
             station: String::new(),
             window: interval,
             title: String::new(),

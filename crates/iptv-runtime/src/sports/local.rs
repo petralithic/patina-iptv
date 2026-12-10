@@ -2,7 +2,7 @@
 use super::{
     FixtureProof, GuideCoverage, LocalProof, SportsOption, SportsSnapshot, directory,
     fixture_links::automatic,
-    retrieval::{Match, Retrieval},
+    retrieval::{Match, NameEvidence, Retrieval},
 };
 use crate::inspection::{
     InspectionError, InspectionResult, SportsAiring, SportsChannel, SportsDismissal,
@@ -48,11 +48,12 @@ pub(super) fn project_with_fixtures<E>(
             &airing.title,
             &airing.category,
             airing.station_name.as_deref().unwrap_or_default(),
+            airing.description.as_deref(),
             airing.from,
         );
         let (event, kind, fixture) = match found {
-            Match::Unique(record) => {
-                let kind = fixture_airing_kind(&airing);
+            Match::Unique(record, names) => {
+                let kind = fixture_airing_kind(&airing, names);
                 if matches!(
                     kind,
                     AiringKind::Replay | AiringKind::Studio | AiringKind::Placeholder
@@ -65,7 +66,8 @@ pub(super) fn project_with_fixtures<E>(
                     continue;
                 };
                 let legacy = local.filter(|(event, local_kind)| {
-                    *local_kind == AiringKind::FirstRun
+                    names == NameEvidence::Title
+                        && *local_kind == AiringKind::FirstRun
                         && kind == AiringKind::FirstRun
                         && automatic::applies(record)
                         && automatic::kickoff_matches(airing.from, kickoff.start())
@@ -76,6 +78,7 @@ pub(super) fn project_with_fixtures<E>(
                     event: record.event.key.clone(),
                     kickoff,
                     teams: [first.key.clone(), second.key.clone()],
+                    names,
                     direct: legacy.is_none(),
                 };
                 // Keep the persisted linkage path for independently proven guide airings.
@@ -120,6 +123,7 @@ pub(super) fn project_with_fixtures<E>(
             prior_dismissal,
             title: airing.title.clone(),
             category: airing.category.clone(),
+            description: airing.description.clone(),
             station: airing.station_name.clone().unwrap_or_default(),
             window,
             airing: airing_interval,
@@ -234,7 +238,7 @@ fn is_placeholder(airing: &SportsAiring) -> bool {
     same_title(&airing.channel_name) || airing.station_name.as_deref().is_some_and(same_title)
 }
 
-fn fixture_airing_kind(airing: &SportsAiring) -> AiringKind {
+fn fixture_airing_kind(airing: &SportsAiring, names: NameEvidence) -> AiringKind {
     let title = directory::fold_matchup(&airing.title);
     let category = iptv_search::fold(&airing.category);
     let kind = directory::listing_kind(
@@ -245,7 +249,9 @@ fn fixture_airing_kind(airing: &SportsAiring) -> AiringKind {
     if is_placeholder(airing) {
         AiringKind::Placeholder
     } else if matches!(kind, AiringKind::Unknown | AiringKind::FirstRun) {
-        if airing.title.contains(['•', '∙', '·']) {
+        if airing.title.contains(['•', '∙', '·'])
+            || names == NameEvidence::Description && airing.broadcast != iptv_epg::Broadcast::Live
+        {
             AiringKind::Unknown
         } else {
             AiringKind::FirstRun
@@ -438,6 +444,10 @@ pub(super) fn recheck(
             && airing.from == proof.airing.start()
             && airing.to == proof.airing.end()
             && airing.title == proof.title
+            && proof.fixture.as_ref().is_none_or(|fixture| {
+                fixture.names != NameEvidence::Description
+                    || airing.description == proof.description
+            })
     }) else {
         return Err(InspectionError::StaleEvidence);
     };
@@ -446,8 +456,8 @@ pub(super) fn recheck(
     } else {
         Access::Eligible
     };
-    let value = if proof.fixture.as_ref().is_some_and(|fixture| fixture.direct) {
-        let kind = fixture_airing_kind(&airing);
+    let value = if let Some(fixture) = proof.fixture.as_ref().filter(|fixture| fixture.direct) {
+        let kind = fixture_airing_kind(&airing, fixture.names);
         decision(
             &proof.event,
             kind,
@@ -503,6 +513,7 @@ mod tests {
             from: START,
             to: START + 240 * 60,
             title: "NFL: Ridgefield at High Plains".into(),
+            description: None,
             category: "NFL".into(),
             explicit_end: true,
             broadcast: Broadcast::Live,

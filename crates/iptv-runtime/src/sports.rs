@@ -187,6 +187,7 @@ struct FixtureProof {
     event: EventKey,
     kickoff: Interval,
     teams: [TeamKey; 2],
+    names: retrieval::NameEvidence,
     direct: bool,
 }
 
@@ -196,6 +197,7 @@ struct LocalProof {
     prior_dismissal: Option<SportsDismissal>,
     title: String,
     category: String,
+    description: Option<String>,
     station: String,
     window: Interval,
     airing: Interval,
@@ -306,11 +308,12 @@ fn fixture_current(proof: &LocalProof, retrieval: &retrieval::Retrieval<'_>) -> 
         &proof.title,
         &proof.category,
         &proof.station,
+        proof.description.as_deref(),
         proof.airing.start(),
     );
     match (&proof.fixture, matching) {
         (None, retrieval::Match::Unknown) => true,
-        (None, retrieval::Match::Unique(record)) => {
+        (None, retrieval::Match::Unique(record, retrieval::NameEvidence::Title)) => {
             // A choice originally authorized by the guide alone remains
             // valid only if fresh fixture evidence agrees with that choice.
             record.event.league == proof.event.league
@@ -320,8 +323,9 @@ fn fixture_current(proof: &LocalProof, retrieval: &retrieval::Retrieval<'_>) -> 
                         && kickoff.overlaps(proof.airing)
                 })
         }
-        (Some(fixture), retrieval::Match::Unique(record)) => {
-            record.identity == fixture.identity
+        (Some(fixture), retrieval::Match::Unique(record, names)) => {
+            fixture.names == names
+                && record.identity == fixture.identity
                 && record.event.key == fixture.event
                 && record.event.interval == Some(fixture.kickoff)
                 && record
@@ -394,9 +398,9 @@ impl Runtime {
                     window_bounds,
                     now,
                     None,
-                    |title, category| {
+                    |title, category, description| {
                         directory::is_sports_listing(title, category)
-                            || retrieval.may_retain(title, category)
+                            || retrieval.may_retain(title, category, description)
                     },
                 )? {
                     Ok(evidence) => evidence,

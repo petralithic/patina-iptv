@@ -46,7 +46,7 @@ fn a_specific_sports_channel_is_scoped_to_its_source_with_a_broad_query() {
             },
             NOW,
             Some(&subject),
-            |_, _| true,
+            |_, _, _| true,
         )
         .unwrap()
         .unwrap();

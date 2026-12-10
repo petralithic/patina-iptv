@@ -350,6 +350,7 @@ fn airing_kind(title: &str, broadcast: Broadcast) -> AiringKind {
             "roundup",
             "discussion",
             "review",
+            "interview",
             "gameday",
             "news",
             "watchalong",

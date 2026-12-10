@@ -37,6 +37,8 @@ pub struct SportsAiring {
     pub to: i64,
     pub title: String,
     pub category: String,
+    /// Bounded guide description, when retained by the user's guide settings.
+    pub description: Option<String>,
     pub explicit_end: bool,
     pub broadcast: Broadcast,
     pub fresh_until: Option<i64>,

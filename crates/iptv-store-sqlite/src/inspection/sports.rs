@@ -16,6 +16,7 @@ const MAX_CHANNELS: usize = 12_000;
 const MAX_AIRINGS: usize = 18_000;
 const MAX_CHANNEL_PROGRAMS: usize = 4_096;
 const MAX_TITLE: usize = 512;
+const MAX_DESCRIPTION_BYTES: usize = 1024;
 /// One day lets a regular daily guide refresh replace evidence before it expires.
 pub const GUIDE_FRESH_SECONDS: i64 = 36 * 3_600;
 const MAX_PREFERENCES: u32 = 256;
@@ -36,7 +37,7 @@ impl Store {
         window: TimeWindow,
         now: i64,
         channel: Option<&ChannelRef>,
-        retain: impl Fn(&str, &str) -> bool,
+        retain: impl Fn(&str, &str, Option<&str>) -> bool,
     ) -> Result<SportsEvidence> {
         if !window.valid()
             || !query.text.is_empty()
@@ -49,8 +50,10 @@ impl Store {
         // except for the last programme that starts at or before its edge.
         let program_query = format!(
             "SELECT p.start, p.stop, substr(p.title,1,?6), substr(p.category,1,?6),
-                    p.flags, length(p.title)
+                    p.flags, length(p.title),
+                    CASE WHEN length(CAST(d.description AS BLOB)) <= ?7 THEN d.description END
              FROM epg_bindings b JOIN epg_programs p ON p.channel_id=b.epg_channel_id
+             LEFT JOIN epg_descriptions d ON d.channel_id=p.channel_id AND d.start=p.start
              WHERE b.source_id=?1 AND b.channel_key=?4 AND p.stop>?2 AND p.start<?3
                AND {}
              ORDER BY p.start LIMIT ?5",
@@ -285,7 +288,7 @@ struct Collect<'a> {
     source_name: String,
     feeds: BTreeMap<FeedId, FeedEvidence>,
     output: &'a mut SportsEvidence,
-    retain: &'a dyn Fn(&str, &str) -> bool,
+    retain: &'a dyn Fn(&str, &str, Option<&str>) -> bool,
     program_query: &'a str,
     eligible: &'a mut bool,
     hard_blocks: iptv_core::organization::Blocks,
@@ -454,6 +457,7 @@ impl Collect<'_> {
             selected.key.content.as_str(),
             MAX_CHANNEL_PROGRAMS as i64 + 1,
             MAX_TITLE as i64,
+            MAX_DESCRIPTION_BYTES as i64,
         ])?;
         let mut cursor = self.window.from;
         let mut listed = false;
@@ -489,7 +493,8 @@ impl Collect<'_> {
                 continue;
             }
             listed |= !title.trim().is_empty();
-            if !(self.retain)(&title, &category) {
+            let description: Option<String> = row.get(6)?;
+            if !(self.retain)(&title, &category, description.as_deref()) {
                 continue;
             }
             let candidate = &binding.candidate;
@@ -521,6 +526,7 @@ impl Collect<'_> {
                 to,
                 title,
                 category,
+                description,
                 explicit_end,
                 broadcast,
                 fresh_until: binding.fresh_until,
