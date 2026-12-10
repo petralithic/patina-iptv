@@ -68,7 +68,7 @@ pub(super) fn project_with_fixtures<E>(
                         && kind == AiringKind::FirstRun
                         && automatic::applies(record)
                         && automatic::kickoff_matches(airing.from, kickoff.start())
-                        && automatic::local_pair(event) == automatic::canonical_teams(record)
+                        && automatic::same_pair(event, record)
                 });
                 let proof = FixtureProof {
                     identity: record.identity.clone(),

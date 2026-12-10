@@ -116,10 +116,7 @@ pub(super) fn team_from_name(league: &str, name: &str) -> Option<Team> {
     team(league, &iptv_search::fold(name))
 }
 
-pub(super) fn exact_aliases(
-    league: &str,
-    participant: &Team,
-) -> impl Iterator<Item = &'static str> {
+fn participant_entry(league: &str, participant: &Team) -> Option<Entry> {
     let prefix = team_prefix(league);
     let known = if participant.key.0.starts_with(&prefix) {
         None
@@ -127,14 +124,18 @@ pub(super) fn exact_aliases(
         team_from_name(league, &participant.name)
     };
     let key = known.as_ref().map_or(&participant.key, |team| &team.key);
-    let entry = key
-        .0
-        .strip_prefix(&prefix)
-        .and_then(|key| teams(league).find(|entry| entry.key == key));
-    entry
-        .map_or("", |entry| entry.aliases)
-        .split('|')
-        .filter(|alias| !alias.is_empty())
+    let suffix = key.0.strip_prefix(&prefix)?;
+    teams(league).find(|entry| entry.key == suffix)
+}
+
+pub(super) fn known_names(league: &str, participant: &Team) -> impl Iterator<Item = &'static str> {
+    participant_entry(league, participant)
+        .into_iter()
+        .flat_map(|entry| {
+            [entry.name, entry.initials]
+                .into_iter()
+                .chain(entry.aliases.split('|').filter(|alias| !alias.is_empty()))
+        })
 }
 
 fn without_slot_number(body: &str) -> &str {
@@ -198,8 +199,10 @@ pub(super) fn alias_words(league_key: &LeagueKey, participants: &[Team]) -> Vec<
     for participant in participants {
         words.extend(iptv_search::tokens(&participant.name));
         words.extend(iptv_search::tokens(&participant.initials));
-        for alias in exact_aliases(&league_key.0, participant) {
-            words.extend(iptv_search::tokens(alias));
+        if let Some(entry) = participant_entry(&league_key.0, participant) {
+            for alias in entry.aliases.split('|').filter(|alias| !alias.is_empty()) {
+                words.extend(iptv_search::tokens(alias));
+            }
         }
     }
     words

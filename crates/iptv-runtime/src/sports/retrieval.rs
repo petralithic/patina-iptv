@@ -50,7 +50,7 @@ impl<'a> Retrieval<'a> {
                     .flatten()
                     .map(String::as_str)
                     .chain([team.name.as_str(), team.initials.as_str()])
-                    .chain(directory::exact_aliases(&record.event.league.0, team))
+                    .chain(directory::known_names(&record.event.league.0, team))
                     .flat_map(|name| name_variants(name, &record.event.league.0))
                     .collect::<BTreeSet<_>>()
             });

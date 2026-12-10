@@ -65,6 +65,12 @@ pub(in crate::sports) fn canonical_teams(record: &fixtures::FixtureRecord) -> Op
     (teams[0] != teams[1]).then_some(teams)
 }
 
+pub(in crate::sports) fn same_pair(event: &Event, record: &fixtures::FixtureRecord) -> bool {
+    local_pair(event)
+        .zip(canonical_teams(record))
+        .is_some_and(|(local, fixture)| local == sorted(fixture))
+}
+
 pub(super) fn approvals<'a>(
     records: impl IntoIterator<Item = &'a fixtures::FixtureRecord>,
     options: &[SportsOption],
