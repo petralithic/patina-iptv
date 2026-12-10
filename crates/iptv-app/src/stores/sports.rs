@@ -77,6 +77,7 @@ pub(crate) enum DetailsAction {
     Watch(WatchOption),
     Switch(WatchOption),
     Follow(SportsFollow, FollowState),
+    Dismiss(WatchOption),
     Guide,
 }
 
@@ -87,6 +88,8 @@ pub(crate) struct Hooks {
     pub playing: Rc<dyn Fn(&WatchOption) -> Option<PlaybackIntent>>,
     pub cancel_play: Rc<dyn Fn()>,
     pub open_search: Rc<dyn Fn()>,
+    pub return_search: Rc<dyn Fn()>,
+    pub dismiss: Rc<dyn Fn(WatchOption) -> BoxFuture<bool>>,
     pub refresh_guide: Rc<dyn Fn()>,
     pub follow: Rc<dyn Fn(SportsFollow, FollowState) -> BoxFuture<Option<SportsFollows>>>,
 }
@@ -100,6 +103,8 @@ impl Default for Hooks {
             playing: Rc::new(|_| None),
             cancel_play: Rc::new(|| {}),
             open_search: Rc::new(|| {}),
+            return_search: Rc::new(|| {}),
+            dismiss: Rc::new(|_| Box::pin(async { false })),
             refresh_guide: Rc::new(|| {}),
             follow: Rc::new(|_, _| Box::pin(async { None })),
         }
@@ -121,6 +126,7 @@ pub(crate) struct SportsStore {
     failed: Signal<bool>,
     refresh: Signal<u64>,
     follow_pending: Signal<bool>,
+    follow_revision: Signal<u64>,
 }
 
 impl SportsStore {
@@ -139,6 +145,7 @@ impl SportsStore {
             failed: signal(false),
             refresh: signal(0),
             follow_pending: signal(false),
+            follow_revision: signal(0),
         }
     }
 
@@ -153,6 +160,7 @@ impl SportsStore {
         self.hooks.with(|hooks| (hooks.cancel_play)());
         self.open.set(false);
         self.panel.set(Pane::Grid);
+        self.hooks.with(|hooks| (hooks.return_search)());
     }
 
     pub(crate) fn is_open(self) -> bool {
@@ -173,6 +181,10 @@ impl SportsStore {
 
     pub(crate) fn scores(self) -> Scores {
         self.scores.get()
+    }
+
+    pub(crate) fn follow_revision(self) -> u64 {
+        self.follow_revision.get_untracked()
     }
 
     pub(crate) fn window(self) -> Interval {
@@ -267,6 +279,37 @@ impl SportsStore {
                 .find(|event| &event.key == key)
                 .cloned()
         })
+    }
+
+    pub(crate) fn open_event(self, key: &EventKey) -> bool {
+        let Some(event) = self.event(key) else {
+            return false;
+        };
+        self.show();
+        if self.focus.with(|focus| {
+            !self
+                .group_events(&focus.group)
+                .iter()
+                .any(|event| &event.key == key)
+        }) {
+            self.select_group(GroupKey::League(event.league));
+        }
+        let events = self.group_events(&self.focus().group);
+        if let Some(row) = sports::rows(&events)
+            .into_iter()
+            .find(|row| row.events.iter().any(|event| &event.key == key))
+            && let Some(event) = self.event(key)
+        {
+            self.focus.update(|focus| focus.select(&row, &event));
+            self.show_details(key.clone(), false);
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn restore_focus(self, origin: Focus) {
+        self.focus.set(origin);
+        self.reconcile();
     }
 
     pub(crate) fn select_group(self, group: GroupKey) {
@@ -423,6 +466,17 @@ impl SportsStore {
                 ));
             }
         }
+        actions.extend(
+            self.choices(key)
+                .into_iter()
+                .filter(|choice| {
+                    matches!(
+                        choice.option.status,
+                        WatchStatus::Confirmed | WatchStatus::Possible
+                    )
+                })
+                .map(|choice| DetailsAction::Dismiss(choice.option)),
+        );
         actions.push(DetailsAction::Guide);
         actions
     }
@@ -465,6 +519,22 @@ impl SportsStore {
                         self.snapshot
                             .update(|snapshot| Rc::make_mut(snapshot).follows = follows);
                         self.reconcile();
+                    }
+                }));
+            }
+            DetailsAction::Dismiss(option) => {
+                self.hooks.with(|hooks| (hooks.cancel_play)());
+                let key = option.event.clone();
+                let (run, dismiss) = self
+                    .hooks
+                    .with(|hooks| (Rc::clone(&hooks.spawn), Rc::clone(&hooks.dismiss)));
+                run(Box::pin(async move {
+                    let dismissed = dismiss(option).await;
+                    if self.open.try_get() == Some(true) {
+                        if matches!(self.pane(), Pane::Details(ref shown, _, _) if *shown == key) {
+                            self.show_details(key, !dismissed);
+                        }
+                        self.reload();
                     }
                 }));
             }

@@ -581,7 +581,7 @@ fn control_label(control: Control, scores: Scores) -> &'static str {
     }
 }
 
-fn watch_label(status: WatchStatus) -> &'static str {
+pub(super) fn watch_label(status: WatchStatus) -> &'static str {
     match status {
         WatchStatus::Confirmed => tr("On your channels"),
         WatchStatus::Possible => tr("Possible feed"),
@@ -635,6 +635,10 @@ fn details_label(
                 FollowState::Unfollowed => trf("Unfollow {name}", args),
             }
         }
+        DetailsAction::Dismiss(option) => trf(
+            "Wrong game on {channel}",
+            &[("channel", option.name.as_str().into())],
+        ),
         DetailsAction::Guide => tr("Open Live TV guide").to_owned(),
     }
 }

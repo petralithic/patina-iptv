@@ -213,7 +213,7 @@ pub(crate) fn still_listed(
 
 /// The catalog channel a result plays.
 pub(crate) fn channel_of(id: &ResultId, keys: &KeyIndex) -> Option<usize> {
-    keys.get(&id.channel().content)
+    keys.get(&id.channel()?.content)
 }
 
 fn window(focus: usize, len: usize) -> usize {
@@ -229,6 +229,7 @@ fn tab_name(tab: Tab) -> &'static str {
     match tab {
         Tab::Channels => "channels",
         Tab::Programs => "programs",
+        Tab::Sports => "sports",
     }
 }
 
@@ -317,6 +318,7 @@ pub(crate) fn json(
                     }),
                 )
             }
+            Tab::Sports => (0, None, Box::new(|_| Value::Null)),
         }
     };
     let start = window(focused.unwrap_or(0), total);
