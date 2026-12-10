@@ -398,9 +398,9 @@ impl Runtime {
                     window_bounds,
                     now,
                     None,
-                    |title, category, description| {
+                    |title, category, description, start| {
                         directory::is_sports_listing(title, category)
-                            || retrieval.may_retain(title, category, description)
+                            || retrieval.may_retain(title, category, description, start)
                     },
                 )? {
                     Ok(evidence) => evidence,

@@ -16,9 +16,17 @@ struct Scheduled<'a> {
     names: [BTreeSet<String>; 2],
 }
 
+impl Scheduled<'_> {
+    fn near(&self, start: i64) -> bool {
+        (self.kickoff.saturating_sub(EARLY_SECONDS)..=self.kickoff.saturating_add(LATE_SECONDS))
+            .contains(&start)
+    }
+}
+
 pub(super) struct Retrieval<'a> {
     schedule: Vec<Scheduled<'a>>,
     by_name: BTreeMap<String, Vec<usize>>,
+    kickoffs: Vec<i64>,
 }
 
 pub(super) enum Match<'a> {
@@ -79,7 +87,14 @@ impl<'a> Retrieval<'a> {
                 names,
             });
         }
-        Self { schedule, by_name }
+        let mut kickoffs: Vec<_> = schedule.iter().map(|game| game.kickoff).collect();
+        kickoffs.sort_unstable();
+        kickoffs.dedup();
+        Self {
+            schedule,
+            by_name,
+            kickoffs,
+        }
     }
 
     pub(super) fn may_retain(
@@ -87,11 +102,12 @@ impl<'a> Retrieval<'a> {
         title: &str,
         category: &str,
         description: Option<&str>,
+        start: i64,
     ) -> bool {
         !self.by_name.is_empty()
             && has_matchup_delimiter(title)
             && !self
-                .candidates(&Matchup::new(title, category), description)
+                .candidates(&Matchup::new(title, category), description, start)
                 .0
                 .is_empty()
     }
@@ -110,7 +126,7 @@ impl<'a> Retrieval<'a> {
         let matchup = Matchup::new(title, category);
         let channel = iptv_search::fold(station);
         let channel_gender = gender(&channel);
-        let (candidates, evidence) = self.candidates(&matchup, description);
+        let (candidates, evidence) = self.candidates(&matchup, description, start);
         if candidates.is_empty() {
             return Match::Unknown;
         }
@@ -129,9 +145,7 @@ impl<'a> Retrieval<'a> {
                     (matches!(key, "ncaab" | "ncaawb") && hint != key)
                         || (key == "ncaah" && hint == "ncaawb")
                 })
-                || !(game.kickoff.saturating_sub(EARLY_SECONDS)
-                    ..=game.kickoff.saturating_add(LATE_SECONDS))
-                    .contains(&start)
+                || !game.near(start)
             {
                 continue;
             }
@@ -152,31 +166,65 @@ impl<'a> Retrieval<'a> {
         &self,
         matchup: &Matchup,
         description: Option<&str>,
+        start: i64,
     ) -> (Vec<&Scheduled<'a>>, NameEvidence) {
-        let mut shaped = false;
+        let mut incomplete = Vec::new();
+        let mut contradictory = false;
         let mut candidates = Vec::new();
         for (first, second) in matchup.pairs() {
-            shaped = true;
-            candidates.extend(self.pair(first, second));
+            let first = self.side_names(first);
+            let second = self.side_names(second);
+            if first.is_empty() || second.is_empty() {
+                incomplete.push(if first.is_empty() { second } else { first });
+            } else {
+                let exact = self.pair(&first, &second);
+                contradictory |= exact.is_empty();
+                candidates.extend(exact);
+            }
         }
+        if !candidates.is_empty() || incomplete.is_empty() || contradictory {
+            return (candidates, NameEvidence::Title);
+        }
+        // Descriptions need no scanning when no fresh kickoff is close enough.
+        let earliest = start.saturating_sub(LATE_SECONDS);
+        let latest = start.saturating_add(EARLY_SECONDS);
+        let next = self.kickoffs.partition_point(|kickoff| *kickoff < earliest);
+        if self
+            .kickoffs
+            .get(next)
+            .is_none_or(|kickoff| *kickoff > latest)
+        {
+            return (candidates, NameEvidence::Title);
+        }
+        let title = &matchup.folded_title;
+        let complete = |text: &str| -> Vec<_> {
+            self.mentioned_games(text, start)
+                .into_iter()
+                .filter(|game| {
+                    // Keep the identity supplied by a recognizable half of the title.
+                    incomplete.iter().any(|hints| {
+                        hints.is_empty()
+                            || hints
+                                .iter()
+                                .any(|hint| game.names.iter().any(|names| names.contains(*hint)))
+                    })
+                })
+                .collect()
+        };
+        candidates = complete(title);
         if candidates.is_empty()
-            && shaped
             && let Some(description) = description
         {
-            return (
-                self.description_matches(&matchup.folded_title, description),
-                NameEvidence::Description,
-            );
+            let description = iptv_search::fold(description);
+            if !description.is_empty() {
+                let text = format!("{title} | {description}");
+                return (complete(&text), NameEvidence::Description);
+            }
         }
         (candidates, NameEvidence::Title)
     }
 
-    fn description_matches(&self, title: &str, description: &str) -> Vec<&Scheduled<'a>> {
-        let description = iptv_search::fold(description);
-        if description.is_empty() {
-            return Vec::new();
-        }
-        let text = format!("{title} | {description}");
+    fn mentioned_games(&self, text: &str, airing_start: i64) -> Vec<&Scheduled<'a>> {
         let mut starts = vec![0];
         starts.extend(text.match_indices(' ').map(|(index, _)| index + 1));
         starts.push(text.len() + 1);
@@ -189,7 +237,11 @@ impl<'a> Retrieval<'a> {
                     continue;
                 }
                 for &index in self.by_name.get(name).into_iter().flatten() {
-                    let [left, right] = &self.schedule[index].names;
+                    let game = &self.schedule[index];
+                    if !game.near(airing_start) {
+                        continue;
+                    }
+                    let [left, right] = &game.names;
                     let side = match (left.contains(name), right.contains(name)) {
                         (true, false) => 0,
                         (false, true) => 1,
@@ -241,15 +293,10 @@ impl<'a> Retrieval<'a> {
         Vec::new()
     }
 
-    fn pair<'b>(&'b self, first: &str, second: &str) -> Vec<&'b Scheduled<'a>> {
-        let first = self.side_names(first);
-        if first.is_empty() {
-            return Vec::new();
-        }
-        let second = self.side_names(second);
+    fn pair<'b>(&'b self, first: &[&str], second: &[&str]) -> Vec<&'b Scheduled<'a>> {
         let mut candidates = Vec::new();
-        for first in first {
-            for &second in &second {
+        for &first in first {
+            for &second in second {
                 if first == second {
                     continue;
                 }

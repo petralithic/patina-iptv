@@ -37,7 +37,7 @@ impl Store {
         window: TimeWindow,
         now: i64,
         channel: Option<&ChannelRef>,
-        retain: impl Fn(&str, &str, Option<&str>) -> bool,
+        retain: impl Fn(&str, &str, Option<&str>, i64) -> bool,
     ) -> Result<SportsEvidence> {
         if !window.valid()
             || !query.text.is_empty()
@@ -288,7 +288,7 @@ struct Collect<'a> {
     source_name: String,
     feeds: BTreeMap<FeedId, FeedEvidence>,
     output: &'a mut SportsEvidence,
-    retain: &'a dyn Fn(&str, &str, Option<&str>) -> bool,
+    retain: &'a dyn Fn(&str, &str, Option<&str>, i64) -> bool,
     program_query: &'a str,
     eligible: &'a mut bool,
     hard_blocks: iptv_core::organization::Blocks,
@@ -494,7 +494,7 @@ impl Collect<'_> {
             }
             listed |= !title.trim().is_empty();
             let description: Option<String> = row.get(6)?;
-            if !(self.retain)(&title, &category, description.as_deref()) {
+            if !(self.retain)(&title, &category, description.as_deref(), from) {
                 continue;
             }
             let candidate = &binding.candidate;
