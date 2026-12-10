@@ -59,6 +59,101 @@ fn a_specific_sports_channel_is_scoped_to_its_source_with_a_broad_query() {
     assert_eq!(channels, [&subject]);
 }
 
+#[test]
+fn sports_evidence_fetches_only_requested_descriptions_using_the_unshifted_start() {
+    use iptv_core::organization::GroupPreference;
+    use iptv_library::GuideSource;
+    use iptv_library::inspection::{Query, TimeWindow};
+
+    let (mut store, source, _) = store_with_sources();
+    let catalog = common::catalog(1, 1, "generated");
+    common::replace(&mut store, source, &catalog);
+    let channel = &catalog.channels[0];
+    let epg_id = channel.epg_id.as_deref().unwrap();
+    let config = config(1, 1);
+    store
+        .set_guide_sources(
+            source,
+            &[GuideSource {
+                feed: config.id,
+                provider_index: None,
+                url: config.url.clone(),
+                name: None,
+                enabled: true,
+                shift_minutes: 0,
+            }],
+        )
+        .unwrap();
+    store
+        .set_guide_group_preference(
+            source,
+            channel.groups[0].as_str(),
+            GroupPreference::EpgOffsetMinutes(30),
+        )
+        .unwrap();
+
+    let mut feed = SourceBuilder::new(config.id, 1, StoreOptions::default(), NOW);
+    let long = "é".repeat(513);
+    for (index, title, description) in [
+        (0, "Generated fallback", "The fallback evidence"),
+        (
+            1,
+            "Generated title match",
+            "Title-only listings skip this text",
+        ),
+        (2, "Generated oversized fallback", long.as_str()),
+    ] {
+        let from = NOW + index * H;
+        feed.push_program(prog(epg_id, from, from + H, title, Some(description)));
+    }
+    let mut guide = GuideStore::new();
+    guide.replace_source(feed.finish());
+    guide.set_matches(
+        [(
+            ChannelKey::new(channel.id.as_str()),
+            vec![EpgRef {
+                source: config.id,
+                epg_id: epg_id.into(),
+                kind: MatchKind::TvgId,
+            }],
+        )]
+        .into_iter()
+        .collect(),
+    );
+    staged::replace_epg(&mut store, source, &guide, &[meta(config)], 0).unwrap();
+
+    let offset = H / 2;
+    let evidence = store
+        .sports_evidence_with_descriptions(
+            &Query::source(source),
+            TimeWindow {
+                from: NOW + offset,
+                to: NOW + offset + 3 * H,
+            },
+            NOW,
+            None,
+            |_, _, from| from == NOW + offset || from == NOW + offset + 2 * H,
+            |title, _, description, _| {
+                title != "Generated fallback" || description == Some("The fallback evidence")
+            },
+        )
+        .unwrap()
+        .unwrap();
+    let descriptions: Vec<_> = evidence
+        .airings
+        .iter()
+        .map(|airing| (airing.from, airing.description.as_deref()))
+        .collect();
+    assert_eq!(
+        descriptions,
+        [
+            (NOW + offset, Some("The fallback evidence")),
+            (NOW + offset + H, None),
+            (NOW + offset + 2 * H, None),
+        ]
+    );
+}
+
 fn config(id: u32, priority: i32) -> EpgSourceConfig {
     EpgSourceConfig::new(
         iptv_epg::FeedId(id),

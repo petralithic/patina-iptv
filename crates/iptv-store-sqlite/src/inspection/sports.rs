@@ -9,7 +9,7 @@ use iptv_library::inspection::{
     SportsEvidence, SportsPreference, TimeWindow,
 };
 use iptv_providers::ContentId;
-use rusqlite::{params, params_from_iter, types::Value};
+use rusqlite::{OptionalExtension, params, params_from_iter, types::Value};
 use std::collections::BTreeMap;
 
 const MAX_CHANNELS: usize = 12_000;
@@ -30,13 +30,28 @@ struct SelectedChannel {
 }
 
 impl Store {
-    /// Reads Sports candidates in one database snapshot on the analysis lane.
+    /// Reads Sports candidates with bounded descriptions in one database snapshot.
     pub fn sports_evidence(
         &self,
         query: &Query,
         window: TimeWindow,
         now: i64,
         channel: Option<&ChannelRef>,
+        retain: impl Fn(&str, &str, Option<&str>, i64) -> bool,
+    ) -> Result<SportsEvidence> {
+        self.sports_evidence_with_descriptions(query, window, now, channel, |_, _, _| true, retain)
+    }
+
+    /// Reads Sports candidates in one database snapshot on the analysis lane.
+    /// `wants_description` selects listings whose title and category need a description lookup.
+    /// The start passed to both predicates includes the effective guide offset.
+    pub fn sports_evidence_with_descriptions(
+        &self,
+        query: &Query,
+        window: TimeWindow,
+        now: i64,
+        channel: Option<&ChannelRef>,
+        wants_description: impl Fn(&str, &str, i64) -> bool,
         retain: impl Fn(&str, &str, Option<&str>, i64) -> bool,
     ) -> Result<SportsEvidence> {
         if !window.valid()
@@ -50,10 +65,8 @@ impl Store {
         // except for the last programme that starts at or before its edge.
         let program_query = format!(
             "SELECT p.start, p.stop, substr(p.title,1,?6), substr(p.category,1,?6),
-                    p.flags, length(p.title),
-                    CASE WHEN length(CAST(d.description AS BLOB)) <= ?7 THEN d.description END
+                    p.flags, length(p.title), p.channel_id
              FROM epg_bindings b JOIN epg_programs p ON p.channel_id=b.epg_channel_id
-             LEFT JOIN epg_descriptions d ON d.channel_id=p.channel_id AND d.start=p.start
              WHERE b.source_id=?1 AND b.channel_key=?4 AND p.stop>?2 AND p.start<?3
                AND {}
              ORDER BY p.start LIMIT ?5",
@@ -106,6 +119,7 @@ impl Store {
                     feeds: BTreeMap::new(),
                     hard_blocks: store.guide_blocks(source)?,
                     output: &mut output,
+                    wants_description: &wants_description,
                     retain: &retain,
                     program_query: &program_query,
                     eligible: &mut eligible,
@@ -127,6 +141,20 @@ impl Store {
             output.complete &= eligible;
             Ok(Ok(output))
         })
+    }
+
+    fn sports_description_at(&self, channel: i64, start: i64) -> crate::Result<Option<String>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT description FROM epg_descriptions
+                 WHERE channel_id=?1 AND start=?2 AND length(CAST(description AS BLOB))<=?3",
+            )?
+            .query_row(
+                params![channel, start, MAX_DESCRIPTION_BYTES as i64],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     fn sports_channels(
@@ -280,6 +308,7 @@ impl Store {
 
 type FeedEvidence = (Option<String>, Option<i64>);
 type AiringFilter<'a> = dyn Fn(&str, &str, Option<&str>, i64) -> bool + 'a;
+type DescriptionFilter<'a> = dyn Fn(&str, &str, i64) -> bool + 'a;
 struct Collect<'a> {
     store: &'a Store,
     window: TimeWindow,
@@ -289,6 +318,7 @@ struct Collect<'a> {
     source_name: String,
     feeds: BTreeMap<FeedId, FeedEvidence>,
     output: &'a mut SportsEvidence,
+    wants_description: &'a DescriptionFilter<'a>,
     retain: &'a AiringFilter<'a>,
     program_query: &'a str,
     eligible: &'a mut bool,
@@ -327,7 +357,6 @@ impl Collect<'_> {
                     params![self.source.0, feed.0, incarnation],
                     |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, bool>(2)?)),
                 );
-                use rusqlite::OptionalExtension;
                 let fresh_until = freshest
                     .optional()?
                     .and_then(|(fetched, advanced, failed)| {
@@ -458,7 +487,6 @@ impl Collect<'_> {
             selected.key.content.as_str(),
             MAX_CHANNEL_PROGRAMS as i64 + 1,
             MAX_TITLE as i64,
-            MAX_DESCRIPTION_BYTES as i64,
         ])?;
         let mut cursor = self.window.from;
         let mut listed = false;
@@ -472,7 +500,8 @@ impl Collect<'_> {
                 self.output.complete = false;
                 return Ok(false);
             }
-            let from = row.get::<_, i64>(0)?.saturating_add(offset);
+            let start: i64 = row.get(0)?;
+            let from = start.saturating_add(offset);
             let to = row.get::<_, i64>(1)?.saturating_add(offset);
             let title: String = row.get(2)?;
             let category = row.get::<_, Option<String>>(3)?.unwrap_or_default();
@@ -494,7 +523,11 @@ impl Collect<'_> {
                 continue;
             }
             listed |= !title.trim().is_empty();
-            let description: Option<String> = row.get(6)?;
+            let description = if (self.wants_description)(&title, &category, from) {
+                self.store.sports_description_at(row.get(6)?, start)?
+            } else {
+                None
+            };
             if !(self.retain)(&title, &category, description.as_deref(), from) {
                 continue;
             }
