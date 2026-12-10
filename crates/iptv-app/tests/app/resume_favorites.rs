@@ -259,6 +259,42 @@ fn a_resumed_channel_that_is_not_a_favorite_returns_to_all_channels_over_favorit
     lands_in(&mut app, "All channels", "Local C");
 }
 
+/// Entering the PIN of a locked resumed channel picks no row: the guide
+/// still returns it to All channels over Favorites first.
+#[test]
+fn a_locked_channel_that_is_not_a_favorite_returns_to_all_channels_over_favorites_first() {
+    let Some(home) = isolated!() else { return };
+    let before = iptv_app::player_opens(0);
+    let mut app = launch(
+        &home,
+        Setup {
+            locked: true,
+            opens_on_favorites: true,
+            ..Setup::new(Favorite::Not)
+        },
+    );
+    unlock(&mut app);
+    playing(&mut app, before);
+    to_guide(&mut app);
+    assert_eq!(iptv_app::player_opens(0), before + 1, "one stream opens");
+    lands_in(&mut app, "All channels", "Local C");
+}
+
+/// Without an All channels category, the resumed channel's own group.
+#[test]
+fn without_all_channels_a_resumed_channel_returns_to_its_group_over_favorites_first() {
+    let Some(home) = isolated!() else { return };
+    let mut app = resume(
+        &home,
+        Setup {
+            offer_all: false,
+            opens_on_favorites: true,
+            ..Setup::new(Favorite::Not)
+        },
+    );
+    lands_in(&mut app, "Sport", "Local C");
+}
+
 #[test]
 fn another_playlists_favorite_returns_to_all_playlists_over_favorites_first() {
     let Some(home) = isolated!() else { return };
@@ -269,6 +305,23 @@ fn another_playlists_favorite_returns_to_all_playlists_over_favorites_first() {
             ..Setup::new(Favorite::Elsewhere)
         },
     );
+    step(app.wait_for("role:grid[All playlists]"));
+}
+
+/// The combined guide always offers All playlists, whatever the All
+/// channels switch says: a resumed channel Favorites lacks goes back there.
+#[test]
+fn hiding_all_channels_keeps_all_playlists_for_a_resumed_channel_over_favorites_first() {
+    let Some(home) = isolated!() else { return };
+    let mut app = resume(
+        &home,
+        Setup {
+            offer_all: false,
+            opens_on_favorites: true,
+            ..Setup::new(Favorite::Elsewhere)
+        },
+    );
+    // As with All channels shown (above): the list, not the row.
     step(app.wait_for("role:grid[All playlists]"));
 }
 
