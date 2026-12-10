@@ -32,11 +32,7 @@ pub fn round_back(
     label: impl Fn() -> &'static str + 'static,
     on_press: impl Fn() + 'static,
 ) -> View {
-    let chevron = ImageSrc::svg_markup(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24' \
-         fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' \
-         stroke-linejoin='round'><path d='M15 4.5L7.5 12l7.5 7.5'/></svg>",
-    );
+    let chevron = ImageSrc::svg_markup(include_str!("../../sports-ui/back-chevron.svg"));
     round_icon(
         move || side,
         move || slop,

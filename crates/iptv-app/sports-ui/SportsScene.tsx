@@ -1,5 +1,6 @@
 import { computed, effect, Image, Scroll, signal, Text, View, type TextStyle, type ViewRef, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
+import backChevron from "./back-chevron.svg";
 import { Guide, resolvePalette, type GuideAction, type GuidePalette, type GuideSnapshot, type PaletteOverrides } from "./Guide";
 
 type Maybe<T> = T | null;
@@ -180,7 +181,19 @@ export function SportsScene(props: {
           <If when={!preview().playing && preview().idleLabel}>
             <Text allowFontScaling={false} style={font(17, palette().restingTitle, 2)}>{preview().idleLabel}</Text>
           </If>
-          <SceneButton action={header().back} style={{ position: "absolute", top: 6, left: 6 }} />
+          <Button
+            testID={`sports-action/${encodeURIComponent(header().back.id)}`}
+            accessibilityLabel={header().back.label}
+            disabled={header().back.disabled ?? false}
+            onPress={() => props.onAction({ type: "press", id: header().back.id })}
+            hoverStyle={{ backgroundColor: palette().raised }}
+            style={{
+              position: "absolute", top: 4, left: 8, width: 48, height: 48, borderRadius: 24,
+              backgroundColor: palette().panel, alignItems: "center", justifyContent: "center",
+            }}
+          >
+            <Image src={backChevron} accessible={false} style={{ width: 26, height: 26, tintColor: palette().bright }} />
+          </Button>
           <If when={preview().playing && preview().label}>
             <View style={{
               position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: dp(10), paddingVertical: dp(4),

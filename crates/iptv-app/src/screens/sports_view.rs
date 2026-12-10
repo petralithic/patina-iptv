@@ -159,16 +159,19 @@ fn header(
                     secondary(size, || tr("Nothing playing").to_owned())
                 }))
                 .child(
-                    control(
-                        size,
-                        touch,
-                        move || tr("Back").to_owned(),
-                        || false,
-                        move || store.back(),
+                    crate::kit::ui_kit::round_back(
+                        crate::kit::ui_kit::TOUCH,
+                        0.0,
+                        move || tint(kit.with_theme(|theme| theme.background.panel), 0xE0),
+                        || tr("Back"),
+                        move || {
+                            touch.notify();
+                            store.back();
+                        },
                     )
                     .absolute()
-                    .left(px(6.0))
-                    .top(px(6.0)),
+                    .left(px(8.0))
+                    .top(px(4.0)),
                 )
                 .child(when(playing, move || {
                     view()
