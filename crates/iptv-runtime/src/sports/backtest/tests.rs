@@ -71,16 +71,32 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
         status: EventStatus::Canceled,
         ..fixture(&league, "demo-cancelled", 5_000, [&north, &lake])
     };
+    let not_a_match = Event {
+        participants: Vec::new(),
+        ..fixture(&league, "demo-race", 5_000, [&north, &lake])
+    };
+    let clipped_fixture = fixture(&league, "demo-edge", 899, [&north, &red]);
     let covered = BTreeMap::from([(league.clone(), Interval::new(0, 25_000).unwrap())]);
     let hints = [
         first.key.clone(),
         second.key.clone(),
         third.key.clone(),
         canceled.key.clone(),
+        not_a_match.key.clone(),
+        clipped_fixture.key.clone(),
     ]
     .into_iter()
     .collect();
-    let fixtures = [first.clone(), first, second, third, unhinted, canceled];
+    let fixtures = [
+        first.clone(),
+        first,
+        second,
+        third,
+        unhinted,
+        canceled,
+        not_a_match,
+        clipped_fixture,
+    ];
     let schedule = BacktestSchedule {
         window: Interval::new(0, 20_000).unwrap(),
         covered: &covered,
@@ -117,7 +133,7 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
         },
         ..claim(9_500, &["title"])
     };
-    let clipped = claim(800, &["title"]);
+    let clipped = claim(899, &["title"]);
     let plain_late = claim(7_000, &["title"]);
     let unresolved = LeagueKey("demo-uncovered".into());
     let listing = |claim, teams| BacktestClaim {
@@ -147,7 +163,7 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
             },
             listing(&replay, [&north, &lake]),
             listing(&filler, [&bay, &red]),
-            listing(&clipped, [&north, &bay]),
+            listing(&clipped, [&north, &red]),
             listing(&plain_late, [&north, &lake]),
             BacktestClaim {
                 league: Some(&unresolved),
@@ -177,7 +193,7 @@ fn computes_exclusive_rule_outcomes_and_distinct_source_coverage() {
                     RuleBacktest {
                         rule_id: "title".into(),
                         explained: 3,
-                        contradicted: 2,
+                        contradicted: 3,
                         ambiguous: 1,
                         coverage
                     },

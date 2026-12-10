@@ -17,7 +17,8 @@ type Kickoffs<'a> = Vec<(i64, &'a EventKey)>;
 /// The runtime's coherent fixture observations and source-specific broadcaster hints.
 #[derive(Clone, Copy, Debug)]
 pub struct BacktestSchedule<'a> {
-    /// Window reported to the user. Coverage intervals may include extra time at its edges.
+    /// Window reported to the user. Provide coverage beyond its edges to score
+    /// fixtures there when the full kickoff tolerance crosses the report boundary.
     pub window: Interval,
     /// Time ranges with complete, fresh fixture coverage by league in this snapshot.
     pub covered: &'a BTreeMap<LeagueKey, Interval>,
@@ -89,7 +90,9 @@ impl<'a> RuleCounts<'a> {
 
 /// Score a profile against one runtime publication. Supply each eligible listing once
 /// and only the broadcaster hints for the bound source. Missing fixture coverage
-/// produces no rule support. These diagnostics carry no playback authority.
+/// produces no rule support. Explicit replays and filler are outside this first-run
+/// backtest. An unmarked claim is contradicted if the covered schedule has no
+/// matching fixture within kickoff tolerance. These diagnostics carry no playback authority.
 pub fn evaluate<'a>(
     profile: &BoundProfile,
     schedule: BacktestSchedule<'_>,
@@ -98,20 +101,29 @@ pub fn evaluate<'a>(
     let mut eligible = BTreeSet::new();
     let mut index = BTreeMap::<(&LeagueKey, Pair<'_>), Kickoffs<'_>>::new();
     for fixture in schedule.fixtures {
-        let Some(kickoff) = covered_kickoff(fixture, schedule.covered) else {
+        let (Some(covered), Some(kickoff), [first, second]) = (
+            schedule.covered.get(&fixture.league),
+            known_kickoff(fixture),
+            fixture.participants.as_slice(),
+        ) else {
             continue;
         };
-        if schedule.window.contains(kickoff) && schedule.broadcaster_hints.contains(&fixture.key) {
+        let Some(pair) = distinct_pair([&first.key, &second.key]) else {
+            continue;
+        };
+        if !covered.contains(kickoff) {
+            continue;
+        }
+        if schedule.window.contains(kickoff)
+            && schedule.broadcaster_hints.contains(&fixture.key)
+            && covered_tolerance(*covered, kickoff).is_some()
+        {
             eligible.insert(&fixture.key);
         }
-        if let [first, second] = fixture.participants.as_slice()
-            && let Some(pair) = distinct_pair([&first.key, &second.key])
-        {
-            index
-                .entry((&fixture.league, pair))
-                .or_default()
-                .push((kickoff, &fixture.key));
-        }
+        index
+            .entry((&fixture.league, pair))
+            .or_default()
+            .push((kickoff, &fixture.key));
     }
     for kickoffs in index.values_mut() {
         kickoffs.sort_unstable();
@@ -192,13 +204,7 @@ fn outcome<'a>(
         .filter(|&time| schedule.window.contains(time))?;
     let league = listing.league?;
     let pair = distinct_pair(listing.participants?)?;
-    let covered = schedule.covered.get(league)?;
-    let earliest = kickoff.checked_sub(KICKOFF_TOLERANCE_SECS)?;
-    let latest = kickoff.checked_add(KICKOFF_TOLERANCE_SECS)?;
-    if !covered.contains(earliest) || !covered.contains(latest) {
-        // A clipped horizon cannot establish uniqueness or absence at the edge.
-        return None;
-    }
+    let (earliest, latest) = covered_tolerance(*schedule.covered.get(league)?, kickoff)?;
     if claim.channel_class == ChannelClass::Team
         && listing
             .channel_team
@@ -213,13 +219,19 @@ fn outcome<'a>(
     let end = kickoffs.partition_point(|(time, _)| *time <= latest);
     match &kickoffs[start..end] {
         [(_, event)] => Some(Outcome::Explained(event)),
-        [] if claim.flags.live => Some(Outcome::Contradicted),
-        [] => None,
+        [] => Some(Outcome::Contradicted),
         _ => Some(Outcome::Ambiguous),
     }
 }
 
-fn covered_kickoff(fixture: &Event, covered: &BTreeMap<LeagueKey, Interval>) -> Option<i64> {
+fn covered_tolerance(covered: Interval, kickoff: i64) -> Option<(i64, i64)> {
+    let earliest = kickoff.checked_sub(KICKOFF_TOLERANCE_SECS)?;
+    let latest = kickoff.checked_add(KICKOFF_TOLERANCE_SECS)?;
+    // A clipped horizon cannot establish uniqueness or absence at the edge.
+    (covered.contains(earliest) && covered.contains(latest)).then_some((earliest, latest))
+}
+
+fn known_kickoff(fixture: &Event) -> Option<i64> {
     if matches!(
         fixture.status,
         EventStatus::Postponed | EventStatus::Canceled | EventStatus::Unknown
@@ -228,11 +240,7 @@ fn covered_kickoff(fixture: &Event, covered: &BTreeMap<LeagueKey, Interval>) -> 
     {
         return None;
     }
-    let kickoff = fixture.interval?.start();
-    covered
-        .get(&fixture.league)?
-        .contains(kickoff)
-        .then_some(kickoff)
+    Some(fixture.interval?.start())
 }
 
 fn distinct_pair(mut pair: Pair<'_>) -> Option<Pair<'_>> {
