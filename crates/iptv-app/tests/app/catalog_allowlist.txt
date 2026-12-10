@@ -535,3 +535,7 @@ iptv-runtime/src/sports/fixtures/scoreboard.rs	shortName
 iptv-runtime/src/sports/fixtures/scoreboard.rs	slug
 iptv-runtime/src/sports/fixtures/scoreboard.rs	type
 iptv-runtime/src/sports/reminders.rs	could not assign Sports reminder identity
+iptv-runtime/src/sports/retrieval.rs	american football
+iptv-runtime/src/sports/retrieval.rs	association football
+iptv-runtime/src/sports/retrieval.rs	ice hockey
+iptv-runtime/src/sports/retrieval.rs	sporting event
