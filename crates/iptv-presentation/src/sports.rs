@@ -1,5 +1,6 @@
 //! Native-independent Sports guide rows, focus and timeline.
 
+pub mod editions;
 mod focus;
 mod timeline;
 

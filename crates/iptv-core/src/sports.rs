@@ -1,5 +1,6 @@
 //! Sports fixtures and local airing evidence. Hosts own provider requests and playback admission.
 
+pub mod editions;
 mod evidence;
 
 pub use evidence::{
