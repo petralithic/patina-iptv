@@ -116,6 +116,27 @@ pub(super) fn team_from_name(league: &str, name: &str) -> Option<Team> {
     team(league, &iptv_search::fold(name))
 }
 
+pub(super) fn exact_aliases(
+    league: &str,
+    participant: &Team,
+) -> impl Iterator<Item = &'static str> {
+    let prefix = team_prefix(league);
+    let known = if participant.key.0.starts_with(&prefix) {
+        None
+    } else {
+        team_from_name(league, &participant.name)
+    };
+    let key = known.as_ref().map_or(&participant.key, |team| &team.key);
+    let entry = key
+        .0
+        .strip_prefix(&prefix)
+        .and_then(|key| teams(league).find(|entry| entry.key == key));
+    entry
+        .map_or("", |entry| entry.aliases)
+        .split('|')
+        .filter(|alias| !alias.is_empty())
+}
+
 fn without_slot_number(body: &str) -> &str {
     body.split_once(' ')
         .filter(|(number, _)| {
@@ -177,12 +198,8 @@ pub(super) fn alias_words(league_key: &LeagueKey, participants: &[Team]) -> Vec<
     for participant in participants {
         words.extend(iptv_search::tokens(&participant.name));
         words.extend(iptv_search::tokens(&participant.initials));
-        if let Some(key) = participant.key.0.strip_prefix(&team_prefix(&league_key.0))
-            && let Some(entry) = teams(&league_key.0).find(|entry| entry.key == key)
-        {
-            for alias in entry.aliases.split('|').filter(|alias| !alias.is_empty()) {
-                words.extend(iptv_search::tokens(alias));
-            }
+        for alias in exact_aliases(&league_key.0, participant) {
+            words.extend(iptv_search::tokens(alias));
         }
     }
     words
