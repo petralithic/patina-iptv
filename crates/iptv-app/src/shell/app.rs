@@ -1,6 +1,7 @@
 //! Root NSH application component, persistent video layer, and top-level UI
 //! layer stack.
 
+use crate::root::sports::SportsRoute;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -488,8 +489,15 @@ fn ready_app(
             request_restore: std::rc::Rc::new(move || {
                 backup.request_restore();
             }),
-            sports_available: std::rc::Rc::new(move || crate::root::sports::explore_offered(ui)),
-            explore_sports: std::rc::Rc::new(move || crate::root::sports::explore(ui)),
+            sports_available: std::rc::Rc::new(move || {
+                ui.run(SportsRoute::current)
+                    .is_some_and(SportsRoute::explore_offered)
+            }),
+            explore_sports: std::rc::Rc::new(move || {
+                if let Some(route) = ui.run(SportsRoute::current) {
+                    route.explore();
+                }
+            }),
             request_sync: std::rc::Rc::new(move || {
                 if let Some(store) = ui.run(WindowSet::lookup).main(|main| main.device_sync) {
                     store.open_import();
@@ -742,7 +750,7 @@ fn ready_app(
     WindowSet::Main(Rc::clone(&stores)).provide(ui);
     crate::root::menu::bind(ui, menu);
     LiveTuneEpoch::new(0).provide();
-    crate::root::sports::install(ui, Rc::clone(&rt));
+    crate::root::sports::install(Rc::clone(&rt));
     let touch = TouchHook::new(move || crate::root::chrome::touched(ui));
     let playback_diagnostics = settings_wiring::bind(ui);
     browse_playback::bind(ui);
@@ -1245,10 +1253,8 @@ fn ui_layers(
             touch,
             move || Overlay::Wizard.accessibility_covered(ui),
             move || {
-                Overlay::Sports.is_open(ui)
-                    && ui
-                        .run(crate::stores::sports::SportsStore::current)
-                        .is_some_and(crate::stores::sports::SportsStore::exploring)
+                ui.run(SportsRoute::current)
+                    .is_some_and(SportsRoute::exploring)
             },
         ))
         .child(backup::layer(backup, kit, touch, move || {

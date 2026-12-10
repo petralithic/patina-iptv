@@ -9,6 +9,7 @@
 //! and the focus stays on its channel by key. In the combined guide a row
 //! nobody chose is not followed: the focus stays on the first row.
 
+use crate::root::sports::SportsRoute;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -83,7 +84,8 @@ pub fn rail(ui: nsh_core::prelude::Owner) -> Vec<RailItem> {
             live_only: live_only(),
         },
         crate::wiring::capabilities::recordings_library(ui),
-        crate::root::sports::offered(ui),
+        ui.run(SportsRoute::current)
+            .is_some_and(SportsRoute::offered),
     )
 }
 
@@ -106,7 +108,11 @@ fn rail_untracked(owner: Owner) -> Vec<RailItem> {
             live_only: live_only(),
         },
         crate::wiring::capabilities::recordings_library_untracked(owner),
-        untracked(|| crate::root::sports::offered(owner)),
+        untracked(|| {
+            owner
+                .run(SportsRoute::current)
+                .is_some_and(SportsRoute::offered)
+        }),
     )
 }
 
@@ -693,7 +699,11 @@ fn follow(ui: nsh_core::prelude::Owner, outcome: Outcome) {
 fn open(ui: nsh_core::prelude::Owner, item: RailItem) {
     match item {
         RailItem::Search => crate::root::search::open(ui),
-        RailItem::Sports => crate::root::sports::open(ui),
+        RailItem::Sports => {
+            if let Some(route) = ui.run(SportsRoute::current) {
+                route.open();
+            }
+        }
         RailItem::Continue | RailItem::Recent => crate::root::vod::open_shelf(
             ui,
             if item == RailItem::Continue {

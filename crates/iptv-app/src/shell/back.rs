@@ -1,5 +1,6 @@
 //! Platform Back handler, top-level exit confirmation, and step-back routing.
 
+use crate::root::sports::SportsRoute;
 use nsh_core::prelude::*;
 
 use crate::ViewMode;
@@ -324,7 +325,13 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
                 crate::root::play_bar::hide(ui);
                 true
             }
-            (ViewMode::Fullscreen, _, false) if crate::root::sports::restore_preview(ui) => true,
+            (ViewMode::Fullscreen, _, false)
+                if ui
+                    .run(SportsRoute::current)
+                    .is_some_and(SportsRoute::restore_preview) =>
+            {
+                true
+            }
             // Hint, past program → now, guide → groups → rail → leave.
             (ViewMode::Overlay, _, _)
                 if nsh_core::prelude::untracked(|| crate::root::player::can_return(ui)) =>

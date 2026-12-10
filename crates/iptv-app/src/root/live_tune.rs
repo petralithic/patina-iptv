@@ -7,6 +7,7 @@
 //! surface.
 
 use crate::playback::player::TuneGroup;
+use crate::root::sports_tune::SportsTuning;
 use iptv_core::guide::Schedule;
 use iptv_core::parental::Target;
 use iptv_runtime::Runtime;
@@ -40,7 +41,7 @@ impl LiveTuneEpoch {
 
     pub(crate) fn provide(self) {
         provide_context(self);
-        crate::root::sports_tune::provide();
+        SportsTuning::provide_pending();
     }
 
     pub(crate) fn of(owner: Owner) -> Option<Self> {
@@ -152,7 +153,9 @@ pub(crate) fn tune_with_grant(
     group: TuneGroup,
     can_wait: bool,
 ) {
-    crate::root::sports_tune::cancel(ui);
+    if let Some(tuning) = ui.run(SportsTuning::current) {
+        tuning.cancel();
+    }
     if let Some(epoch) = LiveTuneEpoch::of(ui) {
         epoch.advance();
     }
@@ -241,16 +244,22 @@ pub(crate) fn play_recent(ui: nsh_core::prelude::Owner, channel: usize) {
 
 /// Resolves the parental target for a live channel index in the active guide.
 pub(crate) fn live_target(owner: Owner, channel: usize) -> Option<Target> {
-    let key = crate::wiring::runtime_owner::schedule().channel_key(channel)?;
-    if crate::wiring::data::combined::active(&crate::wiring::runtime_owner::runtime()) {
-        let (source, id) =
-            crate::wiring::data::combined::owner(&crate::wiring::runtime_owner::runtime(), &key)?;
+    live_target_for(&crate::wiring::runtime_owner::runtime(), channel, || {
+        crate::root::shared::library_shown_untracked(owner)
+    })
+}
+
+pub(super) fn live_target_for(
+    runtime: &std::rc::Rc<iptv_runtime::Runtime>,
+    channel: usize,
+    shown: impl FnOnce() -> Option<SourceId>,
+) -> Option<Target> {
+    let key = runtime.schedule().channel_key(channel)?;
+    if crate::wiring::data::combined::active(runtime) {
+        let (source, id) = crate::wiring::data::combined::owner(runtime, &key)?;
         Some(Target::live(source.0, id))
     } else {
-        Some(Target::live(
-            crate::root::shared::library_shown_untracked(owner)?.0,
-            key,
-        ))
+        Some(Target::live(shown()?.0, key))
     }
 }
 

@@ -2,7 +2,7 @@
 
 mod reminders;
 
-pub(crate) use reminders::deliver as deliver_reminder;
+pub(crate) use reminders::ReminderNotifications;
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -17,9 +17,10 @@ use iptv_runtime::sports::fixtures::{
 use iptv_runtime::sports::{SportsOption, SportsSnapshot};
 use nsh_core::prelude::*;
 
-use crate::root::sports_tune::{
-    SportsPlaybackAction, can_add_to_multiview, cancel, playing_action, select, select_multiview,
-};
+use crate::root::sports_tune::{SportsPlaybackAction, SportsTuning};
+use crate::stores::chrome::{ChromeCommand, ChromeStore};
+use crate::stores::guide::{GuideCommand, GuideStore};
+use crate::stores::shared::SharedStore;
 use crate::stores::sports::{Choice, Hooks, PlaybackIntent, Snapshot, SportsStore};
 use crate::stores::window::WindowSet;
 
@@ -27,136 +28,133 @@ const HOURS: i64 = 3600;
 const DAYS: i64 = 24 * HOURS;
 const QUERY_PERIOD_SECONDS: i64 = 5 * 60;
 
+/// The main window's Sports destination and the stores it can navigate.
 #[derive(Clone, Copy)]
-struct SearchIndex(Signal<Option<Rc<SportsSnapshot>>>);
-
-pub(crate) fn store(ui: Owner) -> Option<SportsStore> {
-    ui.run(SportsStore::current)
+pub(crate) struct SportsRoute {
+    store: SportsStore,
+    guide: GuideStore,
+    chrome: ChromeStore,
+    shared: SharedStore,
+    eligible: Memo<bool>,
+    index: Signal<Option<Rc<SportsSnapshot>>>,
 }
 
-fn eligible_store(ui: Owner) -> Option<SportsStore> {
-    let store = store(ui)?;
-    let window = ui.run(WindowSet::lookup);
-    let viewport = ui.run(crate::kit::viewport::size);
-    let supported_host = crate::host::DESKTOP
-        || ui.run(crate::wiring::device::reported_android_form) == Some(FormFactor::Tv);
-    (supported_host
-        && window
-            .clone()
-            .player()
-            .is_some_and(|player| player.surface() == 0)
-        && viewport.width.0 >= viewport.height.0)
-        .then_some(store)
-}
-
-fn offered_store(ui: Owner) -> Option<SportsStore> {
-    let store = eligible_store(ui)?;
-    ui.run(WindowSet::lookup)
-        .shared()
-        .is_some_and(|shared| shared.library_catalog_shown())
-        .then_some(store)
-}
-
-pub(crate) fn explore_offered(ui: Owner) -> bool {
-    eligible_store(ui).is_some_and(|store| store.fixture_consent().is_some())
-}
-
-pub(crate) fn explore(ui: Owner) {
-    if let Some(store) = eligible_store(ui)
-        && store.fixture_consent().is_some()
-    {
-        restore_preview_mode(ui);
-        store.explore();
+impl SportsRoute {
+    pub(crate) fn current() -> Option<Self> {
+        use_context()
     }
-}
 
-pub(crate) fn offered(ui: Owner) -> bool {
-    offered_store(ui).is_some()
-}
-
-pub(crate) fn visible(ui: Owner) -> bool {
-    eligible_store(ui).is_some_and(|store| store.is_open() && (store.exploring() || offered(ui)))
-        && ui
-            .run(WindowSet::lookup)
-            .chrome()
-            .map_or(crate::ViewMode::Guide, |chrome| chrome.mode())
-            == crate::ViewMode::Guide
-}
-
-pub(crate) fn restore_preview(ui: Owner) -> bool {
-    if !offered_store(ui).is_some_and(SportsStore::is_open) {
-        return false;
+    pub(crate) fn bind_runtime(self, runtime: Rc<iptv_runtime::Runtime>) {
+        install_reviewed_nba_provider(&runtime);
+        #[cfg(feature = "test-support")]
+        crate::test_support::sports_fixture::install_for_setup(&runtime);
+        self.store.configure_fixtures(
+            runtime.sports_fixture_provider_supported(),
+            runtime.sports_fixtures_enabled(),
+        );
+        reminders::bind(self, runtime);
     }
-    restore_preview_mode(ui);
-    true
-}
 
-pub(crate) fn open(ui: Owner) {
-    if let Some(store) = offered_store(ui) {
-        show_route(ui, store);
+    pub(crate) fn explore_offered(self) -> bool {
+        self.eligible.get() && self.store.fixture_consent().is_some()
     }
-}
 
-pub(crate) fn open_event(ui: Owner, event: &EventKey) -> bool {
-    let Some(store) = offered_store(ui) else {
-        return false;
-    };
-    if !store.open_event(event) {
-        return false;
+    pub(crate) fn explore(self) {
+        if self.explore_offered() {
+            self.restore_guide();
+            self.store.explore();
+        }
     }
-    show_route(ui, store);
-    true
-}
 
-fn show_route(ui: Owner, store: SportsStore) {
-    crate::guide::lists::forgo_preview(ui);
-    restore_preview_mode(ui);
-    store.show();
-}
-
-pub(crate) fn search_matches(ui: Owner, query: &str) -> Vec<SportsHit> {
-    if !offered(ui) {
-        return Vec::new();
+    pub(crate) fn offered(self) -> bool {
+        self.eligible.get() && self.shared.library_catalog_shown()
     }
-    let Some(SearchIndex(index)) = ui.run(use_context::<SearchIndex>) else {
-        return Vec::new();
-    };
-    index.with(|index| {
-        let Some(index) = index else {
+
+    pub(crate) fn visible(self) -> bool {
+        self.eligible.get()
+            && self.store.is_open()
+            && (self.store.exploring() || self.shared.library_catalog_shown())
+            && self.chrome.mode() == crate::ViewMode::Guide
+    }
+
+    pub(crate) fn exploring(self) -> bool {
+        self.store.exploring() && self.visible()
+    }
+
+    pub(crate) fn restore_preview(self) -> bool {
+        if !self.offered() || !self.store.is_open() {
+            return false;
+        }
+        self.restore_guide();
+        true
+    }
+
+    pub(crate) fn open(self) {
+        if self.offered() {
+            self.show_route();
+        }
+    }
+
+    pub(crate) fn open_event(self, event: &EventKey) -> bool {
+        if !self.offered() || !self.store.open_event(event) {
+            return false;
+        }
+        self.show_route();
+        true
+    }
+
+    fn show_route(self) {
+        self.guide.command(GuideCommand::ForgoPreview);
+        self.restore_guide();
+        self.store.show();
+    }
+
+    pub(crate) fn search_matches(self, query: &str) -> Vec<SportsHit> {
+        if !self.offered() {
             return Vec::new();
-        };
-        index
-            .search(query)
-            .into_iter()
-            .take(200)
-            .map(|event| {
-                let watch = index
-                    .options
-                    .iter()
-                    .filter(|choice| choice.option.event == event.key)
-                    .map(|choice| choice.option.status)
-                    .max_by_key(|status| match status {
-                        WatchStatus::Confirmed => 3,
-                        WatchStatus::Possible => 2,
-                        WatchStatus::Stale => 1,
-                        WatchStatus::Restricted => 0,
-                    });
-                SportsHit {
-                    event: event.clone(),
-                    watch,
-                }
-            })
-            .collect()
-    })
+        }
+        self.index.with(|index| {
+            let Some(index) = index else {
+                return Vec::new();
+            };
+            index
+                .search(query)
+                .into_iter()
+                .take(200)
+                .map(|event| {
+                    let watch = index
+                        .options
+                        .iter()
+                        .filter(|choice| choice.option.event == event.key)
+                        .map(|choice| choice.option.status)
+                        .max_by_key(|status| match status {
+                            WatchStatus::Confirmed => 3,
+                            WatchStatus::Possible => 2,
+                            WatchStatus::Stale => 1,
+                            WatchStatus::Restricted => 0,
+                        });
+                    SportsHit {
+                        event: event.clone(),
+                        watch,
+                    }
+                })
+                .collect()
+        })
+    }
+
+    fn restore_guide(self) {
+        self.chrome
+            .apply(ChromeCommand::ApplyMode(crate::kit::mode::Action::Restore(
+                crate::ViewMode::Guide,
+            )));
+    }
 }
 
-fn restore_preview_mode(ui: Owner) {
-    crate::root::chrome::apply(
-        ui,
-        crate::root::chrome::ChromeCommand::ApplyMode(crate::kit::mode::Action::Restore(
-            crate::ViewMode::Guide,
-        )),
-    );
+fn eligible() -> bool {
+    let viewport = crate::kit::viewport::size();
+    let supported_host = crate::host::DESKTOP
+        || crate::wiring::device::reported_android_form() == Some(FormFactor::Tv);
+    supported_host && viewport.width.0 >= viewport.height.0
 }
 
 fn enabled() -> bool {
@@ -170,7 +168,8 @@ fn enabled() -> bool {
 }
 
 /// Installs owner-bound Sports state only on an opted-in main window.
-pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<SportsStore> {
+pub(crate) fn install(runtime: Rc<iptv_runtime::Runtime>) -> Option<SportsRoute> {
+    let ui = Owner::current();
     if !enabled() {
         return None;
     }
@@ -179,9 +178,13 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     };
     let (guide, search, shared, wizard) =
         (stores.guide, stores.search, stores.shared, stores.wizard);
+    let tuning = SportsTuning::current()?;
+    let tune_play = tuning.clone();
+    let tune_offer = tuning.clone();
+    let tune_add = tuning.clone();
+    let tune_playing = tuning.clone();
     let watch_enabled = watch_enabled();
     let index = signal(None::<Rc<SportsSnapshot>>);
-    provide_context(SearchIndex(index));
     let owner = stored(None::<SportsStore>);
     let index_request = Rc::new(RefCell::new(None::<CancelToken>));
     let now = crate::kit::clock::schedule_now_unix();
@@ -211,8 +214,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
             };
             let choice = find_choice(index, &option);
             if watch_enabled && let Some(choice) = choice {
-                select(
-                    ui,
+                tune_play.select(
                     &runtime_play,
                     choice,
                     match action {
@@ -227,8 +229,9 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         }),
         can_add_to_multiview: Rc::new(move |option| {
             watch_enabled
-                && find_choice(index, option)
-                    .is_some_and(|choice| can_add_to_multiview(ui, &runtime_can_add, &choice))
+                && find_choice(index, option).is_some_and(|choice| {
+                    tune_offer.can_add_to_multiview(&runtime_can_add, &choice)
+                })
         }),
         add_to_multiview: Rc::new(move |option| {
             let event = option.event.clone();
@@ -238,7 +241,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                 }
             };
             if watch_enabled && let Some(choice) = find_choice(index, &option) {
-                select_multiview(ui, &runtime_add, choice, rejected);
+                tune_add.select_multiview(&runtime_add, choice, rejected);
             } else {
                 rejected();
             }
@@ -255,13 +258,13 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         }),
         playing: Rc::new(move |option| {
             find_choice(index, option)
-                .and_then(|choice| playing_action(ui, &choice))
+                .and_then(|choice| tune_playing.playing_action(&choice))
                 .map(|action| match action {
                     SportsPlaybackAction::WatchLive => PlaybackIntent::Live,
                     SportsPlaybackAction::StartOver => PlaybackIntent::StartOver,
                 })
         }),
-        cancel_play: Rc::new(move || cancel(ui)),
+        cancel_play: Rc::new(move || tuning.cancel()),
         open_search: Rc::new(move || search.open()),
         return_search: Rc::new(move || search.on_left_sports()),
         dismiss: Rc::new(move |option| {
@@ -311,7 +314,16 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     let store = SportsStore::new(hooks, now, today, window);
     owner.with(|value| *value = Some(store));
     provide_context(store);
-    effect(move || wizard.update_explore_sports(explore_offered(ui)));
+    let route = SportsRoute {
+        store,
+        guide,
+        chrome: stores.chrome,
+        shared,
+        eligible: computed(eligible),
+        index,
+    };
+    provide_context(route);
+    effect(move || wizard.update_explore_sports(route.explore_offered()));
 
     // The token must outlive disposal of UI-owned signals and handles.
     cleanup({
@@ -339,12 +351,11 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         }
     });
     let active = computed(move || {
-        let browsing = visible(ui) || offered(ui) && search.is_open() && !search.picking();
+        let browsing = route.visible() || route.offered() && search.is_open() && !search.picking();
         reminders::foreground() && (browsing || reminder_active.get())
     });
     let query_bucket = bind_clock(store, active, clock);
-    let fixtures_visible =
-        computed(move || visible(ui) && lifecycle() != nsh_core::platform::Lifecycle::Background);
+    let fixtures_visible = computed(move || route.visible() && reminders::foreground());
     let fixtures_changed = bind_fixtures(fixtures_visible, store, Rc::clone(&runtime), clock);
     effect(move || {
         let is_active = active.get();
@@ -410,7 +421,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
             });
         });
     });
-    Some(store)
+    Some(route)
 }
 
 fn bind_fixtures(
@@ -505,19 +516,6 @@ fn install_reviewed_nba_provider(runtime: &iptv_runtime::Runtime) {
     }
 }
 
-/// Binds providers after the runtime has opened the service owner.
-pub(crate) fn bind_runtime(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) {
-    let Some(store) = store(ui) else { return };
-    install_reviewed_nba_provider(&runtime);
-    #[cfg(feature = "test-support")]
-    crate::test_support::sports_fixture::install_for_setup(&runtime);
-    store.configure_fixtures(
-        runtime.sports_fixture_provider_supported(),
-        runtime.sports_fixtures_enabled(),
-    );
-    reminders::bind(ui, runtime);
-}
-
 fn bind_clock(store: SportsStore, active: Memo<bool>, clock: Memo<i64>) -> Memo<i64> {
     effect(move || {
         if active.get() {
@@ -565,7 +563,7 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
-    use crate::stores::{shared::SharedCommand, window::FixtureStores};
+    use crate::stores::{guide::GuideHooks, shared::SharedCommand};
 
     #[test]
     fn an_open_sports_route_is_visible_only_in_landscape_with_a_catalog() {
@@ -573,16 +571,24 @@ mod tests {
         let _entered = runtime.enter();
         let (owner, ()) = nsh_core::element::create_root(|| {
             let owner = Owner::current();
-            let (player, _) = crate::root::player::build_player_store();
-            FixtureStores::default()
-                .with(player)
-                .with(crate::root::shared::build_shared_store())
-                .provide();
+            let shared = crate::root::shared::build_shared_store();
+            let chrome = crate::root::chrome::build_chrome_store(owner, shared.settings_facts());
+            let guide = GuideStore::new(
+                Rc::new(iptv_presentation::lists::ChannelList::new(0, Vec::new())),
+                GuideHooks::default(),
+            );
             let viewport = crate::kit::viewport::provide(Size::new(px(1280.0), px(720.0)));
             let window = Interval::new(0, 300).unwrap();
             let sports = SportsStore::new(Hooks::default(), 120, window, window);
-            provide_context(sports);
-            crate::root::shared::apply(owner, SharedCommand::SetLibraryCatalogShown(true));
+            let route = SportsRoute {
+                store: sports,
+                guide,
+                chrome,
+                shared,
+                eligible: computed(eligible),
+                index: signal(None),
+            };
+            shared.apply(SharedCommand::SetLibraryCatalogShown(true));
             let event = EventKey("generated-fixture".into());
             sports.publish(Some(Snapshot {
                 events: vec![iptv_core::sports::Event {
@@ -596,23 +602,23 @@ mod tests {
                 ..Snapshot::default()
             }));
             sports.show();
-            assert!(offered(owner) && visible(owner));
+            assert!(route.offered() && route.visible());
 
             viewport.set(Size::new(px(720.0), px(1280.0)));
-            assert!(!offered(owner));
-            assert!(!open_event(owner, &event));
-            assert!(search_matches(owner, "generated").is_empty());
-            assert!(!visible(owner));
-            assert!(!restore_preview(owner));
+            assert!(!route.offered());
+            assert!(!route.open_event(&event));
+            assert!(route.search_matches("generated").is_empty());
+            assert!(!route.visible());
+            assert!(!route.restore_preview());
 
             viewport.set(Size::new(px(1280.0), px(720.0)));
-            assert!(visible(owner));
-            crate::root::shared::apply(owner, SharedCommand::SetLibraryCatalogShown(false));
-            assert!(!offered(owner));
-            assert!(!open_event(owner, &event));
-            assert!(search_matches(owner, "generated").is_empty());
-            assert!(!visible(owner));
-            assert!(!restore_preview(owner));
+            assert!(route.visible());
+            shared.apply(SharedCommand::SetLibraryCatalogShown(false));
+            assert!(!route.offered());
+            assert!(!route.open_event(&event));
+            assert!(route.search_matches("generated").is_empty());
+            assert!(!route.visible());
+            assert!(!route.restore_preview());
         });
         owner.dispose();
     }

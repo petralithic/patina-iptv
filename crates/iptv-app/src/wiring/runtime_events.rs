@@ -1,5 +1,6 @@
 //! The shell's single application-event entry point.
 use crate::playback::player::TuneGroup;
+use crate::root::sports::ReminderNotifications;
 use iptv_core::guide::Schedule;
 use iptv_runtime::{RuntimeEvent, ScheduleCause};
 use nsh_core::prelude::batch;
@@ -146,7 +147,11 @@ pub(crate) fn apply(ui: nsh_core::prelude::Owner, event: RuntimeEvent) -> bool {
             crate::shell::startup_view::store_failed(ui, path, error)
         }
         RuntimeEvent::Notify(message) => crate::kit::toast::notify(crate::kit::i18n::tr(message)),
-        RuntimeEvent::SportsReminderDue(alarm) => crate::root::sports::deliver_reminder(ui, alarm),
+        RuntimeEvent::SportsReminderDue(alarm) => {
+            if let Some(notices) = ui.run(ReminderNotifications::current) {
+                notices.deliver(alarm);
+            }
+        }
         RuntimeEvent::GuideChanged => {
             crate::root::shared::apply(ui, crate::root::shared::SharedCommand::BumpGuidePages)
         }

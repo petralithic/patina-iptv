@@ -7,6 +7,7 @@ use iptv_nav::Action;
 use iptv_presentation::search::SearchAction;
 use nsh_core::prelude::*;
 
+use crate::root::sports::SportsRoute;
 use crate::stores::ports::BoxFuture;
 use crate::stores::search::{SearchHooks, SearchStore};
 use crate::stores::window::WindowSet;
@@ -107,9 +108,18 @@ pub(crate) fn hooks(ui: nsh_core::prelude::Owner) -> SearchHooks {
             );
             crate::root::panels::show_playing(ui);
         }),
-        sports_offered: Rc::new(move || crate::root::sports::offered(ui)),
-        sports_matches: Rc::new(move |query| crate::root::sports::search_matches(ui, query)),
-        open_sports_event: Rc::new(move |event| crate::root::sports::open_event(ui, event)),
+        sports_offered: Rc::new(move || {
+            ui.run(SportsRoute::current)
+                .is_some_and(SportsRoute::offered)
+        }),
+        sports_matches: Rc::new(move |query| {
+            ui.run(SportsRoute::current)
+                .map_or_else(Vec::new, |route| route.search_matches(query))
+        }),
+        open_sports_event: Rc::new(move |event| {
+            ui.run(SportsRoute::current)
+                .is_some_and(|route| route.open_event(event))
+        }),
         open_description: Rc::new(move |origin| {
             crate::root::menu::open_description(ui, origin);
         }),

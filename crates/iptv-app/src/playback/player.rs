@@ -37,6 +37,7 @@ use nsh_core::prelude::*;
 
 use crate::playback::seek;
 use crate::root::live_tune::{admit_and_reserve_for_play, admitted as live_admitted, live_target};
+use crate::root::sports_tune::SportsTuning;
 use crate::wiring::runtime_owner::runtime;
 use crate::{Playback, ViewMode};
 use iptv_core::guide::Schedule;
@@ -1069,9 +1070,10 @@ pub(crate) fn reauthorize(ui: Owner, surface: usize, reason: Reauthorization) {
         && let Some(attempt) = airing::attempt(stream, stream.health.get_untracked().session())
     {
         if let Some(owner) = stream.viewing_owner()
-            && !crate::root::sports_tune::staged_on_main(ui)
+            && let Some(tuning) = ui.run(SportsTuning::current)
+            && !tuning.staged_on_main()
         {
-            crate::root::sports_tune::retry(ui, &owner, surface, attempt.choice, attempt.playback);
+            tuning.retry(&owner, surface, attempt.choice, attempt.playback);
         }
         return;
     }

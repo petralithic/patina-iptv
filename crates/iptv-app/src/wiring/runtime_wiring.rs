@@ -1,5 +1,6 @@
 //! Wires application startup, runtime events, explicit shutdown and foreground lifecycle.
 
+use crate::root::sports::SportsRoute;
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use nsh_core::element::create_root;
@@ -107,7 +108,11 @@ pub(crate) fn start(ui: Owner, diagnostics: StorageGuard, startup_pending: Signa
         });
     }
     runtime().start_services();
-    crate::root::sports::bind_runtime(ui, Rc::clone(&shutdown.runtime));
+    ui.run(|| {
+        if let Some(route) = SportsRoute::current() {
+            route.bind_runtime(Rc::clone(&shutdown.runtime));
+        }
+    });
     crate::root::recordings::bind(ui);
 
     // On engine exit, run explicit shutdown while the reactive graph is still

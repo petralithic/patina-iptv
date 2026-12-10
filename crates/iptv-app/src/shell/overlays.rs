@@ -9,6 +9,7 @@
 //! (`ui_layers` mounts them bottom to top). Key routing
 //! (`input::context`) and Back (`go_back`) use that same topmost query.
 
+use crate::root::sports::SportsRoute;
 use nsh_core::prelude::Owner;
 
 pub(crate) use crate::kit::overlay::Overlay;
@@ -37,9 +38,9 @@ impl Overlay {
                 .is_some_and(|store| store.is_open()),
             Overlay::Wizard => {
                 let exploring = owner
-                    .run(crate::stores::sports::SportsStore::current)
-                    .is_some_and(crate::stores::sports::SportsStore::exploring);
-                !(exploring && Overlay::Sports.is_open(owner))
+                    .run(SportsRoute::current)
+                    .is_some_and(SportsRoute::exploring);
+                !exploring
                     && owner
                         .run(WindowSet::lookup)
                         .main(|main| main.wizard)
@@ -99,7 +100,9 @@ impl Overlay {
                 crate::root::menu::is_menu_open(owner)
                     && !crate::root::menu::is_playlist_popup_open(owner)
             }
-            Overlay::Sports => crate::root::sports::visible(owner),
+            Overlay::Sports => owner
+                .run(SportsRoute::current)
+                .is_some_and(SportsRoute::visible),
             Overlay::Search => crate::root::search::is_open(owner),
             Overlay::ChannelPicker => crate::root::multiview::picker_is_open(owner),
             Overlay::ChannelList => crate::root::channels_list::is_open(owner),

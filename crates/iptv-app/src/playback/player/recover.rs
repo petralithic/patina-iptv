@@ -5,6 +5,7 @@
 //! comes due while the Android app is away waits for its return
 //! ([`resume`]); a catch-up program reopens where it was.
 
+use crate::root::sports_tune::SportsTuning;
 use std::time::Duration;
 
 use iptv_core::playback::{ErrorKind, PlayerState};
@@ -89,7 +90,11 @@ fn run_retry(ui: Owner, stream: Stream, surface: usize, retry: Retry) {
             );
             return;
         }
-        if surface == 0 && crate::root::sports_tune::staged_on_main(ui) {
+        if surface == 0
+            && ui
+                .run(SportsTuning::current)
+                .is_some_and(|tuning| tuning.staged_on_main())
+        {
             return;
         }
         if surface == 0 {
@@ -268,8 +273,9 @@ pub fn retry_surface(ui: nsh_core::prelude::Owner, surface: usize) {
         && let Some(attempt) =
             super::airing::attempt(stream, stream.health.get_untracked().session())
         && let Some(owner) = stream.viewing_owner()
+        && let Some(tuning) = ui.run(SportsTuning::current)
     {
-        crate::root::sports_tune::retry(ui, &owner, surface, attempt.choice, attempt.playback);
+        tuning.retry(&owner, surface, attempt.choice, attempt.playback);
         return;
     }
     if stream.health.with_untracked(|h| {
