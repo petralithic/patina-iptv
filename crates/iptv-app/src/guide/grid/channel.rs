@@ -224,6 +224,8 @@ pub(super) fn cell(
                 .top(px(0.0))
                 .bottom(px(0.0))
                 .w(move || size.px(crate::kit::reorder_drag::GRIP_COLUMN))
+                .items_center()
+                .justify_center()
                 .cursor(Cursor::Grab)
                 .child(crate::kit::reorder_drag::grip(size))
         }))
