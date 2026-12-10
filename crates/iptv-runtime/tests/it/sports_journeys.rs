@@ -1442,8 +1442,8 @@ fn fixture_retrieval_rechecks_the_stored_listing_and_fresh_schedule() {
     let airing_start = kickoff - 12 * 60;
     let airing_end = NOW + 2 * HOUR;
     let now = kickoff + 60;
-    let title = "Copperville @ Brine County";
-    let filler = "Next Game: Copperville @ Brine County";
+    let title = "Copperville @ Brine County Main Court";
+    let filler = "Arena Next Game: Copperville @ Brine County";
     app.publish(
         &[
             (ARENA[0], airing_start, Some(airing_end), title),

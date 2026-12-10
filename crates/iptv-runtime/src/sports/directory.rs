@@ -6,7 +6,7 @@ use iptv_core::sports::{
 use iptv_epg::Broadcast;
 
 pub(super) const OTHER: &str = "other-sports";
-pub(super) const MATCH_SEPARATORS: &[&str] = &[" at ", " versus ", " vs ", " v "];
+pub(super) const MATCH_SEPARATORS: &[&str] = &[" at ", " versus ", " vs ", " v ", " c "];
 
 /// Stable grid extents keep changes to a broadcast's actual finish out of cell geometry.
 pub(super) fn nominal_interval(league_key: &LeagueKey, kickoff: i64) -> Option<Interval> {
@@ -260,7 +260,7 @@ pub(super) fn parse(title: &str, category: &str, broadcast: Broadcast) -> Option
     let title = fold_matchup(title);
     let category = iptv_search::fold(category);
     let (league, body) = league_and_body(strip_title_markers(&title), &category)?;
-    let kind = airing_kind(&title, broadcast);
+    let kind = listing_kind(&title, &category, broadcast);
     let body = strip_title_markers(body);
     let pair = MATCH_SEPARATORS.iter().find_map(|&separator| {
         let (left, right) = body.split_once(separator)?;
@@ -301,11 +301,35 @@ pub(super) fn strip_title_markers(mut title: &str) -> &str {
     title
 }
 
-pub(super) fn airing_kind(title: &str, broadcast: Broadcast) -> AiringKind {
+pub(super) fn listing_kind(title: &str, category: &str, broadcast: Broadcast) -> AiringKind {
+    match airing_kind(category, Broadcast::Unknown) {
+        kind @ (AiringKind::Replay | AiringKind::Studio | AiringKind::Placeholder) => kind,
+        _ => airing_kind(title, broadcast),
+    }
+}
+
+fn has_phrase(title: &str, phrase: &str) -> bool {
+    title.match_indices(phrase).any(|(start, _)| {
+        let end = start + phrase.len();
+        (start == 0 || title.as_bytes()[start - 1] == b' ')
+            && (end == title.len() || title.as_bytes()[end] == b' ')
+    })
+}
+
+fn airing_kind(title: &str, broadcast: Broadcast) -> AiringKind {
     if broadcast == Broadcast::PreviouslyShown
         || has_word(
             title,
-            &["replay", "repeat", "encore", "classic", "tape", "delayed"],
+            &[
+                "replay",
+                "repeat",
+                "encore",
+                "classic",
+                "tape",
+                "delayed",
+                "rebroadcast",
+                "rerun",
+            ],
         )
     {
         AiringKind::Replay
@@ -326,9 +350,24 @@ pub(super) fn airing_kind(title: &str, broadcast: Broadcast) -> AiringKind {
             "roundup",
             "discussion",
             "review",
+            "gameday",
+            "news",
+            "watchalong",
+            "warmup",
         ],
-    ) || title.contains("pre game")
-        || title.contains("post game")
+    ) || [
+        "pre game",
+        "post game",
+        "pre match",
+        "post match",
+        "in game",
+        "goals show",
+        "press conference",
+        "watch along",
+        "warm up",
+    ]
+    .iter()
+    .any(|phrase| has_phrase(title, phrase))
     {
         AiringKind::Studio
     } else if [
@@ -345,12 +384,8 @@ pub(super) fn airing_kind(title: &str, broadcast: Broadcast) -> AiringKind {
         "no program",
     ]
     .iter()
-    .any(|prefix| {
-        title == *prefix
-            || title
-                .strip_prefix(prefix)
-                .is_some_and(|rest| rest.starts_with(' '))
-    }) || title == "tba"
+    .any(|phrase| has_phrase(title, phrase))
+        || title == "tba"
     {
         AiringKind::Placeholder
     } else if broadcast == Broadcast::Live || title.starts_with("live ") || title.ends_with(" live")

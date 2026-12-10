@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const EARLY_SECONDS: i64 = 90 * 60;
 const LATE_SECONDS: i64 = 30 * 60;
+const MAX_AFFIX_WORDS: usize = 4;
 
 struct Scheduled<'a> {
     record: &'a FixtureRecord,
@@ -78,7 +79,7 @@ impl<'a> Retrieval<'a> {
             && has_matchup_delimiter(title)
             && Matchup::new(title, category)
                 .pairs()
-                .any(|(first, second)| self.pair(first, second).next().is_some())
+                .any(|(first, second)| !self.pair(first, second).is_empty())
     }
 
     pub(super) fn find(&self, title: &str, category: &str, station: &str, start: i64) -> Match<'a> {
@@ -99,7 +100,10 @@ impl<'a> Retrieval<'a> {
                     || [channel_gender, title_gender]
                         .into_iter()
                         .flatten()
-                        .any(|hint| matches!(key, "ncaab" | "ncaawb") && hint != key)
+                        .any(|hint| {
+                            (matches!(key, "ncaab" | "ncaawb") && hint != key)
+                                || (key == "ncaah" && hint == "ncaawb")
+                        })
                     || !(game.kickoff.saturating_sub(EARLY_SECONDS)
                         ..=game.kickoff.saturating_add(LATE_SECONDS))
                         .contains(&start)
@@ -127,29 +131,61 @@ impl<'a> Retrieval<'a> {
         }
     }
 
-    fn pair<'b>(
-        &'b self,
-        first: &'b str,
-        second: &'b str,
-    ) -> impl Iterator<Item = &'b Scheduled<'a>> {
-        self.by_name
-            .get(first)
-            .into_iter()
-            .flatten()
-            .map(|index| &self.schedule[*index])
-            .filter(move |game| {
-                // A surface shared by both participants cannot distinguish them.
-                let [left, right] = &game.names;
-                first != second
-                    && ((left.contains(first)
-                        && !right.contains(first)
-                        && right.contains(second)
-                        && !left.contains(second))
-                        || (right.contains(first)
-                            && !left.contains(first)
-                            && left.contains(second)
-                            && !right.contains(second)))
-            })
+    fn side_names<'b>(&self, side: &'b str) -> Vec<&'b str> {
+        if self.by_name.contains_key(side) {
+            return vec![side];
+        }
+        let mut starts = vec![0];
+        starts.extend(side.match_indices(' ').map(|(at, _)| at + 1));
+        starts.push(side.len() + 1);
+        let words = starts.len() - 1;
+        for omitted in 1..=MAX_AFFIX_WORDS.min(words.saturating_sub(1)) {
+            let mut names = Vec::new();
+            for prefix in 0..=omitted {
+                let suffix = omitted - prefix;
+                let name = &side[starts[prefix]..starts[words - suffix] - 1];
+                // Single-letter and two-letter tokens are too weak when
+                // surrounded by other text. Exact short names still work.
+                if name.chars().count() >= 3 && self.by_name.contains_key(name) {
+                    names.push(name);
+                }
+            }
+            if !names.is_empty() {
+                // Use the longest distinct name(s) on this side. A shorter
+                // mascot within a school name cannot pick a different team.
+                return names;
+            }
+        }
+        Vec::new()
+    }
+
+    fn pair<'b>(&'b self, first: &str, second: &str) -> Vec<&'b Scheduled<'a>> {
+        let first = self.side_names(first);
+        if first.is_empty() {
+            return Vec::new();
+        }
+        let second = self.side_names(second);
+        let mut candidates = Vec::new();
+        for first in first {
+            for &second in &second {
+                if first == second {
+                    continue;
+                }
+                // Each side must distinguish its team from the opponent.
+                candidates.extend(self.by_name[first].iter().filter_map(|index| {
+                    let game = &self.schedule[*index];
+                    let [left, right] = &game.names;
+                    let distinct = |a: &BTreeSet<String>, b: &BTreeSet<String>| {
+                        a.contains(first)
+                            && !b.contains(first)
+                            && b.contains(second)
+                            && !a.contains(second)
+                    };
+                    (distinct(left, right) || distinct(right, left)).then_some(game)
+                }));
+            }
+        }
+        candidates
     }
 }
 
@@ -212,7 +248,7 @@ impl Matchup {
 fn has_matchup_delimiter(title: &str) -> bool {
     title.contains(['@', ':', '–', '—'])
         || title.split_whitespace().any(|word| {
-            ["at", "versus", "vs", "vs.", "v", "-"]
+            ["at", "versus", "vs", "vs.", "v", "c.", "-"]
                 .iter()
                 .any(|separator| word.eq_ignore_ascii_case(separator))
         })
