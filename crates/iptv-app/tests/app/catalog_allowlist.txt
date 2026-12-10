@@ -11,7 +11,6 @@
 
 [not-shown]
 # Assistant diagnostics for the CLI, native keyring label and wire protocol literals.
-iptv-app/src/host/assistant.rs	Patina
 iptv-app/src/host/native/assistant_cli.rs	Profile schema v{}: {} rules. Fixture backtesting is pending.
 iptv-app/src/host/native/credential_key/assistant.rs	Patina assistant API key
 iptv-runtime/src/assistant.rs	Enter a valid model API key.

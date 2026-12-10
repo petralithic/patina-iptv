@@ -54,6 +54,7 @@ struct RuleStats {
 #[derive(Default)]
 pub(crate) struct Redactor {
     terms: HashSet<Secret>,
+    path_numbers: HashSet<Secret>,
     bytes: usize,
     incomplete: bool,
 }
@@ -202,11 +203,8 @@ impl Redactor {
                         properties,
                     } => {
                         self.address(&url);
-                        for (_, value) in headers.into_iter().chain(properties) {
-                            self.secret(&value);
-                            if let Some((_, credential)) = value.split_once(' ') {
-                                self.secret(credential);
-                            }
+                        for (name, value) in headers.into_iter().chain(properties) {
+                            self.header(&name, &value);
                         }
                     }
                     StreamLocator::Stalker { cmd, .. } => {
@@ -232,6 +230,10 @@ impl Redactor {
     }
 
     fn secret(&mut self, value: &str) {
+        self.remember(value, false);
+    }
+
+    fn remember(&mut self, value: &str, standalone_number: bool) {
         const MAX_DICTIONARY_BYTES: usize = 8 * 1024 * 1024;
         const MAX_TERMS: usize = 200_000;
         // A complete value longer than any export field cannot occur in it.
@@ -239,16 +241,47 @@ impl Redactor {
         if value.is_empty() || value.len() > MAX_TRANSCRIPT_BYTES || self.incomplete {
             return;
         }
+        let count = self.terms.len() + self.path_numbers.len();
+        let terms = if standalone_number {
+            &mut self.path_numbers
+        } else {
+            &mut self.terms
+        };
         let value = Secret::new(value.to_lowercase());
-        if self.terms.contains(&value) {
+        if terms.contains(&value) {
             return;
         }
         self.bytes += value.expose().len();
-        if self.bytes > MAX_DICTIONARY_BYTES || self.terms.len() >= MAX_TERMS {
+        if self.bytes > MAX_DICTIONARY_BYTES || count >= MAX_TERMS {
             self.incomplete = true;
             return;
         }
-        self.terms.insert(value);
+        terms.insert(value);
+    }
+
+    fn header(&mut self, name: &str, value: &str) {
+        self.secret(value);
+        if let Some((_, credential)) = value.split_once(' ') {
+            self.secret(credential);
+        }
+        for part in value.split_whitespace().filter(|part| part.contains("://")) {
+            self.address(part);
+            let trimmed = part.trim_matches(['(', ')', '<', '>', '"', '\'', ',', ';']);
+            if trimmed != part {
+                self.address(trimmed);
+            }
+        }
+        if ["cookie", "set-cookie", "http-cookie"]
+            .iter()
+            .any(|cookie| name.eq_ignore_ascii_case(cookie))
+        {
+            for (_, value) in value.split(';').filter_map(|part| part.split_once('=')) {
+                let value = value.trim().trim_matches('"');
+                self.address(value);
+                #[cfg(feature = "native")]
+                self.url_component(value);
+            }
+        }
     }
 
     fn address(&mut self, value: &str) {
@@ -265,9 +298,12 @@ impl Redactor {
             if let Some(segments) = url.path_segments() {
                 let mut segments = segments.enumerate().peekable();
                 while let Some((position, segment)) = segments.next() {
-                    if (position == 0 && ordinary_route(segment))
-                        || (segments.peek().is_none() && ordinary_stream_filename(segment))
-                    {
+                    let last = segments.peek().is_none();
+                    if position == 0 && !last && ordinary_route(segment) {
+                        continue;
+                    }
+                    if last && let Some(number) = terminal_stream_number(segment) {
+                        self.remember(number, true);
                         continue;
                     }
                     self.url_component(segment);
@@ -305,6 +341,13 @@ impl Redactor {
             .terms
             .iter()
             .any(|secret| normalized.contains(secret.expose()))
+            || text
+                .split(|c: char| !c.is_alphanumeric() && c != ':')
+                .any(|word| {
+                    !word.is_empty()
+                        && word.bytes().all(|byte| byte.is_ascii_digit())
+                        && self.path_numbers.contains(&Secret::new(word))
+                })
         {
             return None;
         }
@@ -352,14 +395,15 @@ fn ordinary_route(segment: &str) -> bool {
 }
 
 #[cfg(feature = "native")]
-fn ordinary_stream_filename(segment: &str) -> bool {
+fn terminal_stream_number(segment: &str) -> Option<&str> {
     let name = segment
         .split_once('.')
         .filter(|(_, extension)| matches!(*extension, "m3u8" | "ts" | "mp4" | "mpd"))
         .map_or(segment, |(name, _)| name);
-    // A small terminal stream ID is navigation metadata. Explicit secrets
-    // and query parameters remain redacted even if they look like this ID.
-    !name.is_empty() && name.len() <= 9 && name.bytes().all(|byte| byte.is_ascii_digit())
+    // A small terminal number can be a credential or a stream ID. Match it as
+    // a whole token so an ID of 1 does not suppress a listing at 18:00.
+    (!name.is_empty() && name.len() <= 9 && name.bytes().all(|byte| byte.is_ascii_digit()))
+        .then_some(name)
 }
 
 fn sensitive_token(token: &str) -> bool {
@@ -492,7 +536,17 @@ mod tests {
         let private = channel(
             "Foxes",
             "live/encoded%20phrase/1.ts",
-            vec![("Authorization".into(), "Bearer synthetic passphrase".into())],
+            vec![
+                ("Authorization".into(), "Bearer synthetic passphrase".into()),
+                (
+                    "Cookie".into(),
+                    "SID=syntheticlocator; preference=blue".into(),
+                ),
+                (
+                    "Referer".into(),
+                    "https://aux.example.test/live/header%20locator/3.ts".into(),
+                ),
+            ],
         );
         let other = channel("Rooks", "live/2.ts", vec![]);
         store
@@ -522,6 +576,9 @@ mod tests {
             airings: vec![
                 fixture("Show synthetic passphrase at 18:00"),
                 fixture("Show encoded phrase at 18:00"),
+                fixture("Show syntheticlocator at 18:00"),
+                fixture("Show header locator at 18:00"),
+                fixture("Show code 1 before 18:00"),
                 fixture("Rooks vs Owls live at 18:00"),
             ],
             channels: Vec::new(),
@@ -530,7 +587,13 @@ mod tests {
             follows: Vec::new(),
         };
         let redactor = Redactor::from_catalog(&store).unwrap();
-        for prompt in ["Use synthetic passphrase", "Use encoded phrase"] {
+        for prompt in [
+            "Use synthetic passphrase",
+            "Use encoded phrase",
+            "Use syntheticlocator",
+            "Use header locator",
+            "Use 1, please",
+        ] {
             assert!(matches!(
                 redactor.prompt(prompt),
                 Err(AssistantError::Redacted)
