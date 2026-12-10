@@ -20,7 +20,7 @@ use tokio::sync::watch;
 
 use crate::model::{EMBY_SIGN_IN, EMBY_UNREACHABLE};
 use crate::network;
-use crate::store_service::Services;
+use crate::store_service::{ProgressSource, Services};
 use crate::{Error, Runtime};
 
 const PAGE_SIZE: u32 = 200;
@@ -541,18 +541,8 @@ impl Sessions {
         let incarnation = incarnation.to_owned();
         state.schedule(services, async move {
             let source = iptv_library::SourceId(source);
-            let current = work
-                .read(move |store| {
-                    let current = match store.source_incarnation(source) {
-                        Ok(current) => current == incarnation,
-                        Err(iptv_store_sqlite::StoreError::SourceNotFound(_)) => false,
-                        Err(error) => return Err(error),
-                    };
-                    Ok((current, current && store.source_policy(source)?.enabled))
-                })
-                .await;
-            let pending = match current {
-                Ok((true, true)) => {
+            let pending = match work.vod().progress_source(source, incarnation).await {
+                Ok(ProgressSource::Enabled) => {
                     let account = Account {
                         api,
                         user: &user,
@@ -560,8 +550,8 @@ impl Sessions {
                     };
                     Reporter::finish(&account, &net, report, &[0]).await
                 }
-                Ok((false, _)) => TerminalResult::Rejected,
-                Ok((true, false)) | Err(_) => TerminalResult::Retry(report),
+                Ok(ProgressSource::Replaced) => TerminalResult::Rejected,
+                Ok(ProgressSource::Disabled) | Err(_) => TerminalResult::Retry(report),
             };
             completion.record(pending);
         });
