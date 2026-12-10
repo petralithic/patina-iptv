@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use iptv_presentation::browse::{Columns, Outcome};
+use iptv_presentation::browse::{Columns, Outcome, RailItem};
 use iptv_presentation::browse_playback::{BrowsePlayback, Effect as BrowseEffect, PanAnchor};
 use iptv_presentation::guide::{Focus, Pane};
 use iptv_presentation::lists::{ChannelList, ListView};
@@ -17,6 +17,7 @@ fn hooks(owner: Owner) -> GuideHooks {
     GuideHooks {
         rail_items: Rc::new(move || crate::guide::lists::rail(owner)),
         tap_rail: Rc::new(move |index| crate::guide::lists::tap_rail(owner, index)),
+        open_sports: Rc::new(move || crate::guide::lists::open(owner, RailItem::Sports)),
         guide_header: Rc::new(guide_header_now),
         surface_bg: Rc::new(move |color| crate::root::chrome::surface(owner, color)),
         overlay_alpha_setting: Rc::new(move || {
@@ -67,7 +68,7 @@ fn hooks(owner: Owner) -> GuideHooks {
         open_menu: Rc::new(move || crate::wiring::navigation::open_menu(owner)),
         key_stats: Rc::new(move || crate::root::chrome::stats(owner)),
         open_groups: Rc::new(move || crate::guide::lists::open_groups(owner)),
-        open_rail: Rc::new(move || crate::guide::lists::open_rail(owner)),
+        open_rail: Rc::new(move || crate::guide::lists::open_rail(owner, None)),
         show_channel_logos: Rc::new(move || show_channel_logos(owner)),
         show_channel_numbers: Rc::new(move || {
             crate::wiring::settings_wiring::read(owner);
@@ -150,7 +151,7 @@ pub(crate) fn channel_logo(owner: Owner, channel: Option<usize>) -> String {
 
 /// The header in the window now (reactive): the guide's scale and the
 /// viewer's text size decide the layout and how tall the header is.
-fn guide_header_now() -> crate::kit::layout::GuideHeader {
+pub(crate) fn guide_header_now() -> crate::kit::layout::GuideHeader {
     crate::guide::panels::guide_header_for(crate::wiring::settings::text_factor())
 }
 

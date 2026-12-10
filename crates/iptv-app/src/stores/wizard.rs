@@ -60,6 +60,8 @@ pub(crate) struct WizardHooks {
     pub(crate) restore_availability: Rc<dyn Fn() -> (bool, bool)>,
     pub(crate) request_restore: Rc<dyn Fn()>,
     pub(crate) request_sync: Rc<dyn Fn()>,
+    pub(crate) sports_available: Rc<dyn Fn() -> bool>,
+    pub(crate) explore_sports: Rc<dyn Fn()>,
     pub(crate) on_playlist_added: Rc<dyn Fn(Option<iptv_core::vod::Kind>)>,
     pub(crate) ask_before_leaving: Rc<dyn Fn() -> bool>,
 }
@@ -205,7 +207,8 @@ impl WizardStore {
         self.open_with(
             Wizard::first_run()
                 .with_restore(restore_available)
-                .with_sync(crate::host::HAS_WORKERS),
+                .with_sync(crate::host::HAS_WORKERS)
+                .with_sports((self.hooks().sports_available)()),
         );
     }
 
@@ -253,6 +256,17 @@ impl WizardStore {
                 open.wizard.set_restore(restore);
                 open.wizard.set_files(files);
             }
+        });
+    }
+
+    pub(crate) fn refresh_sports_availability(&self) {
+        let available = (self.hooks().sports_available)();
+        untracked(|| {
+            self.open.update(|open| {
+                if let Some(open) = open {
+                    open.wizard.set_sports(available);
+                }
+            });
         });
     }
 
@@ -321,6 +335,7 @@ impl WizardStore {
                 }
             }
             WizardEffect::RestoreBackup => (self.hooks().request_restore)(),
+            WizardEffect::ExploreSports => (self.hooks().explore_sports)(),
             WizardEffect::EditField { field } => {
                 self.open.update(|w| {
                     if let Some(open) = w {
@@ -502,6 +517,10 @@ impl WizardStore {
 
     pub(crate) fn can_restore(&self) -> bool {
         self.read(Wizard::can_restore).unwrap_or(false)
+    }
+
+    pub(crate) fn can_explore_sports(&self) -> bool {
+        self.read(Wizard::can_explore_sports).unwrap_or(false)
     }
 
     pub(crate) fn can_sync(&self) -> bool {
@@ -730,6 +749,8 @@ mod tests {
                     s3.restore_requested.set(s3.restore_requested.get() + 1);
                 }),
                 request_sync: Rc::new(|| {}),
+                sports_available: Rc::new(|| false),
+                explore_sports: Rc::new(|| {}),
                 on_playlist_added: Rc::new(move |_| {
                     s4.playlist_added.set(s4.playlist_added.get() + 1);
                 }),

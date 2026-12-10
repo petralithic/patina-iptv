@@ -1,0 +1,548 @@
+//! Bounded, coherent sports evidence reads over the effective guide.
+use super::{Result, digest, scope};
+use crate::epg::{PROGRAM_EXPLICIT_END, program_broadcast};
+use crate::{Store, StoreError};
+use iptv_epg::FeedId;
+use iptv_library::SourceId;
+use iptv_library::inspection::{
+    CandidateRef, ChannelRef, InspectionError, Query, SportsAiring, SportsChannel, SportsDismissal,
+    SportsEvidence, SportsPreference, TimeWindow,
+};
+use iptv_providers::ContentId;
+use rusqlite::{params, params_from_iter, types::Value};
+use std::collections::BTreeMap;
+
+const MAX_CHANNELS: usize = 12_000;
+const MAX_AIRINGS: usize = 18_000;
+const MAX_CHANNEL_PROGRAMS: usize = 4_096;
+const MAX_TITLE: usize = 512;
+/// One day lets a regular daily guide refresh replace evidence before it expires.
+pub const GUIDE_FRESH_SECONDS: i64 = 36 * 3_600;
+const MAX_PREFERENCES: u32 = 256;
+
+struct SelectedChannel {
+    key: ChannelRef,
+    name: String,
+    station_name: Option<String>,
+    epg_id: Option<String>,
+    epg_name: Option<String>,
+}
+
+impl Store {
+    /// Reads Sports candidates in one database snapshot on the analysis lane.
+    pub fn sports_evidence(
+        &self,
+        query: &Query,
+        window: TimeWindow,
+        now: i64,
+        channel: Option<&ChannelRef>,
+        retain: impl Fn(&str, &str) -> bool,
+    ) -> Result<SportsEvidence> {
+        if !window.valid()
+            || !query.text.is_empty()
+            || query.cursor.is_some()
+            || query.include_hidden
+        {
+            return Ok(Err(InspectionError::InvalidRequest));
+        }
+        // Retained history before the window cannot affect these listings,
+        // except for the last programme that starts at or before its edge.
+        let program_query = format!(
+            "SELECT p.start, p.stop, substr(p.title,1,?6), substr(p.category,1,?6),
+                    p.flags, length(p.title)
+             FROM epg_bindings b JOIN epg_programs p ON p.channel_id=b.epg_channel_id
+             WHERE b.source_id=?1 AND b.channel_key=?4 AND p.stop>?2 AND p.start<?3
+               AND {}
+             ORDER BY p.start LIMIT ?5",
+            crate::epg_window::seek("b.epg_channel_id")
+        );
+        self.read_snapshot(|store| {
+            let mut ids = match scope(store, query)? {
+                Ok(value) => value,
+                Err(error) => return Ok(Err(error)),
+            };
+            if let Some(channel) = channel {
+                if !ids.contains(&channel.source) {
+                    return Ok(Err(InspectionError::InvalidRequest));
+                }
+                ids.retain(|source| *source == channel.source);
+            }
+            let mut output = SportsEvidence {
+                airings: Vec::new(),
+                channels: Vec::new(),
+                complete: true,
+                stale: false,
+                follows: if channel.is_none() {
+                    store.sports_follows()?
+                } else {
+                    Vec::new()
+                },
+            };
+            let mut channels_examined = 0;
+            let mut eligible = false;
+            for source in ids {
+                let remaining = MAX_CHANNELS - channels_examined;
+                if remaining == 0 || output.airings.len() == MAX_AIRINGS {
+                    output.complete = false;
+                    break;
+                }
+                let selected = store.sports_channels(source, channel, remaining + 1)?;
+                let (source_name, incarnation): (String, String) = store.conn.query_row(
+                    "SELECT s.name, r.incarnation FROM sources s
+                     JOIN guide_revisions r ON r.source_id=s.id WHERE s.id=?1",
+                    [source.0],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+                let mut builder = Collect {
+                    store,
+                    window,
+                    now,
+                    source,
+                    incarnation,
+                    source_name,
+                    feeds: BTreeMap::new(),
+                    hard_blocks: store.guide_blocks(source)?,
+                    output: &mut output,
+                    retain: &retain,
+                    program_query: &program_query,
+                    eligible: &mut eligible,
+                };
+                let limited = selected.len() > remaining;
+                for selected in selected.into_iter().take(remaining) {
+                    channels_examined += 1;
+                    if builder.output.airings.len() == MAX_AIRINGS {
+                        builder.output.complete = false;
+                        break;
+                    }
+                    builder.channel(selected)?;
+                }
+                if limited {
+                    output.complete = false;
+                    break;
+                }
+            }
+            output.complete &= eligible;
+            Ok(Ok(output))
+        })
+    }
+
+    fn sports_channels(
+        &self,
+        source: SourceId,
+        channel: Option<&ChannelRef>,
+        limit: usize,
+    ) -> crate::Result<Vec<SelectedChannel>> {
+        let mut args = vec![
+            Value::Integer(source.0),
+            Value::Text(
+                channel
+                    .map_or("", |channel| channel.content.as_str())
+                    .to_owned(),
+            ),
+            Value::Integer(limit as i64),
+        ];
+        let allowed = self.inspection_live_filter("ch", "o", &mut args);
+        let requested = if channel.is_some() {
+            "ch.id=?2"
+        } else {
+            "?2=''"
+        };
+        let mut statement = self.conn.prepare_cached(&format!(
+            "SELECT ch.id, substr(COALESCE(o.custom_name, ch.name), 1, 512),
+                    CASE WHEN length(ch.name)<=512 THEN ch.name END,
+                    CASE WHEN length(ch.epg_id)<=512 THEN ch.epg_id END,
+                    CASE WHEN length(ch.epg_name)<=512 THEN ch.epg_name END
+             FROM channels ch LEFT JOIN channel_overlays o
+                  ON o.source_id=ch.source_id AND o.channel_id=ch.id
+             WHERE ch.source_id=?1 AND {requested}
+                   AND COALESCE(o.hidden,0)=0 AND ({allowed})
+             ORDER BY ch.id LIMIT ?3"
+        ))?;
+        let rows = statement.query_map(params_from_iter(args), |row| {
+            Ok(SelectedChannel {
+                key: ChannelRef {
+                    source,
+                    content: ContentId::from_stored(row.get::<_, String>(0)?),
+                },
+                name: row.get(1)?,
+                station_name: row.get(2)?,
+                epg_id: row.get(3)?,
+                epg_name: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn sports_follows(&self) -> crate::Result<Vec<SportsPreference>> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT kind, follow_key FROM sports_follows ORDER BY kind, follow_key LIMIT ?1",
+        )?;
+        let rows = statement.query_map([MAX_PREFERENCES], |row| {
+            let key = row.get(1)?;
+            Ok(if row.get_ref(0)?.as_str()? == "league" {
+                SportsPreference::League(key)
+            } else {
+                SportsPreference::Team(key)
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Inserts or deletes one durable follow on the writer lane.
+    pub fn set_sports_follow(
+        &mut self,
+        follow: &SportsPreference,
+        enabled: bool,
+    ) -> crate::Result<Vec<SportsPreference>> {
+        let (kind, key) = match follow {
+            SportsPreference::League(key) => ("league", key),
+            SportsPreference::Team(key) => ("team", key),
+        };
+        if key.is_empty()
+            || key.len() > 160
+            || key
+                .bytes()
+                .any(|byte| !byte.is_ascii_alphanumeric() && !b"-:_.".contains(&byte))
+        {
+            return Err(StoreError::InvalidData("invalid sports follow key".into()));
+        }
+        let tx = self.conn.transaction()?;
+        if enabled {
+            let count: u32 =
+                tx.query_row("SELECT COUNT(*) FROM sports_follows", [], |row| row.get(0))?;
+            if count >= MAX_PREFERENCES
+                && !tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sports_follows WHERE kind=?1 AND follow_key=?2)",
+                    params![kind, key],
+                    |row| row.get::<_, bool>(0),
+                )?
+            {
+                return Err(StoreError::InvalidData("too many sports follows".into()));
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO sports_follows VALUES (?1,?2)",
+                params![kind, key],
+            )?;
+        } else {
+            tx.execute(
+                "DELETE FROM sports_follows WHERE kind=?1 AND follow_key=?2",
+                params![kind, key],
+            )?;
+        }
+        tx.commit()?;
+        self.sports_follows()
+    }
+
+    pub fn sports_dismissed(&self, dismissal: &SportsDismissal) -> crate::Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sports_dismissals WHERE source_id=?1 AND source_incarnation=?2
+                            AND event_key=?3 AND channel_id=?4 AND airing_revision=?5)",
+            params![dismissal.channel.source.0, dismissal.source_incarnation, dismissal.event,
+                dismissal.channel.content.as_str(), dismissal.revision],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Records a correction only if its original source still exists unchanged.
+    pub fn dismiss_sports_airing(&mut self, dismissal: &SportsDismissal) -> crate::Result<bool> {
+        let source = dismissal.channel.source;
+        let policy = match self.source_policy(source) {
+            Ok(policy) => policy,
+            Err(StoreError::SourceNotFound(_)) => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        if !policy.enabled || self.source_incarnation(source)? != dismissal.source_incarnation {
+            return Ok(false);
+        }
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT OR IGNORE INTO sports_dismissals VALUES (?1,?2,?3,?4,?5)",
+            params![
+                dismissal.channel.source.0,
+                dismissal.source_incarnation,
+                dismissal.event,
+                dismissal.channel.content.as_str(),
+                dismissal.revision
+            ],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO store_meta (key,value) VALUES (?1,?2)",
+            params![format!("sports.event.{}", dismissal.event), now],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+}
+
+type FeedEvidence = (Option<String>, Option<i64>);
+struct Collect<'a> {
+    store: &'a Store,
+    window: TimeWindow,
+    now: i64,
+    source: SourceId,
+    incarnation: String,
+    source_name: String,
+    feeds: BTreeMap<FeedId, FeedEvidence>,
+    output: &'a mut SportsEvidence,
+    retain: &'a dyn Fn(&str, &str) -> bool,
+    program_query: &'a str,
+    eligible: &'a mut bool,
+    hard_blocks: iptv_core::organization::Blocks,
+}
+
+struct Binding {
+    candidate: CandidateRef,
+    verified: bool,
+    fresh_until: Option<i64>,
+}
+
+impl Collect<'_> {
+    fn binding(&mut self, selected: &SelectedChannel) -> crate::Result<Option<Binding>> {
+        use iptv_epg::{ChannelKey, MatchKind};
+        let content = selected.key.content.as_str();
+        let Some((feed, epg_channel, kind)) = self
+            .store
+            .epg_binding(self.source, &ChannelKey::new(content))?
+        else {
+            return Ok(None);
+        };
+        let feed_evidence = match self.feeds.entry(feed) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let incarnation = self
+                    .store
+                    .inspection_stored_feed_incarnation(self.source, feed)?;
+                let freshest = self.store.conn.query_row(
+                    "SELECT f.fetched_at, p.advanced_at, r.error_kind IS NOT NULL
+                            OR g.last_error_kind IS NOT NULL
+                     FROM epg_feeds f JOIN epg_guides g ON g.source_id=f.source_id
+                     JOIN sports_guide_progress p ON p.source_id=f.source_id AND p.feed_id=f.feed_id
+                     JOIN epg_feed_results r ON r.source_id=f.source_id AND r.feed_id=f.feed_id
+                     WHERE f.source_id=?1 AND f.feed_id=?2 AND p.incarnation=?3 AND g.replaced_at IS NOT NULL",
+                    params![self.source.0, feed.0, incarnation],
+                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, bool>(2)?)),
+                );
+                use rusqlite::OptionalExtension;
+                let fresh_until = freshest
+                    .optional()?
+                    .and_then(|(fetched, advanced, failed)| {
+                        if fetched > self.now || advanced > self.now {
+                            return None;
+                        }
+                        if failed {
+                            Some(self.now)
+                        } else {
+                            fetched.min(advanced).checked_add(GUIDE_FRESH_SECONDS)
+                        }
+                    });
+                entry.insert((incarnation, fresh_until))
+            }
+        };
+        let Some(incarnation) = &feed_evidence.0 else {
+            self.output.stale = true;
+            return Ok(None);
+        };
+        // Alternate feeds only need an accepted, fresh station namespace here.
+        // A feed with no matching playlist stations may have no bound programs.
+        let mut station = self.store.conn.prepare_cached(
+            "SELECT o.epg_mode, o.epg_mode='xmltv' AND o.epg_source=?3 AND o.epg_channel=?4,
+                    o.epg_channel=?4 AND (NULLIF(o.epg_source,'') IS NULL OR o.epg_source=?3),
+                    c.epg_id=?4 AND NOT EXISTS (
+                        SELECT 1 FROM guide_sources g
+                        LEFT JOIN epg_feed_results r ON r.source_id=g.source_id AND r.feed_id=g.feed_id
+                        LEFT JOIN epg_feeds f ON f.source_id=g.source_id AND f.feed_id=g.feed_id
+                        LEFT JOIN guide_feed_incarnations i ON i.source_id=g.source_id AND i.feed_id=g.feed_id
+                        LEFT JOIN store_meta m ON m.key='inspection.feed.' || g.source_id || '.' || g.feed_id
+                        WHERE g.source_id=c.source_id AND g.feed_id<>?3 AND g.enabled=1
+                          AND (r.feed_id IS NULL OR r.error_kind IS NOT NULL
+                            OR f.feed_id IS NULL OR f.url<>g.url OR f.shift_minutes<>g.shift_minutes
+                            OR m.value IS NULL OR m.value IS NOT i.incarnation
+                            OR f.fetched_at<=?5 OR f.fetched_at>?6
+                            OR EXISTS (
+                                SELECT 1 FROM epg_feed_channels listed WHERE listed.source_id=g.source_id
+                                  AND listed.feed_id=g.feed_id AND listed.epg_channel=?4
+                            ))
+                    )
+             FROM channels c LEFT JOIN channel_overlays o ON o.source_id=c.source_id AND o.channel_id=c.id
+             WHERE c.source_id=?1 AND c.id=?2",
+        )?;
+        let oldest = self.now.saturating_sub(GUIDE_FRESH_SECONDS);
+        let current = station.query_row(
+            params![
+                self.source.0,
+                content,
+                feed.0,
+                epg_channel,
+                oldest,
+                self.now
+            ],
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, Option<bool>>(1)?,
+                    row.get::<_, Option<bool>>(2)?,
+                    row.get::<_, Option<bool>>(3)?,
+                ))
+            },
+        )?;
+        // An explicit no-guide decision applies even while the stored binding is
+        // being replaced. A reviewed feed selection can resolve an ambiguity.
+        let (mode, explicit_binding, manual_station, unique_exact_id) = current;
+        if mode.as_deref() == Some("none")
+            || mode.as_deref() == Some("xmltv")
+                && (kind != MatchKind::Override || manual_station != Some(true))
+        {
+            return Ok(None);
+        }
+        let verified = match kind {
+            MatchKind::Override => explicit_binding.unwrap_or(false),
+            MatchKind::TvgId => mode.is_none() && unique_exact_id.unwrap_or(false),
+            MatchKind::Name => false,
+        };
+        Ok(Some(Binding {
+            candidate: CandidateRef {
+                source: self.source,
+                feed,
+                incarnation: incarnation.clone(),
+                epg_channel,
+            },
+            verified,
+            fresh_until: feed_evidence.1,
+        }))
+    }
+
+    fn channel(&mut self, selected: SelectedChannel) -> crate::Result<()> {
+        if self.hard_blocks.channel(selected.key.content.as_str())
+            != iptv_core::organization::Block::None
+        {
+            return Ok(());
+        }
+        *self.eligible = true;
+        let unlisted = self.collect_airings(&selected)?;
+        self.output.channels.push(SportsChannel {
+            key: selected.key,
+            source_incarnation: self.incarnation.clone(),
+            source_name: self.source_name.clone(),
+            name: selected.name,
+            station_name: selected.station_name,
+            epg_id: selected.epg_id,
+            epg_name: selected.epg_name,
+            unlisted,
+        });
+        Ok(())
+    }
+
+    fn collect_airings(&mut self, selected: &SelectedChannel) -> crate::Result<bool> {
+        let Some(binding) = self.binding(selected)? else {
+            self.output.complete = false;
+            return Ok(true);
+        };
+        let fresh = binding
+            .fresh_until
+            .is_some_and(|fresh_until| fresh_until > self.now);
+        self.output.stale |= !fresh;
+        self.output.complete &= fresh && binding.verified;
+        let offset = self
+            .store
+            .channel_guide_offset_seconds(self.source, selected.key.content.as_str())?;
+        let mut statement = self.store.conn.prepare_cached(self.program_query)?;
+        let mut rows = statement.query(params![
+            self.source.0,
+            self.window.from.saturating_sub(offset),
+            self.window.to.saturating_sub(offset),
+            selected.key.content.as_str(),
+            MAX_CHANNEL_PROGRAMS as i64 + 1,
+            MAX_TITLE as i64,
+        ])?;
+        let mut cursor = self.window.from;
+        let mut listed = false;
+        // Inspect ordinary programs for continuous coverage. Only matching
+        // Sports candidates count against the shared retained-airing limit.
+        for position in 0..=MAX_CHANNEL_PROGRAMS {
+            let Some(row) = rows.next()? else {
+                break;
+            };
+            if position == MAX_CHANNEL_PROGRAMS || self.output.airings.len() == MAX_AIRINGS {
+                self.output.complete = false;
+                return Ok(false);
+            }
+            let from = row.get::<_, i64>(0)?.saturating_add(offset);
+            let to = row.get::<_, i64>(1)?.saturating_add(offset);
+            let title: String = row.get(2)?;
+            let category = row.get::<_, Option<String>>(3)?.unwrap_or_default();
+            let flags = row.get::<_, i64>(4)?;
+            let explicit_end = flags & PROGRAM_EXPLICIT_END != 0;
+            let broadcast = program_broadcast(flags);
+            let length = row.get::<_, i64>(5)?;
+            self.output.complete &= explicit_end
+                && from <= cursor
+                && to > from
+                && usable_title(&title, &selected.name)
+                && selected
+                    .station_name
+                    .as_ref()
+                    .is_some_and(|name| usable_title(&title, name))
+                && length <= MAX_TITLE as i64;
+            cursor = cursor.max(to);
+            if length > MAX_TITLE as i64 || to <= from {
+                continue;
+            }
+            listed |= !title.trim().is_empty();
+            if !(self.retain)(&title, &category) {
+                continue;
+            }
+            let candidate = &binding.candidate;
+            let revision = digest([
+                self.source.0.to_string(),
+                self.incarnation.clone(),
+                selected.key.content.to_string(),
+                candidate.feed.0.to_string(),
+                candidate.incarnation.clone(),
+                candidate.epg_channel.clone(),
+                from.to_string(),
+                to.to_string(),
+                title.clone(),
+                category.clone(),
+                explicit_end.to_string(),
+                flags.to_string(),
+                binding.verified.to_string(),
+                selected.station_name.clone().unwrap_or_default(),
+            ]);
+            self.output.airings.push(SportsAiring {
+                channel: selected.key.clone(),
+                source_incarnation: self.incarnation.clone(),
+                source_name: self.source_name.clone(),
+                channel_name: selected.name.clone(),
+                station_name: selected.station_name.clone(),
+                station: Some(candidate.clone()),
+                station_verified: binding.verified,
+                from,
+                to,
+                title,
+                category,
+                explicit_end,
+                broadcast,
+                fresh_until: binding.fresh_until,
+                revision,
+            });
+        }
+        self.output.complete &= cursor >= self.window.to;
+        Ok(!listed)
+    }
+}
+
+fn usable_title(title: &str, channel: &str) -> bool {
+    let title = title.trim();
+    !title.is_empty()
+        && !title.eq_ignore_ascii_case(channel.trim())
+        && ![
+            "no information",
+            "no program",
+            "to be announced",
+            "tba",
+            "off air",
+        ]
+        .iter()
+        .any(|filler| title.eq_ignore_ascii_case(filler))
+}

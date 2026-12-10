@@ -1,5 +1,5 @@
-//! The search screen's state: query, history, results in two tabs
-//! (channels, programs) and remote focus.
+//! The search screen's state: query, history, results in tabs
+//! (channels, programs and Sports where offered) and remote focus.
 //!
 //! The view renders this state and sends [`SearchAction`]s; the state
 //! answers with a [`SearchEffect`] for the app to run (search, play, close).
@@ -15,6 +15,7 @@
 //! off at first, kept while the screen is open). It replaced the
 //! `search.include_past_without_catchup` setting (#282).
 
+use iptv_core::sports::{Event, EventKey, WatchStatus};
 use iptv_epg::UnixTime;
 
 use iptv_search::ChannelHit;
@@ -38,15 +39,24 @@ pub enum Tab {
     #[default]
     Channels,
     Programs,
+    Sports,
 }
 
 impl Tab {
-    fn other(self) -> Tab {
-        match self {
-            Tab::Channels => Tab::Programs,
-            Tab::Programs => Tab::Channels,
-        }
-    }
+    const ALL: [Tab; 3] = [Self::Channels, Self::Programs, Self::Sports];
+}
+
+/// One safe Sports discovery result, shared by both team rows and the event details.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SportsHit {
+    /// Event identity, participants, and normalized game state.
+    pub event: Event,
+    /// Display name for a fixture without two opposing teams.
+    pub event_label: Option<String>,
+    /// Original event keys currently redirected to this event by verified evidence.
+    pub aliases: Vec<EventKey>,
+    /// Strongest local availability in the accepted lineup snapshot.
+    pub watch: Option<WatchStatus>,
 }
 
 /// Identity of a result, stable across searches.
@@ -57,12 +67,15 @@ pub enum ResultId {
         channel: iptv_search::ChannelId,
         start: UnixTime,
     },
+    Sports(EventKey),
 }
 
 impl ResultId {
-    pub fn channel(&self) -> &iptv_search::ChannelId {
+    /// The channel carried by guide results. A Sports result carries only a fixture identity.
+    pub fn channel(&self) -> Option<&iptv_search::ChannelId> {
         match self {
-            ResultId::Channel(c) | ResultId::Program { channel: c, .. } => c,
+            ResultId::Channel(channel) | ResultId::Program { channel, .. } => Some(channel),
+            ResultId::Sports(_) => None,
         }
     }
 }
@@ -126,8 +139,9 @@ pub struct SearchState {
     enter_on_first_results: bool,
     channels: Vec<ChannelHit>,
     programs: Vec<ProgramHit>,
+    sports: Vec<SportsHit>,
     /// Last focused result per tab.
-    remembered: [Option<ResultId>; 2],
+    remembered: [Option<ResultId>; 3],
     history: SearchHistory,
     filter: bool,
     past_without_replay: bool,
@@ -144,7 +158,8 @@ impl SearchState {
             enter_on_first_results: false,
             channels: Vec::new(),
             programs: Vec::new(),
-            remembered: [None, None],
+            sports: Vec::new(),
+            remembered: [None, None, None],
             history,
             filter: false,
             past_without_replay: false,
@@ -164,7 +179,7 @@ impl SearchState {
 
     /// The filter row is shown: offered, and there is a query.
     pub fn filter_shown(&self) -> bool {
-        self.filter && self.phase != Phase::Idle
+        self.filter && self.phase != Phase::Idle && self.tab != Tab::Sports
     }
 
     fn toggle_filter(&mut self) -> SearchEffect {
@@ -197,6 +212,10 @@ impl SearchState {
     pub fn programs(&self) -> &[ProgramHit] {
         &self.programs
     }
+    /// Sports hits for the current query.
+    pub fn sports(&self) -> &[SportsHit] {
+        &self.sports
+    }
     pub fn history(&self) -> &SearchHistory {
         &self.history
     }
@@ -209,6 +228,7 @@ impl SearchState {
         match tab {
             Tab::Channels => self.channels.len(),
             Tab::Programs => self.programs.len(),
+            Tab::Sports => self.sports.len(),
         }
     }
 
@@ -222,11 +242,25 @@ impl SearchState {
                 channel: h.identity.clone(),
                 start: h.start,
             }),
+            Tab::Sports => self
+                .sports
+                .get(i)
+                .map(|hit| ResultId::Sports(hit.event.key.clone())),
         }
     }
 
     fn position(&self, tab: Tab, id: &ResultId) -> Option<usize> {
         (0..self.count(tab)).find(|&i| self.id_at(tab, i).as_ref() == Some(id))
+    }
+
+    fn current_sports_result(&self, id: &ResultId) -> Option<ResultId> {
+        let ResultId::Sports(key) = id else {
+            return None;
+        };
+        self.sports
+            .iter()
+            .find(|hit| &hit.event.key == key || hit.aliases.contains(key))
+            .map(|hit| ResultId::Sports(hit.event.key.clone()))
     }
 
     /// Where focus goes in `tab`: the remembered result if still there, a
@@ -236,17 +270,31 @@ impl SearchState {
         let Some(want) = self.remembered[tab as usize].as_ref() else {
             return Some(first);
         };
+        if tab == Tab::Sports {
+            return self.current_sports_result(want).or(Some(first));
+        }
         if self.position(tab, want).is_some() {
             return Some(want.clone());
         }
-        (0..self.count(tab))
-            .filter_map(|i| self.id_at(tab, i))
-            .find(|id| id.channel() == want.channel())
+        want.channel()
+            .and_then(|channel| {
+                (0..self.count(tab))
+                    .filter_map(|i| self.id_at(tab, i))
+                    .find(|id| id.channel() == Some(channel))
+            })
             .or(Some(first))
     }
 
     fn focus_result(&mut self, id: ResultId) {
-        self.remembered[self.tab as usize] = Some(id.clone());
+        let previous = self.remembered[self.tab as usize].as_ref();
+        let retains_original = self.tab == Tab::Sports
+            && previous
+                .and_then(|old| self.current_sports_result(old))
+                .as_ref()
+                == Some(&id);
+        if !retains_original {
+            self.remembered[self.tab as usize] = Some(id.clone());
+        }
         self.focus = Focus::Result(id);
     }
 
@@ -265,28 +313,43 @@ impl SearchState {
         channels: Vec<ChannelHit>,
         programs: Vec<ProgramHit>,
     ) -> bool {
+        self.set_results_with_sports(query, channels, programs, Vec::new())
+    }
+
+    /// Delivers an atomic result set with Sports discovery when the host offers it.
+    pub fn set_results_with_sports(
+        &mut self,
+        query: &str,
+        channels: Vec<ChannelHit>,
+        programs: Vec<ProgramHit>,
+        sports: Vec<SportsHit>,
+    ) -> bool {
         if query != self.query || self.phase == Phase::Idle {
             return false;
         }
         self.channels = channels;
         self.programs = programs;
-        self.phase = if self.channels.is_empty() && self.programs.is_empty() {
+        self.sports = sports;
+        self.phase = if Tab::ALL.iter().all(|tab| self.count(*tab) == 0) {
             Phase::NoResults
         } else {
             Phase::Results
         };
-        if self.count(self.tab) == 0 && self.count(self.tab.other()) > 0 {
-            self.tab = self.tab.other();
+        if self.count(self.tab) == 0
+            && let Some(tab) = self.adjacent_tab(1)
+        {
+            self.tab = tab;
         }
         match self.focus.clone() {
             Focus::Result(_) | Focus::Tabs if self.phase == Phase::NoResults => {
-                self.focus = if self.filter {
+                self.focus = if self.filter_shown() {
                     Focus::Filter
                 } else {
                     Focus::Input
                 }
             }
             Focus::Result(_) => self.enter_results(),
+            Focus::Filter if !self.filter_shown() => self.focus = Focus::Tabs,
             Focus::Input if self.enter_on_first_results && self.phase == Phase::Results => {
                 self.enter_on_first_results = false;
                 self.enter_results();
@@ -335,7 +398,7 @@ impl SearchState {
                 SearchEffect::None
             }
             SearchAction::Left | SearchAction::Right => {
-                self.switch_tab();
+                self.switch_tab(if action == SearchAction::Left { -1 } else { 1 });
                 SearchEffect::None
             }
             SearchAction::KeyboardHidden => {
@@ -383,6 +446,7 @@ impl SearchState {
         let tab = match id {
             ResultId::Channel(_) => Tab::Channels,
             ResultId::Program { .. } => Tab::Programs,
+            ResultId::Sports(_) => Tab::Sports,
         };
         if self.phase == Phase::Idle || self.position(tab, id).is_none() {
             return false;
@@ -412,7 +476,8 @@ impl SearchState {
             self.phase = Phase::Idle;
             self.channels.clear();
             self.programs.clear();
-            self.remembered = [None, None];
+            self.sports.clear();
+            self.remembered = [None, None, None];
             SearchEffect::None
         } else {
             self.phase = Phase::Typing;
@@ -464,7 +529,7 @@ impl SearchState {
 
     fn step(&mut self, dir: isize) {
         let has_results = matches!(self.phase, Phase::Results | Phase::Typing)
-            && self.count(self.tab) + self.count(self.tab.other()) > 0;
+            && Tab::ALL.iter().any(|tab| self.count(*tab) > 0);
         match self.focus.clone() {
             Focus::Input if dir > 0 && self.phase == Phase::Idle => {
                 if let Some(e) = self.history.entries().first() {
@@ -483,7 +548,7 @@ impl SearchState {
                 };
             }
             Focus::Tabs if dir < 0 => self.focus = Focus::Input,
-            Focus::Tabs if self.filter => self.focus = Focus::Filter,
+            Focus::Tabs if self.filter_shown() => self.focus = Focus::Filter,
             Focus::Tabs => self.enter_results(),
             Focus::Filter if dir < 0 && has_results => self.focus = Focus::Tabs,
             Focus::Filter if dir < 0 => self.focus = Focus::Input,
@@ -492,7 +557,7 @@ impl SearchState {
             Focus::Result(id) => {
                 let i = self.position(self.tab, &id).unwrap_or(0);
                 match i.checked_add_signed(dir) {
-                    None if self.filter => self.focus = Focus::Filter,
+                    None if self.filter_shown() => self.focus = Focus::Filter,
                     None => self.focus = Focus::Tabs,
                     Some(j) => {
                         if let Some(next) = self.id_at(self.tab, j) {
@@ -504,16 +569,20 @@ impl SearchState {
         }
     }
 
-    fn switch_tab(&mut self) {
+    fn adjacent_tab(&self, direction: isize) -> Option<Tab> {
+        let at = self.tab as isize;
+        let count = Tab::ALL.len() as isize;
+        (1..count)
+            .map(|step| Tab::ALL[(at + direction * step).rem_euclid(count) as usize])
+            .find(|tab| self.count(*tab) > 0)
+    }
+
+    fn switch_tab(&mut self, direction: isize) {
         if !matches!(self.focus, Focus::Tabs | Focus::Result(_)) {
             return;
         }
-        if self.count(self.tab.other()) == 0 {
-            return;
-        }
-        self.tab = self.tab.other();
-        if matches!(self.focus, Focus::Result(_)) {
-            self.enter_results();
+        if let Some(tab) = self.adjacent_tab(direction) {
+            self.show_tab(tab);
         }
     }
 }

@@ -63,6 +63,10 @@ pub const USER_AGENT: TextKey = TextKey("general.user_agent");
 // EPG refresh (iptv-import refresh policy).
 pub const EPG_UPDATE: EnumKey = EnumKey("epg.update");
 
+// Sports.
+pub const SPORTS_ENABLED: BoolKey = BoolKey("sports.enabled");
+pub const SPORTS_ESPN_FIXTURES: BoolKey = BoolKey("guide.espn_fixtures");
+
 // Startup and leaving.
 pub const RESUME_LAST_CHANNEL: BoolKey = BoolKey("general.resume_last_channel");
 /// Whether the groups column offers the Favorites category.
@@ -126,6 +130,8 @@ pub const ALL: &[(&str, &str)] = &[
     (RECENT_COUNT.0, "integer"),
     (USER_AGENT.0, "text"),
     (EPG_UPDATE.0, "enum"),
+    (SPORTS_ENABLED.0, "bool"),
+    (SPORTS_ESPN_FIXTURES.0, "bool"),
     (RESUME_LAST_CHANNEL.0, "bool"),
     (SHOW_FAVORITES.0, "bool"),
     (SHOW_RECENT.0, "bool"),

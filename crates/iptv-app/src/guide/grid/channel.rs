@@ -4,18 +4,13 @@
 
 use nsh_core::prelude::*;
 
-use super::{CELL_H, CELL_RADIUS};
 use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::{CHANNEL, SANS};
+use crate::kit::guide_appearance::{self as appearance, CELL_H, CELL_RADIUS, LOGO_PAD, LOGO_W};
 use crate::kit::scale::Scale;
 use crate::stores::guide::{GuideCommand, GuideStore};
 use crate::theme::BRIGHT_TEXT;
 
-/// The logo box, as tall as a program: missing or broken logos leave
-/// it empty (sizes at full size, scaled with the grid).
-const LOGO_W: f32 = 60.0;
-/// Inside the logo box around the logo.
-const LOGO_PAD: f32 = 4.0;
 /// Before the number, between the parts, after the name.
 const PAD: f32 = 8.0;
 const GAP: f32 = 14.0;
@@ -165,17 +160,11 @@ pub(super) fn cell(
             .text_color(color),
         )
         .child(
-            view()
+            appearance::logo_well(size, show_logo)
                 .test_id("guide-channel-logo")
-                .w(move || px(if show_logo() { size.whole(LOGO_W) } else { 0.0 }))
-                .h(move || px(size.whole(CELL_H)))
-                .p(move || size.px(if show_logo() { LOGO_PAD } else { 0.0 }))
-                .rounded(move || size.px(CELL_RADIUS))
                 .bg(move || {
                     crate::guide::panels::grid_fill(store, kit.with_theme(|t| t.guide().cell))
                 })
-                .items_center()
-                .justify_center()
                 .child(
                     image(crate::kit::content_image::source(logo))
                         .w(move || px(size.whole(LOGO_W) - 2.0 * size.of(LOGO_PAD)))

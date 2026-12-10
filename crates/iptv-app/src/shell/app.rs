@@ -473,6 +473,10 @@ fn ready_app(
             request_restore: std::rc::Rc::new(move || {
                 backup.request_restore();
             }),
+            sports_available: std::rc::Rc::new(move || {
+                crate::root::sports::fixture_explore_offered(ui)
+            }),
+            explore_sports: std::rc::Rc::new(move || crate::root::sports::explore(ui)),
             request_sync: std::rc::Rc::new(move || {
                 if let Some(store) = ui.run(WindowSet::lookup).main(|main| main.device_sync) {
                     store.open_import();
@@ -730,6 +734,8 @@ fn ready_app(
     WindowSet::Main(Rc::clone(&stores)).provide(ui);
     crate::root::menu::bind(ui, menu);
     LiveTuneEpoch::new(0).provide();
+    crate::root::sports::install(ui, Rc::clone(&rt));
+    effect(move || wizard.refresh_sports_availability());
     let touch = TouchHook::new(move || crate::root::chrome::touched(ui));
     let playback_diagnostics = settings_wiring::bind(ui);
     browse_playback::bind(ui);
@@ -1081,6 +1087,31 @@ fn ui_layers(
             }
         })
         .child(guide_layer(ui))
+        .child(dynamic(move || {
+            crate::root::sports::store(ui).map(|store| {
+                when(
+                    move || crate::root::sports::visible(ui),
+                    move || {
+                        crate::screens::sports_view::layer(
+                            store,
+                            kit,
+                            touch,
+                            crate::screens::sports_view::Preview {
+                                layout: crate::root::guide::guide_header_now,
+                                playing: move || crate::root::player::can_return(ui),
+                                label: move || {
+                                    crate::root::player::playing(ui)
+                                        .map(crate::channel_name)
+                                        .unwrap_or_default()
+                                },
+                                fixture: None,
+                            },
+                            move || Overlay::Sports.accessibility_covered(ui),
+                        )
+                    },
+                )
+            })
+        }))
         .child(
             // Made again when live video turns into a replay or back: only
             // live video has the channel actions (`touch_zap.rs`).
@@ -1191,9 +1222,13 @@ fn ui_layers(
             touch,
             move || Overlay::GuideRepair.accessibility_covered(ui),
         ))
-        .child(wizard_view::layer(wizard, kit, touch, move || {
-            Overlay::Wizard.accessibility_covered(ui)
-        }))
+        .child(wizard_view::layer(
+            wizard,
+            kit,
+            touch,
+            move || Overlay::Wizard.accessibility_covered(ui),
+            move || crate::root::sports::exploring(ui),
+        ))
         .child(backup::layer(backup, kit, touch, move || {
             Overlay::RestoreReview.accessibility_covered(ui)
         }))
@@ -1298,18 +1333,20 @@ pub(crate) fn guide_layer(ui: nsh_core::prelude::Owner) -> View {
             groups.scroll_to_index(position as u32, percentage(0.5), px(0.0), false);
         }
     });
-    let fullscreen = move || crate::root::chrome::mode(ui) == ViewMode::Fullscreen;
+    let hidden = move || {
+        crate::root::chrome::mode(ui) == ViewMode::Fullscreen || crate::root::sports::visible(ui)
+    };
     view()
         .test_id("guide-ui")
         .flex_1()
         .accessibility_elements_hidden(move || {
-            fullscreen()
+            hidden()
                 || (crate::wiring::navigation::any_overlay_open(ui)
                     && !crate::root::organization::guide_order_accessible(ui))
         })
-        .opacity(move || if fullscreen() { 0.0_f32 } else { 1.0 })
+        .opacity(move || if hidden() { 0.0_f32 } else { 1.0 })
         .pointer_events(move || {
-            if fullscreen()
+            if hidden()
                 || (crate::root::organization::is_open(ui)
                     && !(crate::root::organization::guide_order_accessible(ui)
                         && crate::drag_editing()))

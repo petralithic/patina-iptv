@@ -16,7 +16,9 @@ use std::time::Duration;
 use iptv_core::guide::{GroupName, Schedule};
 use iptv_core::lists::group_of;
 use iptv_core::vod::{Kind as VodKind, Shelf};
-use iptv_presentation::browse::{Columns, Outcome, RailItem, VodAvailability, rail_items};
+use iptv_presentation::browse::{
+    Columns, Outcome, RailItem, VodAvailability, rail_items_with_sports,
+};
 use iptv_presentation::channel_list::ChannelList as PlayerList;
 use iptv_presentation::guide::{Focus, Move, Pane};
 use iptv_presentation::lists::{
@@ -81,6 +83,7 @@ pub fn rail(ui: nsh_core::prelude::Owner) -> Vec<RailItem> {
             live_only: live_only(),
         },
         crate::wiring::capabilities::recordings_library(ui),
+        crate::root::sports::offered(ui),
     )
 }
 
@@ -103,13 +106,14 @@ fn rail_untracked(owner: Owner) -> Vec<RailItem> {
             live_only: live_only(),
         },
         crate::wiring::capabilities::recordings_library_untracked(owner),
+        untracked(|| crate::root::sports::offered(owner)),
     )
 }
 
 /// Recordings only where the device shows the library
 /// (`capabilities::recordings_library`).
-fn rail_of(vod: VodAvailability, recordings: bool) -> Vec<RailItem> {
-    let mut items = rail_items(vod);
+fn rail_of(vod: VodAvailability, recordings: bool, sports: bool) -> Vec<RailItem> {
+    let mut items = rail_items_with_sports(vod, sports);
     if !recordings {
         items.retain(|&item| item != RailItem::Recordings);
     }
@@ -625,8 +629,8 @@ pub fn open_groups(owner: Owner) {
 }
 
 /// Opens the rail with its names (an iPad's ‹ in the groups column).
-pub fn open_rail(ui: nsh_core::prelude::Owner) {
-    step(ui, FocusStep::OpenRail);
+pub fn open_rail(ui: nsh_core::prelude::Owner, destination: Option<RailItem>) {
+    step(ui, FocusStep::OpenRail(destination));
 }
 
 /// A tap on a groups column entry.
@@ -686,9 +690,10 @@ fn follow(ui: nsh_core::prelude::Owner, outcome: Outcome) {
     }
 }
 
-fn open(ui: nsh_core::prelude::Owner, item: RailItem) {
+pub(crate) fn open(ui: nsh_core::prelude::Owner, item: RailItem) {
     match item {
         RailItem::Search => crate::root::search::open(ui),
+        RailItem::Sports => crate::root::sports::open(ui),
         RailItem::Continue | RailItem::Recent => crate::root::vod::open_shelf(
             ui,
             if item == RailItem::Continue {
@@ -924,13 +929,15 @@ mod identity_tests {
                 restored.rail, item,
                 "bookmark stores the action, not its old position"
             );
-            restored.retain_rail(&rail_items(VodAvailability {
+            restored.retain_rail(&iptv_presentation::browse::rail_items(VodAvailability {
                 shown: true,
                 any: true,
                 live_only: false,
             }));
             assert_eq!(restored.rail, item);
-            restored.retain_rail(&rail_items(VodAvailability::default()));
+            restored.retain_rail(&iptv_presentation::browse::rail_items(
+                VodAvailability::default(),
+            ));
             assert_eq!(restored.rail, item, "catalogs remain available without VOD");
             assert_eq!(restored.pane, Pane::Rail);
             assert_eq!(

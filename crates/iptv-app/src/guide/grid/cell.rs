@@ -16,14 +16,11 @@
 
 use nsh_core::prelude::*;
 
-use super::{CELL_GAP, CELL_H, CELL_INSET, CELL_RADIUS, PAST_DIM, WHITE, pan::Pan};
+use super::pan::Pan;
 use crate::kit::facts::{Kit, TouchHook};
-use crate::kit::fonts::{CELL_TITLE, CONDENSED};
+use crate::kit::guide_appearance::{self as appearance, CELL_GAP, CELL_H, Look};
 use crate::kit::scale::Scale;
 use crate::stores::guide::{GuideCommand, GuideStore};
-use crate::theme::{
-    BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GuideColors, TEXT_SECONDARY_ALPHA, blend, with_alpha,
-};
 use iptv_core::guide::{Program, floor_of};
 
 /// What a row's cells read of the focus: the focused program's start
@@ -33,61 +30,6 @@ pub(super) struct RowFocus {
     pub start: Memo<Option<i32>>,
     pub lit: Memo<bool>,
     pub selected: Memo<Option<i32>>,
-}
-
-/// How a cell looks, from the focus.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Look {
-    /// The focused program: a light pill, dark title.
-    Focused,
-    /// Another program of the focused row: a lighter cell, white title.
-    Lit,
-    /// Any other row's: the cell color, gray title.
-    Rest,
-}
-
-/// A cell's background and title colors (`0xRRGGBBAA`) and opacity, for
-/// `look`, dimmed or not, on the guide's colors `g` (the window color
-/// `window` under them), opaque or over video (`overlay`, the cells' alpha
-/// then).
-pub(super) fn colors(
-    look: Look,
-    dim: bool,
-    g: &GuideColors,
-    window: u32,
-    overlay: Option<u8>,
-) -> (u32, u32, f32) {
-    let (cell, title) = match look {
-        Look::Focused => (FOCUSED_CELL, with_alpha(FOCUSED_TEXT, 0xFF)),
-        Look::Lit => (g.row_cell, with_alpha(BRIGHT_TEXT, 0xFF)),
-        Look::Rest => (g.cell, with_alpha(WHITE, TEXT_SECONDARY_ALPHA)),
-    };
-    if overlay.is_some() && matches!(look, Look::Focused) {
-        return (
-            with_alpha(FOCUSED_CELL, 255),
-            with_alpha(FOCUSED_TEXT, 255),
-            1.0,
-        );
-    }
-    match overlay {
-        Some(alpha) => (
-            with_alpha(cell, alpha),
-            title,
-            if dim { PAST_DIM } else { 1.0 },
-        ),
-        None if dim => {
-            // The cell, and its title drawn on it, at PAST_DIM over the
-            // window: what the dimmed group shows there.
-            let a = (PAST_DIM * 255.0).round() as u8;
-            let text = blend(cell, title >> 8, title as u8);
-            (
-                with_alpha(blend(window, cell, a), 0xFF),
-                with_alpha(blend(window, text, a), 0xFF),
-                1.0,
-            )
-        }
-        None => (with_alpha(cell, 0xFF), title, 1.0),
-    }
 }
 
 pub(super) fn cell(
@@ -134,7 +76,7 @@ pub(super) fn cell(
     let colors = computed(move || {
         let overlay = crate::guide::panels::overlay_alpha(store);
         let (g, window) = kit.with_theme(|t| (t.guide(), t.background.window));
-        colors(look.get(), dim.get(), &g, window, overlay)
+        appearance::colors(look.get(), dim.get(), &g, window, overlay)
     });
     let title_text = move || {
         // Equal program minutes on new data still re-read the title.
@@ -175,7 +117,7 @@ pub(super) fn cell(
             (store.hooks().open_timeline_context)();
         }
     };
-    view()
+    appearance::program_cell(size)
         .test_id("guide-program")
         .accessible(true)
         .role(AccessibilityRole::Cell)
@@ -190,15 +132,10 @@ pub(super) fn cell(
         .top(move || {
             px(((size.whole(crate::kit::list_rows::ROW) - size.whole(CELL_H)) / 2.0).floor())
         })
-        .h(move || px(size.whole(CELL_H)))
         .left(move || px(geometry().0 + size.of(CELL_GAP) / 2.0))
         .w(move || px((geometry().1 - size.of(CELL_GAP)).max(0.0)))
         .opacity(move || if empty() { 0.0 } else { colors.get().2 })
         .style_when(empty, |s| s.invisible())
-        .rounded(move || size.px(CELL_RADIUS))
-        .px(move || size.px(CELL_INSET))
-        .justify_center()
-        .overflow_hidden()
         .bg(move || rgba(colors.get().0))
         .on_press(move || {
             let Some(p) = program() else { return };
@@ -213,72 +150,5 @@ pub(super) fn cell(
                 (store.hooks().watch_focused)();
             }
         })
-        .child(
-            text(title_text)
-                .number_of_lines(1)
-                .text_overflow(nsh_core::EllipsizeMode::Tail)
-                .font_family(CONDENSED)
-                .text_size(move || size.text_px(CELL_TITLE))
-                .text_color(move || rgba(colors.get().1)),
-        )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::theme::Theme;
-
-    /// `over` (`0xRRGGBBAA`) drawn on opaque `under` (`0xRRGGBB`).
-    fn over(under: u32, over: u32) -> u32 {
-        blend(under, over >> 8, over as u8)
-    }
-
-    #[test]
-    fn focused_cell_stays_opaque_over_video() {
-        let g = Theme::default().guide();
-        for alpha in [51, 128, 204, 255] {
-            assert_eq!(
-                colors(Look::Focused, false, &g, g.window, Some(alpha)),
-                (
-                    with_alpha(FOCUSED_CELL, 255),
-                    with_alpha(FOCUSED_TEXT, 255),
-                    1.0
-                )
-            );
-        }
-    }
-
-    #[test]
-    fn a_dimmed_cell_shows_what_the_dimmed_group_showed_on_the_window() {
-        let t = Theme::default();
-        let (g, window) = (t.guide(), t.background.window);
-        let a = (PAST_DIM * 255.0).round() as u8;
-        for look in [Look::Focused, Look::Lit, Look::Rest] {
-            let (cell, title, opacity) = colors(look, false, &g, window, None);
-            let (dim_cell, dim_title, dim_opacity) = colors(look, true, &g, window, None);
-            assert_eq!((opacity, dim_opacity), (1.0, 1.0), "{look:?}: no layer");
-            // The group at PAST_DIM over the window: the cell, and the
-            // title drawn on the cell.
-            let group_cell = blend(window, cell >> 8, a);
-            let group_title = blend(window, over(cell >> 8, title), a);
-            assert_eq!(dim_cell, with_alpha(group_cell, 0xFF), "{look:?}");
-            assert_eq!(dim_title, with_alpha(group_title, 0xFF), "{look:?}");
-        }
-        // Undimmed: the colors as they were.
-        let rest = colors(Look::Rest, false, &g, window, None);
-        assert_eq!(rest.0, with_alpha(g.cell, 0xFF));
-        assert_eq!(rest.1, with_alpha(WHITE, TEXT_SECONDARY_ALPHA));
-        let focused = colors(Look::Focused, false, &g, window, None);
-        assert_eq!(focused.1, with_alpha(FOCUSED_TEXT, 0xFF));
-    }
-
-    #[test]
-    fn over_video_a_dimmed_cell_keeps_its_opacity() {
-        let t = Theme::default();
-        let (g, window) = (t.guide(), t.background.window);
-        let (cell, title, opacity) = colors(Look::Rest, true, &g, window, Some(0xC0));
-        assert_eq!(cell, with_alpha(g.cell, 0xC0));
-        assert_eq!(title, with_alpha(WHITE, TEXT_SECONDARY_ALPHA));
-        assert_eq!(opacity, PAST_DIM);
-    }
+        .child(appearance::program_title(size, title_text).text_color(move || rgba(colors.get().1)))
 }

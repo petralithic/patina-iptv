@@ -46,6 +46,8 @@ pub(crate) enum Overlay {
     ChannelPicker,
     /// The channel list over (or beside) full-screen video.
     ChannelList,
+    /// The Sports destination beside the regular guide.
+    Sports,
 }
 
 impl Overlay {
@@ -84,12 +86,13 @@ impl Overlay {
             | Self::PlaylistMenu
             | Self::Menu => Context::Menu,
             Self::Search => Context::Search,
+            Self::Sports => Context::Guide,
             Self::ChannelPicker | Self::ChannelList => Context::ChannelList,
         }
     }
 
     /// Every overlay, topmost layer first.
-    pub(crate) const ALL: [Overlay; 30] = [
+    pub(crate) const ALL: [Overlay; 31] = [
         Overlay::QuitConfirm,
         Overlay::Leave,
         Overlay::KeepPictureMode,
@@ -120,6 +123,7 @@ impl Overlay {
         Overlay::Search,
         Overlay::ChannelPicker,
         Overlay::ChannelList,
+        Overlay::Sports,
     ];
 
     /// Whether it is a screen of its own that covers the video, as
@@ -147,7 +151,8 @@ impl Overlay {
             | Overlay::GuideAssign
             | Overlay::Settings
             | Overlay::FavoritesEditor
-            | Overlay::Search => true,
+            | Overlay::Search
+            | Overlay::Sports => true,
             Overlay::Leave
             | Overlay::KeepPictureMode
             | Overlay::AppUpdateNotice
@@ -197,7 +202,8 @@ impl Overlay {
             | Overlay::Menu
             | Overlay::Search
             | Overlay::ChannelPicker
-            | Overlay::ChannelList => true,
+            | Overlay::ChannelList
+            | Overlay::Sports => true,
         }
     }
 }
@@ -268,10 +274,11 @@ mod tests {
             | Overlay::Menu
             | Overlay::Search
             | Overlay::ChannelPicker
-            | Overlay::ChannelList => Overlay::ALL.contains(&overlay),
+            | Overlay::ChannelList
+            | Overlay::Sports => Overlay::ALL.contains(&overlay),
         };
         assert!(Overlay::ALL.into_iter().all(listed));
-        assert_eq!(Overlay::ALL.len(), 30);
+        assert_eq!(Overlay::ALL.len(), 31);
     }
 
     #[test]

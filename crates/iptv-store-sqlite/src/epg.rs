@@ -87,7 +87,8 @@
 use std::collections::{HashMap, HashSet};
 
 use iptv_epg::{
-    ChannelKey, EpgRef, GuideStore, MatchKind, SettledBuilder, StoreOptions, TimePolicy, UnixTime,
+    Broadcast, ChannelKey, EpgRef, GuideStore, MatchKind, SettledBuilder, StoreOptions, TimePolicy,
+    UnixTime,
 };
 use iptv_import::{EpgImport, EpgSourceConfig, GuideState};
 
@@ -98,6 +99,20 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use crate::error::Result;
 use crate::sources::{ImportErrorKind, ensure_source};
 use crate::{EpgReplacement, SourceId, Store};
+
+pub(crate) const PROGRAM_EXPLICIT_END: i64 = 1;
+pub(crate) const PROGRAM_LIVE: i64 = 1 << 1;
+pub(crate) const PROGRAM_PREVIOUSLY_SHOWN: i64 = 1 << 2;
+
+pub(crate) fn program_broadcast(flags: i64) -> Broadcast {
+    if flags & PROGRAM_PREVIOUSLY_SHOWN != 0 {
+        Broadcast::PreviouslyShown
+    } else if flags & PROGRAM_LIVE != 0 {
+        Broadcast::Live
+    } else {
+        Broadcast::Unknown
+    }
+}
 
 /// One feed of a guide as written: its settings and fetch metadata.
 /// `Debug` is safe (the URL is a [`SecretUrl`]).
@@ -316,9 +331,9 @@ pub(crate) fn copy_programs(conn: &Connection, channel: i64, stage: i64) -> Resu
     let n = conn
         .prepare_cached(
             "INSERT OR FAIL INTO main.epg_programs (channel_id, start, stop, title, sub_title,
-                 category, icon, rating, catchup_id, season, episode)
+                 category, icon, rating, catchup_id, season, episode, flags)
              SELECT ?1, start, stop, title, sub_title, category, icon, rating, catchup_id,
-                 season, episode
+                 season, episode, flags
              FROM epg_stage.programs WHERE ch = ?2 ORDER BY start",
         )?
         .execute(params![channel, stage])?;
