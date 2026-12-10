@@ -213,7 +213,7 @@ pub struct RuleBacktest {
     pub contradicted: u32,
     /// Claims that fit multiple fixtures and require abstention.
     pub ambiguous: u32,
-    /// Distinct fixtures covered within the evaluable broadcaster-hint population.
+    /// Distinct fixtures covered within the evaluable schedule window.
     pub coverage: FixtureCoverage,
 }
 
@@ -222,6 +222,6 @@ pub struct RuleBacktest {
 pub struct FixtureCoverage {
     /// Fixtures in the evaluable population that an explained claim covers.
     pub explained: u32,
-    /// Fixtures in a fresh, covered schedule with a broadcaster hint for the source.
+    /// Fresh fixtures in covered leagues within the evaluation window.
     pub eligible: u32,
 }

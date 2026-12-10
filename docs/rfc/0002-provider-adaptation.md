@@ -176,8 +176,9 @@ On each guide or fixture refresh, for each rule:
   live-flagged claims far from any kickoff, or a team channel airing a game
   without its team.
 - **Ambiguous:** claims that fit multiple fixtures and require abstention.
-- **Coverage:** the share of eligible fixtures with a broadcaster hint for
-  this lineup that an explained claim covers.
+- **Coverage:** the share of fresh fixtures in schedule-covered leagues
+  within the window that an explained claim covers. Broadcaster hints
+  are optional and do not determine eligibility.
 
 A rule earns *Confirmed* authority only with enough support and a
 contradiction rate under a threshold, measured on this source. A rule that
@@ -210,8 +211,8 @@ other rule.
 
 ## 4. User experience
 
-- **Per-source health** in Sports settings: "Found 41 of 48 games on your
-  channels today; 7 unresolved." It links to the unresolved list.
+- **Per-source health** in Sports settings. "Matched 41 of 48 scheduled games
+  on this source today. 7 unresolved." It links to the unresolved list.
 - **Unresolved games still appear.** They show broadcaster hints, a
   lineup search for both teams, and a manual pick.
 - **Corrections generalize.** Picking "this channel shows this game" stores a
@@ -414,7 +415,9 @@ Aliases go to participant resolution. Only an explicit local user correction
 can create an active pin. A JSON origin label cannot establish provenance.
 Model, agent and imported profiles cannot activate pins. Keep active pins in
 device-local storage and omit all pins from model input, exports and sync.
-Active pins still require source, access and freshness checks.
+Active pins still require source, access and freshness checks. A correction
+made on one device reaches another only after it generalizes into a validated
+rule eligible for profile sync.
 
 Reject unknown versions, fields and operations. Cap the encoded document at
 64 KiB, with at most 128 rules and unique nonempty IDs. Patterns are capped
@@ -423,12 +426,14 @@ and per-pattern cache. Each searched field is capped at 4 KiB. Rule IDs,
 literals, selectors, identities and emitted captures are capped at 256 bytes
 each. These limits count UTF-8 bytes. Oversized guide fields and captures
 yield no interpretation from that rule. Reject offsets outside ±840 minutes.
-Use local validation before installing or evaluating a profile.
+Use local validation before installing or evaluating a profile. If installation
+or sync rejects a profile, keep the last valid profile active and report the
+rejection.
 
 A `BacktestReport` contains one row per rule. Count each comparable claim
 at most once per contributing rule as explained, contradicted or ambiguous.
 Claims with insufficient schedule coverage do not count as contradictions.
-Coverage counts distinct explained fixtures out of the fresh, schedule-covered
-fixtures with a broadcaster hint for the source. Zero eligible fixtures means
+Coverage counts distinct explained fixtures out of all fresh fixtures in
+covered leagues within the evaluation window. Zero eligible fixtures means
 coverage is unknown. Reports are computed locally from current observations.
 An imported or assistant-generated profile carries no trusted metrics.
