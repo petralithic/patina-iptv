@@ -201,7 +201,7 @@ pub(crate) async fn receive(
     stop: CancelToken,
     qr: oneshot::Sender<String>,
     approval: oneshot::Sender<KeyRequest>,
-) -> Result<(), AssistantError> {
+) -> Result<bool, AssistantError> {
     #[cfg(not(target_family = "wasm"))]
     {
         let authority = owner.assistant_admin_authority().await?;
@@ -209,7 +209,7 @@ pub(crate) async fn receive(
             .run_assistant_task(async move {
                 let receiver = tokio::select! {
                     biased;
-                    () = stop.canceled() => return Ok(()),
+                    () = stop.canceled() => return Ok(false),
                     receiver = KeyReceiver::start(TransportMode::Network, &device_name) => receiver,
                 }
                 .map_err(|_| AssistantError::Library)?;
@@ -218,7 +218,7 @@ pub(crate) async fn receive(
                 let svg =
                     iptv_sync::qr::encode_qr_svg(&code).map_err(|_| AssistantError::Library)?;
                 if qr.send(svg).is_err() {
-                    return Ok(());
+                    return Ok(false);
                 }
 
                 let (cancel, watch) = relay_cancellation(stop.clone(), authority.clone());
@@ -240,10 +240,11 @@ pub(crate) async fn receive(
                     )
                     .await;
                 watch.abort();
-                if stop.is_canceled() {
-                    return Ok(());
+                match transfer {
+                    Ok(()) => Ok(true),
+                    Err(_) if stop.is_canceled() => Ok(false),
+                    Err(_) => Err(AssistantError::Library),
                 }
-                transfer.map_err(|_| AssistantError::Library)
             })
             .await
     }

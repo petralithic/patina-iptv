@@ -196,12 +196,15 @@ fn receive_key(panel: AssistantPanel, owner: Rc<Runtime>) {
             Either::Left((result, _)) => result,
             Either::Right(((), transfer)) => transfer.await,
         };
-        if !stop.is_canceled() {
+        let canceled = stop.is_canceled();
+        if !canceled {
             panel.close();
-            match result {
-                Ok(()) => notify(tr("API key saved")),
-                Err(error) => notify(error_text(error)),
-            }
+        }
+        // A key that reached secure storage has a result even if Back closed the panel.
+        match result {
+            Ok(true) => notify(tr("API key saved")),
+            Err(error) if !canceled => notify(error_text(error)),
+            _ => {}
         }
     }));
 }

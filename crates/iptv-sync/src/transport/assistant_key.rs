@@ -317,6 +317,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancellation_during_a_committing_write_still_delivers_receipt() {
+        let receiver = KeyReceiver::start(MODE, "Generated TV").await.unwrap();
+        let ticket = receiver.ticket().clone();
+        let cancel = SyncCancel::new();
+        let key = generated_key();
+        let (receive, send) = tokio::join!(
+            receiver.receive(
+                WAIT,
+                cancel.clone(),
+                |_| ready(true),
+                |_| async {
+                    cancel.cancel();
+                    tokio::task::yield_now().await;
+                    true
+                },
+            ),
+            send_key(
+                MODE,
+                &ticket,
+                "Generated tablet",
+                &key,
+                WAIT,
+                SyncCancel::new(),
+                || true,
+            ),
+        );
+        receive.unwrap();
+        send.unwrap();
+    }
+
+    #[tokio::test]
     async fn canceling_while_awaiting_approval_does_not_admit_a_write() {
         let receiver = KeyReceiver::start(MODE, "Generated TV").await.unwrap();
         let ticket = receiver.ticket().clone();
