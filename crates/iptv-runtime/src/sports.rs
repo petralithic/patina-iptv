@@ -7,7 +7,7 @@ mod fixture_links;
 pub mod fixtures;
 mod local;
 #[cfg(test)]
-mod matching_corpus;
+mod matching_corpus_tests;
 pub(crate) mod reminders;
 
 use crate::inspection::{
