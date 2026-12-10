@@ -46,6 +46,20 @@ iptv-core/src/sports/leagues.rs	women s college basketball
 iptv-core/src/sports/leagues.rs	womens college basketball
 iptv-core/src/sports/leagues.rs	wta tennis
 iptv-core/src/sports/leagues.rs	wta tour
+iptv-core/src/sports/leagues.rs	college hockey
+iptv-core/src/sports/leagues.rs	men s college hockey
+iptv-core/src/sports/leagues.rs	mens college hockey
+iptv-core/src/sports/leagues.rs	ncaa hockey
+iptv-core/src/sports/leagues.rs	english league championship
+iptv-core/src/sports/leagues.rs	english championship
+iptv-core/src/sports/leagues.rs	efl championship
+iptv-core/src/sports/leagues.rs	spanish la liga
+iptv-core/src/sports/leagues.rs	la liga
+iptv-core/src/sports/leagues.rs	french ligue 1
+iptv-core/src/sports/leagues.rs	ligue 1
+iptv-core/src/sports/leagues.rs	german bundesliga
+iptv-core/src/sports/leagues.rs	italian serie a
+iptv-core/src/sports/leagues.rs	serie a
 # Folded guide prefixes used to abstain on placeholders.
 iptv-runtime/src/sports/directory.rs	next event
 iptv-runtime/src/sports/directory.rs	next game
@@ -58,6 +72,13 @@ iptv-runtime/src/sports/directory.rs	signing off
 iptv-runtime/src/sports/directory.rs	to be announced
 iptv-runtime/src/sports/directory.rs	today s event has ended
 iptv-runtime/src/sports/directory.rs	todays event has ended
+iptv-runtime/src/sports/directory.rs	pre match
+iptv-runtime/src/sports/directory.rs	post match
+iptv-runtime/src/sports/directory.rs	in game
+iptv-runtime/src/sports/directory.rs	goals show
+iptv-runtime/src/sports/directory.rs	press conference
+iptv-runtime/src/sports/directory.rs	watch along
+iptv-runtime/src/sports/directory.rs	warm up
 # Internal runtime classifier/debug labels and fixed diagnostics. Startup UI
 # uses only cataloged reasons and generic text; these labels stay in logs.
 iptv-runtime/src/error.rs	SettingsLocked

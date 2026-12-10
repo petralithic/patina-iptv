@@ -412,6 +412,46 @@ fn partial_and_failed_refresh_keep_last_good_fixtures_then_complete_absence_repl
 }
 
 #[test]
+fn a_full_partial_slate_replaces_retained_history_without_losing_fresh_games() {
+    let (_directory, owner, executor) = runtime();
+    let previous = parse_scoreboard(
+        &json_board(vec![fixture("previous", NOW + 1, Some(0))], true),
+        &window(),
+    )
+    .unwrap();
+    let template = &previous.records[0];
+    let fresh = FixtureBatch {
+        records: (0..MAX_RECORDS)
+            .map(|index| {
+                let mut record = template.clone();
+                let id = format!("generated-dense-{index}");
+                record.identity.event = id.clone();
+                record.event.key.0 = id;
+                record
+            })
+            .collect(),
+        coverage: FixtureCoverage::Partial,
+    };
+    let responses = Arc::new(Mutex::new(VecDeque::from([Ok(previous), Ok(fresh)])));
+    allow(&owner, Script(responses));
+    let fetch = |now| {
+        executor
+            .block_on(owner.refresh_sports_fixtures(window(), now))
+            .unwrap()
+    };
+    assert_eq!(fetch(NOW).records.len(), 1);
+    let updated = fetch(NOW + 60);
+    assert_eq!(updated.coverage, FixtureCoverage::Partial);
+    assert_eq!(updated.records.len(), MAX_RECORDS);
+    assert!(
+        updated
+            .records
+            .iter()
+            .all(|record| record.identity.event.starts_with("generated-dense-"))
+    );
+}
+
+#[test]
 fn fixture_retry_after_is_bounded_and_disable_resets_transient_backoff() {
     let (_directory, owner, executor) = runtime();
     let oversized_delay = FixtureError::RateLimited(Duration::MAX);
