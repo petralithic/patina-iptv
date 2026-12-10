@@ -7,9 +7,12 @@ use iptv_core::sports::{LeagueKey, TeamKey};
 use iptv_presentation::sports::{RowKey, rows};
 use iptv_runtime::{
     Runtime,
-    sports::fixtures::{
-        ArtworkPolicy, ArtworkVisibility, FixtureCoverage, FixtureSnapshot, FixtureWindow,
-        LogoCandidate, ProviderTeam, VettedArtwork,
+    sports::{
+        ArtworkTeamLink,
+        fixtures::{
+            ArtworkPolicy, ArtworkVisibility, FixtureCoverage, FixtureSnapshot, FixtureWindow,
+            LogoCandidate, ProviderTeam, VettedArtwork,
+        },
     },
 };
 use nsh_core::prelude::*;
@@ -31,7 +34,7 @@ pub(crate) fn provide_team_artwork(
     visible: Memo<bool>,
     fixture_revision: Signal<u64>,
     now: Memo<i64>,
-    approved_links: impl Fn() -> BTreeMap<TeamKey, TeamKey> + 'static,
+    approved_links: impl Fn() -> BTreeMap<TeamKey, ArtworkTeamLink> + 'static,
     policy: impl Fn() -> Option<ArtworkPolicy> + 'static,
 ) {
     let cache = runtime.sports_artwork(raster_extent);
@@ -173,7 +176,7 @@ fn raster_uri(artwork: &VettedArtwork) -> String {
 
 fn visible_sources(
     rows: &[TeamKey],
-    links: &BTreeMap<TeamKey, TeamKey>,
+    links: &BTreeMap<TeamKey, ArtworkTeamLink>,
     fixtures: &FixtureSnapshot,
     approved: &ArtworkPolicy,
 ) -> BTreeMap<TeamKey, TeamKey> {
@@ -185,10 +188,14 @@ fn visible_sources(
         .collect();
     rows.iter()
         .filter_map(|row| {
-            let source = links
-                .get(row)
-                .filter(|_| fixtures.coverage == FixtureCoverage::Complete)
-                .unwrap_or(row);
+            let source = match (links.get(row), fixtures.coverage) {
+                (
+                    Some(ArtworkTeamLink::FixtureTeam(team)),
+                    FixtureCoverage::Partial | FixtureCoverage::Complete,
+                )
+                | (Some(ArtworkTeamLink::ReviewedAiring(team)), FixtureCoverage::Complete) => team,
+                _ => row,
+            };
             participating
                 .contains(source)
                 .then(|| (row.clone(), source.clone()))
@@ -309,8 +316,23 @@ mod tests {
         let policy = ArtworkPolicy::new("espn", "generated", &[approved_origin]).unwrap();
         let fixtures = FixtureSnapshot::default();
         let unrelated = TeamKey("nba:unrelated".into());
-        let rows = [exact.clone(), local.clone(), unrelated.clone()];
-        let links = BTreeMap::from([(local.clone(), exact.clone())]);
+        let canonical = TeamKey("nba:generated-canonical".into());
+        let rows = [
+            exact.clone(),
+            local.clone(),
+            canonical.clone(),
+            unrelated.clone(),
+        ];
+        let links = BTreeMap::from([
+            (
+                local.clone(),
+                ArtworkTeamLink::ReviewedAiring(exact.clone()),
+            ),
+            (
+                canonical.clone(),
+                ArtworkTeamLink::FixtureTeam(exact.clone()),
+            ),
+        ]);
         let mut fixtures = fixtures;
         use iptv_core::sports::{Event, EventKey, EventStatus, FixtureRef};
         use iptv_runtime::sports::fixtures::FixtureRecord;
@@ -347,12 +369,27 @@ mod tests {
                 },
             ],
         });
+        fixtures.coverage = FixtureCoverage::Stale;
         let delayed = visible_sources(&rows, &links, &fixtures, &policy);
         assert_eq!(delayed, BTreeMap::from([(exact.clone(), exact.clone())]));
+        fixtures.coverage = FixtureCoverage::Partial;
+        let partial = visible_sources(&rows, &links, &fixtures, &policy);
+        assert_eq!(
+            partial,
+            BTreeMap::from([
+                (exact.clone(), exact.clone()),
+                (canonical.clone(), exact.clone()),
+            ])
+        );
+        let matched = candidates(&partial, &directory, &fixtures, &policy);
+        assert_eq!(
+            matched[&canonical].1[0].1.href,
+            "https://marks.synthetic.invalid/fixture-dark.png"
+        );
         fixtures.coverage = FixtureCoverage::Complete;
         let visible = visible_sources(&rows, &links, &fixtures, &policy);
         let matched = candidates(&visible, &directory, &fixtures, &policy);
-        assert_eq!(matched.len(), 2);
+        assert_eq!(matched.len(), 3);
         assert_eq!(
             matched[&exact].1[0].1.href,
             "https://marks.synthetic.invalid/fixture-dark.png"

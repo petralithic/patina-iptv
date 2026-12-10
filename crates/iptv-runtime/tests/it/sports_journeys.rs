@@ -580,7 +580,7 @@ fn follows_use_the_same_roster_key_from_fixtures_and_local_guide() {
     app.owner
         .set_synthetic_sports_provider(Some(Arc::new(SyntheticProvider::new(
             vec![schedule],
-            FixtureCoverage::Complete,
+            FixtureCoverage::Partial,
         ))));
     app.owner.set_sports_fixtures_visible(true);
     app.owner
@@ -588,6 +588,7 @@ fn follows_use_the_same_roster_key_from_fixtures_and_local_guide() {
     let window = FixtureWindow::new(league, Interval::new(NOW, NOW + 2 * HOUR).unwrap()).unwrap();
     block_on(app.owner.refresh_sports_fixtures(window.clone(), now)).unwrap();
     let snapshot = app.query(now);
+    assert_eq!(snapshot.fixture_coverage, FixtureCoverage::Partial);
     let fixture_event = snapshot
         .events
         .iter()
@@ -601,7 +602,7 @@ fn follows_use_the_same_roster_key_from_fixtures_and_local_guide() {
     );
     assert_eq!(
         snapshot.artwork_team_links().get(&local),
-        Some(&provider_team)
+        Some(&ArtworkTeamLink::FixtureTeam(provider_team.clone()))
     );
     assert!(snapshot.fixture_only_events().contains(&fixture));
     assert!(
@@ -782,7 +783,10 @@ fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
     assert_eq!(joined.links.canonical(&remote_key), Some(&local_key));
     assert_eq!(joined.links.original_records().count(), 2);
     for (local, provider) in joined.events[0].participants.iter().zip(&remote_teams) {
-        assert_eq!(joined.artwork_team_links().get(&local.key), Some(provider));
+        assert_eq!(
+            joined.artwork_team_links().get(&local.key),
+            Some(&ArtworkTeamLink::ReviewedAiring(provider.clone()))
+        );
     }
     assert_eq!(
         joined.events[0].scores,

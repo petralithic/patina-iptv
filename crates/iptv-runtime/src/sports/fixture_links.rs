@@ -1,5 +1,5 @@
 //! Reversible fixture linkage over exact approved provider and airing identities.
-use super::{SportsOption, SportsSnapshot, directory, fixture_team_ids, fixtures};
+use super::{ArtworkTeamLink, SportsOption, SportsSnapshot, directory, fixture_team_ids, fixtures};
 use iptv_core::sports::identity::{EventLinks, EventRecord, LinkAuthority, VerifiedLink};
 use iptv_core::sports::{EventStatus, FixtureRef, Team, TeamKey};
 use iptv_library::inspection::{SportsDismissal, SportsFixtureApproval};
@@ -177,7 +177,11 @@ pub(super) fn project(
                     for team in &proof.event.participants {
                         if let Some((_, key)) = pair.iter().find(|(local, _)| *local == team.key.0)
                         {
-                            add_artwork_link(&mut artwork_links, &team.key, key);
+                            add_artwork_link(
+                                &mut artwork_links,
+                                &team.key,
+                                ArtworkTeamLink::ReviewedAiring(TeamKey((*key).to_owned())),
+                            );
                         }
                     }
                 }
@@ -198,7 +202,11 @@ pub(super) fn project(
             if fixture_team_ids::is_nba_source(&record.identity, &event.league) {
                 for team in &mut event.participants {
                     if let Some(local) = fixture_team_ids::canonical_participant(team) {
-                        add_artwork_link(&mut artwork_links, &local.key, &team.key.0);
+                        add_artwork_link(
+                            &mut artwork_links,
+                            &local.key,
+                            ArtworkTeamLink::FixtureTeam(team.key.clone()),
+                        );
                         *team = local;
                     }
                 }
@@ -236,18 +244,23 @@ pub(super) fn project(
 }
 
 fn add_artwork_link(
-    links: &mut BTreeMap<TeamKey, Option<TeamKey>>,
+    links: &mut BTreeMap<TeamKey, Option<ArtworkTeamLink>>,
     team: &TeamKey,
-    provider: &str,
+    link: ArtworkTeamLink,
 ) {
     links
         .entry(team.clone())
         .and_modify(|previous| {
-            if previous.as_ref().is_some_and(|key| key.0 != provider) {
+            let Some(current) = previous.as_mut() else {
+                return;
+            };
+            if current.provider_team() != link.provider_team() {
                 *previous = None;
+            } else if matches!(link, ArtworkTeamLink::FixtureTeam(_)) {
+                *current = link.clone();
             }
         })
-        .or_insert_with(|| Some(TeamKey(provider.to_owned())));
+        .or_insert(Some(link));
 }
 
 fn same_fixture(
@@ -330,11 +343,18 @@ mod tests {
         let mut links = BTreeMap::new();
         let local = TeamKey("generated-local".into());
         let fixture = TeamKey("generated-upstream".into());
-        add_artwork_link(&mut links, &local, &fixture.0);
-        add_artwork_link(&mut links, &local, &fixture.0);
-        assert_eq!(links[&local], Some(fixture.clone()));
-        add_artwork_link(&mut links, &local, "generated-other");
-        add_artwork_link(&mut links, &local, &fixture.0);
+        let reviewed = ArtworkTeamLink::ReviewedAiring(fixture.clone());
+        let exact = ArtworkTeamLink::FixtureTeam(fixture);
+        add_artwork_link(&mut links, &local, reviewed.clone());
+        add_artwork_link(&mut links, &local, exact.clone());
+        add_artwork_link(&mut links, &local, reviewed);
+        assert_eq!(links[&local], Some(exact.clone()));
+        add_artwork_link(
+            &mut links,
+            &local,
+            ArtworkTeamLink::ReviewedAiring(TeamKey("generated-other".into())),
+        );
+        add_artwork_link(&mut links, &local, exact);
         assert_eq!(links[&local], None);
     }
 }

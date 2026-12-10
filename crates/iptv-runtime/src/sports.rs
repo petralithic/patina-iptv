@@ -60,6 +60,24 @@ impl From<Vec<SportsPreference>> for SportsFollows {
     }
 }
 
+/// Evidence for using a provider team’s artwork on a canonical Sports row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArtworkTeamLink {
+    /// An exact fixture franchise identity from the canonical roster.
+    FixtureTeam(TeamKey),
+    /// A participant association reviewed for a current local airing.
+    ReviewedAiring(TeamKey),
+}
+
+impl ArtworkTeamLink {
+    /// The provider team carrying that row’s artwork candidates.
+    pub fn provider_team(&self) -> &TeamKey {
+        match self {
+            Self::FixtureTeam(team) | Self::ReviewedAiring(team) => team,
+        }
+    }
+}
+
 /// Discovery, matching and preferences from one accepted owner query.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SportsSnapshot {
@@ -79,7 +97,7 @@ pub struct SportsSnapshot {
     window: Option<Interval>,
     fixture_events: BTreeSet<iptv_core::sports::EventKey>,
     fixture_approvals: Vec<iptv_library::inspection::SportsFixtureApproval>,
-    artwork_team_links: BTreeMap<TeamKey, TeamKey>,
+    artwork_team_links: BTreeMap<TeamKey, ArtworkTeamLink>,
 }
 
 impl SportsSnapshot {
@@ -97,8 +115,8 @@ impl SportsSnapshot {
             .collect()
     }
 
-    /// Local team keys linked to exact provider team keys by current, unambiguous review.
-    pub fn artwork_team_links(&self) -> &BTreeMap<TeamKey, TeamKey> {
+    /// Canonical rows with an unambiguous exact franchise or current airing review.
+    pub fn artwork_team_links(&self) -> &BTreeMap<TeamKey, ArtworkTeamLink> {
         &self.artwork_team_links
     }
 
