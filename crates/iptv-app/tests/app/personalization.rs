@@ -183,9 +183,7 @@ pub(super) fn launch_playlist(
         Headless::start(config).unwrap()
     };
     setup(&mut app);
-    // Every channel is a favorite: starred in All channels, plain in
-    // Favorites (where a resumed channel may put the guide).
-    step(app.wait_for_within("text:/^(★ )?Local A$/", Duration::from_secs(20)));
+    step(app.wait_for_within("text:★ Local A", Duration::from_secs(20)));
     Fixture {
         home,
         path,

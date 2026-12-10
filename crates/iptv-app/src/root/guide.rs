@@ -70,12 +70,7 @@ fn hooks(owner: Owner) -> GuideHooks {
         open_groups: Rc::new(move || crate::guide::lists::open_groups(owner)),
         open_rail: Rc::new(move || crate::guide::lists::open_rail(owner, None)),
         show_channel_logos: Rc::new(move || show_channel_logos(owner)),
-        show_channel_numbers: Rc::new(move || {
-            crate::wiring::settings_wiring::read(owner).bool(
-                iptv_settings::keys::GUIDE_SHOW_CHANNEL_NUMBERS,
-                &iptv_settings::Target::Global,
-            )
-        }),
+        show_channel_numbers: Rc::new(move || crate::guide::lists::numbers_shown(owner)),
         font_factor: Rc::new(crate::wiring::settings::font_factor),
         playing_channel: Rc::new(move || crate::root::player::playing(owner)),
         recording_badge: Rc::new(move |ch, p| crate::root::recordings::badge(owner, ch, p)),
@@ -279,8 +274,17 @@ pub(crate) fn visible_rows_untracked(owner: Owner) -> Option<(usize, usize)> {
     store(owner).and_then(|s| s.visible_rows_untracked())
 }
 
-pub(crate) fn default_row(owner: Owner) -> bool {
-    store(owner).is_some_and(|s| s.default_row())
+/// See [`GuideStore::settle_opening`].
+pub(crate) fn settle_opening(owner: Owner, channel: usize) -> Option<usize> {
+    store(owner).and_then(|s| s.settle_opening(channel))
+}
+
+/// Whether the focused row is only the app's default (the combined guide
+/// fills in), and how far the startup list is decided.
+pub(crate) fn defaults(owner: Owner) -> (bool, iptv_presentation::lists::Opening) {
+    store(owner).map_or((false, iptv_presentation::lists::Opening::Settled), |s| {
+        s.defaults()
+    })
 }
 
 pub(crate) fn bump_preview_wait(owner: Owner) -> u64 {

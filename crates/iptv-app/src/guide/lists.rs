@@ -22,8 +22,8 @@ use iptv_presentation::browse::{
 use iptv_presentation::channel_list::ChannelList as PlayerList;
 use iptv_presentation::guide::{Focus, Move, Pane};
 use iptv_presentation::lists::{
-    ALL, ChannelList, Entry, FAVORITES, ListId, ListView, VisibleEntries, entry_count,
-    opening_entry, resume_entry,
+    ALL, ChannelList, Entry, FAVORITES, ListId, ListView, Opening, VisibleEntries, entry_count,
+    resume_entry,
 };
 use iptv_settings::{Settings, Target, keys};
 use nsh_core::prelude::*;
@@ -71,9 +71,13 @@ pub(crate) fn number(owner: Owner, channel: usize) -> u32 {
 /// (`guide.show_channel_numbers`), else none: what goes before a
 /// channel's name on the lines that name it (`listing_labels::numbered`).
 pub(crate) fn shown_number(owner: Owner, channel: usize) -> Option<u32> {
+    numbers_shown(owner).then(|| number(owner, channel))
+}
+
+/// Channels show their numbers (`guide.show_channel_numbers`), observed.
+pub(crate) fn numbers_shown(owner: Owner) -> bool {
     crate::wiring::settings_wiring::read(owner)
         .bool(keys::GUIDE_SHOW_CHANNEL_NUMBERS, &Target::Global)
-        .then(|| number(owner, channel))
 }
 
 /// Catalogs stay visible unless every enabled playlist is M3U; discovery
@@ -160,7 +164,14 @@ pub(crate) fn category_preferences(settings: &Settings) -> [bool; 3] {
 }
 
 pub(crate) fn entries_in(owner: Owner, catalog: &dyn Schedule) -> VisibleEntries {
-    let mut visible = category_preferences(&crate::wiring::settings_wiring::read(owner));
+    entries_with(
+        category_preferences(&crate::wiring::settings_wiring::read(owner)),
+        catalog,
+    )
+}
+
+/// The entries `visible` ([`category_preferences`]) leaves in `catalog`.
+fn entries_with(mut visible: [bool; 3], catalog: &dyn Schedule) -> VisibleEntries {
     // The combined view has its own aggregate, All playlists.
     visible[ALL] |= catalog.all_channels_label() == GroupName::AllPlaylists;
     VisibleEntries::new(entry_count(catalog), visible)
@@ -250,7 +261,7 @@ pub struct Kept {
     focus: Focus,
     player: Option<KeptPlayerList>,
     /// The guide had no channels yet: the new catalog opens it
-    /// ([`opening_list`]).
+    /// ([`opening_list`]), whatever was pressed meanwhile.
     opening: bool,
 }
 
@@ -309,19 +320,24 @@ fn forget_default_row(kept: &mut Kept, catalog: &dyn Schedule, default_row: bool
 /// for the one row that is not followed.
 pub(crate) fn restore(ui: nsh_core::prelude::Owner, mut kept: Kept, catalog: Rc<dyn Schedule>) {
     let player = kept.player.take();
-    let default_row = crate::root::guide::default_row(ui);
+    let (default_row, opening) = crate::root::guide::defaults(ui);
     let defaulted = forget_default_row(&mut kept, &*catalog, default_row);
     let now = crate::guide::clock::now_minute_in(&*catalog);
-    let entries = entries_in(ui, &*catalog);
+    let settings = crate::wiring::settings_wiring::read(ui);
+    let entries = entries_with(category_preferences(&settings), &*catalog);
     let favorites = crate::guide::favorites::favorite_channels();
-    // The combined guide fills one playlist at a time: until the viewer
-    // picks a row, each one that loads may bring the first favorites.
-    if kept.opening || default_row {
-        let favorites_first = crate::wiring::settings_wiring::read(ui)
-            .choice(keys::PLAYLIST_OPENS, &Target::Global)
-            == "favorites";
-        opening_list(&mut kept, &*catalog, &favorites, (favorites_first, entries));
-    }
+    let opening = if kept.opening {
+        Opening::Pending
+    } else {
+        opening
+    };
+    let opened = opening == Opening::Pending
+        && settings.choice(keys::PLAYLIST_OPENS, &Target::Global) == "favorites"
+        && opening_list(&mut kept, &*catalog, &favorites, entries);
+    // The combined guide fills one playlist at a time: until a row is
+    // picked, each one that loads may bring the first favorites.
+    let shown = catalog.all_channels_label() != GroupName::AllPlaylists
+        && (0..catalog.channel_count()).any(|channel| !catalog.channel_hidden(channel));
     let (mut focus, list) = restored_list(
         kept,
         catalog.clone(),
@@ -340,35 +356,36 @@ pub(crate) fn restore(ui: nsh_core::prelude::Owner, mut kept: Kept, catalog: Rc<
                 list,
                 focus,
                 default_row: next_default_row,
+                opening: opening.after_catalog(opened, shown),
             },
         );
         restore_player_list(ui, player, &view, entries);
     });
 }
 
-/// The first catalog the guide shows (at startup, or once a first
-/// playlist is added), and on the combined guide each playlist that loads
-/// before the viewer picks a row: Favorites when **The guide opens on**
-/// says so (`channels.playlist_opens`) and the playlists have favorites to
-/// list, from the top. Otherwise the list stays the usual one, All channels.
+/// While the startup list is pending ([`Opening`]) and **The guide opens
+/// on** says Favorites (`channels.playlist_opens`): Favorites, from the
+/// top, when it is offered and the playlists have favorites to list.
+/// Otherwise the list stays the usual one, All channels. Whether it moved
+/// the guide to Favorites.
 fn opening_list(
     kept: &mut Kept,
     catalog: &dyn Schedule,
     favorites: &[usize],
-    (favorites_first, entries): (bool, VisibleEntries),
-) {
-    let usual = kept.list.find(catalog);
-    let listed = ChannelList::build(FAVORITES, catalog, favorites, &[]);
-    let entry = opening_entry(
-        usual,
-        favorites_first,
-        entries.position(FAVORITES).is_some(),
-        listed.channels(),
-    );
-    if entry != usual {
-        kept.list = ListId::of(entry, catalog);
+    entries: VisibleEntries,
+) -> bool {
+    if entries.position(FAVORITES).is_none() {
+        return false;
+    }
+    // Built as the guide would list them: hidden favorites do not count.
+    if ChannelList::build(FAVORITES, catalog, favorites, &[]).is_empty() {
+        return false;
+    }
+    if kept.list.find(catalog) != FAVORITES {
+        kept.list = ListId::of(FAVORITES, catalog);
         kept.key = None;
     }
+    true
 }
 
 fn restored_list(
@@ -490,13 +507,17 @@ pub fn resumed(ui: nsh_core::prelude::Owner, channel: usize, group: Option<&str>
 /// usual place.
 fn into_resume_list(ui: nsh_core::prelude::Owner, channel: usize, group: Option<&str>) -> bool {
     let catalog = crate::wiring::runtime_owner::schedule();
+    // The resumed channel decides the startup list. When the guide opened
+    // on Favorites without it, it goes back to All channels.
+    let opening = crate::root::guide::settle_opening(ui, channel);
     let Some(entry) = resume_entry(
         channel,
         &*catalog,
         &crate::guide::favorites::favorite_channels(),
         entries_in(ui, &*catalog).position(FAVORITES).is_some(),
         group,
-    ) else {
+    )
+    .or(opening) else {
         return false;
     };
     // The app chooses the list: a groups column step still owed is dropped.

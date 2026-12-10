@@ -2,9 +2,9 @@
 //!
 //! - With **Channel numbers** off (`guide.show_channel_numbers`), no line
 //!   that names a channel carries its number: the guide, the banner over
-//!   the video, the channel list.
-//! - A list of favorites only (Favorites) marks no row with a star; the
-//!   other lists still do.
+//!   the video, the info card, the channel list, the History chooser and
+//!   search.
+//! - Every list marks its favorites with a star, Favorites included.
 //! - **The guide opens on** (`channels.playlist_opens`) Favorites opens
 //!   the guide there when the playlist has favorites (on the combined
 //!   guide, also when another playlist brings them a moment later), and on
@@ -16,6 +16,7 @@ use iptv_providers::{
     SecretUrl,
     model::{M3uSourceConfig, Source, SourceConfig},
 };
+use iptv_runtime::boundary_delay::{self, BoundaryHold};
 use iptv_settings::{Settings, Value};
 use iptv_store_sqlite::SourcePolicy;
 use std::time::Duration;
@@ -29,7 +30,7 @@ const M3U: &str = "#EXTM3U\n\
                    http://example.test/c\n";
 
 /// Any line that starts with a channel number before a name.
-const NUMBERED: &str = "text:/^[0-9]+  Local/";
+const NUMBERED: &str = "text:/^ *[0-9]+ +(★ )?Local/";
 
 #[track_caller]
 fn step(result: Result<(), String>) {
@@ -119,6 +120,32 @@ fn hidden_channel_numbers_stay_hidden_over_the_video() {
     step(app.press_key("enter"));
     step(app.wait_for("id:player-banner >> text:Local A"));
     assert!(!app.screen().matches(NUMBERED).unwrap(), "the banner");
+    // Another channel, so that the History lists two.
+    step(app.press_key("down"));
+    // A zap commits once the switch delay passes.
+    step(app.run_for(Duration::from_secs(2)));
+    step(app.wait_for("id:player-banner >> text:/^Local [BC]$/"));
+    assert!(!app.screen().matches(NUMBERED).unwrap(), "the banner");
+    // The History chooser (Long Right on a remote).
+    step(app.press_key("shift+right"));
+    step(app.wait_for("text:/^ *Local A · /"));
+    assert!(
+        !app.screen().matches(NUMBERED).unwrap(),
+        "the History: {:?}",
+        app.screen().texts()
+    );
+    step(app.press_key("backspace"));
+    step(app.wait_for_gone("text:/^ *Local A · /", Duration::from_secs(5)));
+    // The info card.
+    step(app.press_key("enter"));
+    step(app.wait_for("text:/^Next /"));
+    assert!(
+        !app.screen().matches(NUMBERED).unwrap(),
+        "the info card: {:?}",
+        app.screen().texts()
+    );
+    step(app.press_key("enter"));
+    step(app.wait_for_gone("text:/^Next /", Duration::from_secs(5)));
     // The channel list over the video.
     step(app.press_key("left"));
     step(app.wait_for("id:channel-list >> text:Local B"));
@@ -127,10 +154,28 @@ fn hidden_channel_numbers_stay_hidden_over_the_video() {
         "the channel list: {:?}",
         app.screen().texts()
     );
+    step(app.press_key("backspace"));
+    // Search, from the guide.
+    step(app.press_key("backspace"));
+    step(app.wait_for("role:grid[All channels]"));
+    step(app.press_key("/"));
+    step(app.wait_for("id:search-field"));
+    step(app.type_text("id:search-field", "Local"));
+    // The query runs once typing pauses.
+    step(app.run_for(Duration::from_secs(1)));
+    step(app.wait_for_within(
+        "id:search-result >> text:/Local C$/",
+        Duration::from_secs(10),
+    ));
+    assert!(
+        !app.screen().matches(NUMBERED).unwrap(),
+        "search: {:?}",
+        app.screen().texts()
+    );
 }
 
 #[test]
-fn favorites_rows_carry_no_star_and_other_lists_keep_it() {
+fn favorites_rows_keep_their_star_in_every_list() {
     let Some(home) = isolated!() else { return };
     let mut app = launch(&home, &[], &[0, 2]);
     step(app.wait_for("role:grid[All channels]"));
@@ -143,12 +188,8 @@ fn favorites_rows_carry_no_star_and_other_lists_keep_it() {
     step(app.press_key("up"));
     step(app.run_for(Duration::from_millis(300)));
     step(app.wait_for("role:grid[Favorites]"));
-    step(app.wait_for("id:guide-row >> text:Local C"));
-    assert!(
-        !app.screen().matches("text:/★ Local/").unwrap(),
-        "every row of Favorites is a favorite: {:?}",
-        app.screen().texts()
-    );
+    step(app.wait_for("id:guide-row >> text:★ Local A"));
+    step(app.wait_for("id:guide-row >> text:★ Local C"));
 }
 
 #[test]
@@ -156,7 +197,7 @@ fn the_guide_asked_to_open_on_favorites_opens_there() {
     let Some(home) = isolated!() else { return };
     let mut app = launch(&home, &[opens_on_favorites()], &[2]);
     step(app.wait_for("role:grid[Favorites]"));
-    step(app.wait_for("id:guide-row >> text:Local C"));
+    step(app.wait_for("id:guide-row >> text:★ Local C"));
     assert!(
         !app.screen()
             .matches("id:guide-ui >> label:Local B")
@@ -164,12 +205,13 @@ fn the_guide_asked_to_open_on_favorites_opens_there() {
     );
 }
 
-/// The combined guide fills one stored playlist at a time: its first
-/// screen can hold a playlist without any favorite while another one's
-/// favorites arrive a moment later.
-#[test]
-fn the_combined_guide_opens_on_favorites_another_playlist_brings() {
-    let Some(home) = isolated!() else { return };
+/// Seeds two playlists shown together (All playlists) for a guide asked
+/// to open on Favorites: "Without favorites" (Plain One, hidden with
+/// `hidden`), then [`M3U`] with Local C its favorite. Starts the app with
+/// the second playlist's first screen held: the combined guide fills one
+/// playlist at a time, in no set order. The first playlist's guide window
+/// is held too, once its first screen is shown.
+fn launch_combined(home: &Home, hidden: bool) -> (Headless, BoundaryHold, BoundaryHold) {
     let dir = crate::isolated::data_dir(home.path());
     std::fs::create_dir_all(&dir).unwrap();
     let mut stored = Settings::new();
@@ -216,18 +258,41 @@ fn the_combined_guide_opens_on_favorites_another_playlist_brings() {
             .unwrap();
         sources.push((source, m));
     }
-    let (first, _) = &sources[0];
+    let (first, plain) = &sources[0];
     let (second, rows) = &sources[1];
+    if hidden {
+        store
+            .set_hidden(*first, &plain.channels.items[0].id, true)
+            .unwrap();
+    }
     store
         .set_favorite(*second, &rows.channels.items[2].id, true)
         .unwrap();
     store.set_active_source(*first).unwrap();
     store.set_all_playlists(true).unwrap();
     drop(store);
+    let held = boundary_delay::hold_next("stored_opening_source", &second.0.to_string());
+    // The second playlist waits before this point: the first one's.
+    let window = boundary_delay::hold_next("stored_opening", "guide_window");
     let mut app = crate::cov_data::start();
-    // Both playlists are on screen.
-    step(app.wait_for_within("id:guide-row >> text:/Local C$/", Duration::from_secs(20)));
-    step(app.wait_for("role:grid[Favorites]"));
+    step(app.wait_outside(
+        "the favorites' playlist held",
+        Duration::from_secs(20),
+        || held.is_entered() && window.is_entered(),
+    ));
+    (app, held, window)
+}
+
+/// The favorites arrive a moment after the guide showed another playlist.
+#[test]
+fn the_combined_guide_opens_on_favorites_another_playlist_brings() {
+    let Some(home) = isolated!() else { return };
+    let (mut app, held, _) = launch_combined(&home, false);
+    step(app.wait_for_within("id:guide-row >> text:Plain One", Duration::from_secs(20)));
+    step(app.wait_for("role:grid[All playlists]"));
+    held.release();
+    step(app.wait_for_within("role:grid[Favorites]", Duration::from_secs(20)));
+    step(app.wait_for("id:guide-row >> text:★ Local C"));
     assert!(
         !app.screen()
             .matches("id:guide-row >> text:Plain One")
@@ -235,6 +300,54 @@ fn the_combined_guide_opens_on_favorites_another_playlist_brings() {
         "{:?}",
         app.screen().texts()
     );
+}
+
+/// A first playlist whose every channel is hidden shows no row: the next
+/// one's favorites still open the guide, as its first screen shows.
+#[test]
+fn the_combined_guide_opens_on_favorites_after_a_playlist_with_no_visible_channel() {
+    let Some(home) = isolated!() else { return };
+    let (mut app, held, first_window) = launch_combined(&home, true);
+    // The first playlist's first screen is shown: its group is listed.
+    step(app.wait_for("id:guide-groups >> text:    News"));
+    let second_window = boundary_delay::hold_next("stored_opening", "guide_window");
+    held.release();
+    step(app.wait_outside(
+        "the favorites' playlist's first screen shown",
+        Duration::from_secs(20),
+        || second_window.is_entered(),
+    ));
+    step(app.wait_for("role:grid[Favorites]"));
+    step(app.wait_for("id:guide-row >> text:★ Local C"));
+    drop((first_window, second_window));
+}
+
+/// Once the viewer picks a row, no later playlist moves the guide to
+/// Favorites, even when the row they picked has to be found again.
+#[test]
+fn the_combined_guide_stays_where_the_viewer_moved_before_favorites_arrive() {
+    let Some(home) = isolated!() else { return };
+    let (mut app, held, first_window) = launch_combined(&home, false);
+    step(app.wait_for("id:guide-row >> text:Plain One"));
+    // The guide starts in the groups column: a step there that the list
+    // still owes leaves no row to follow.
+    step(app.press_key("down"));
+    let second_window = boundary_delay::hold_next("stored_opening", "guide_window");
+    held.release();
+    step(app.wait_outside(
+        "the favorites' playlist's first screen shown",
+        Duration::from_secs(20),
+        || second_window.is_entered(),
+    ));
+    // The next swap, the first playlist's whole guide window.
+    first_window.release();
+    assert!(
+        app.wait_for_within("role:grid[Favorites]", Duration::from_secs(2))
+            .is_err(),
+        "{:?}",
+        app.screen().texts()
+    );
+    drop(second_window);
 }
 
 #[test]

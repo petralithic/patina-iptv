@@ -10,8 +10,6 @@ pub(crate) struct Catalog {
     pub order: Vec<usize>,
     /// Channel keys by index (default `k<index>`).
     pub keys: Vec<String>,
-    /// Groups set to list only their favorites.
-    pub favorites_only: Vec<usize>,
 }
 
 impl Catalog {
@@ -28,7 +26,6 @@ impl Catalog {
             groups,
             order,
             keys: (0..n).map(|c| format!("k{c}")).collect(),
-            favorites_only: Vec::new(),
         }
     }
 }
@@ -81,12 +78,6 @@ impl Schedule for Catalog {
     }
     fn playlist_order(&self) -> Vec<usize> {
         self.order.clone()
-    }
-    fn group_preferences(&self, group: usize) -> iptv_core::organization::GroupPreferences {
-        iptv_core::organization::GroupPreferences {
-            favorites_only: self.favorites_only.contains(&group),
-            ..Default::default()
-        }
     }
 }
 
@@ -145,28 +136,30 @@ fn favorites_and_recent_lists_keep_their_order() {
 }
 
 #[test]
-fn only_favorites_lists_need_no_favorite_mark() {
-    let mut c = Catalog::small();
-    c.favorites_only = vec![1];
-    assert!(only_favorites(FAVORITES, &c));
-    assert!(!only_favorites(RECENT, &c));
-    assert!(!only_favorites(ALL, &c));
-    assert!(!only_favorites(Entry::Group(0).index(), &c));
-    assert!(
-        only_favorites(Entry::Group(1).index(), &c),
-        "a group that lists only its favorites"
+fn the_opening_waits_for_favorites_or_a_shown_playlist() {
+    use Opening::*;
+    assert_eq!(Pending.after_catalog(true, true), Favorites);
+    assert_eq!(Pending.after_catalog(false, true), Settled, "shown");
+    assert_eq!(
+        Pending.after_catalog(false, false),
+        Pending,
+        "still filling"
     );
-    assert!(!only_favorites(Entry::Group(9).index(), &c), "a gone group");
+    assert_eq!(
+        Settled.after_catalog(true, true),
+        Settled,
+        "a row was picked"
+    );
+    assert_eq!(Favorites.after_catalog(false, true), Favorites);
 }
 
 #[test]
-fn the_guide_opens_on_favorites_only_when_asked_offered_and_any() {
-    let group = Entry::Group(1).index();
-    assert_eq!(opening_entry(ALL, true, true, &[3]), FAVORITES);
-    assert_eq!(opening_entry(group, true, true, &[3]), FAVORITES);
-    assert_eq!(opening_entry(ALL, false, true, &[3]), ALL, "not chosen");
-    assert_eq!(opening_entry(ALL, true, false, &[3]), ALL, "not offered");
-    assert_eq!(opening_entry(group, true, true, &[]), group, "no favorites");
+fn a_resumed_channel_favorites_lack_returns_to_all_channels() {
+    use Opening::*;
+    assert_eq!(Favorites.resumed_entry(false), Some(ALL));
+    assert_eq!(Favorites.resumed_entry(true), None, "Favorites has it");
+    assert_eq!(Pending.resumed_entry(false), None);
+    assert_eq!(Settled.resumed_entry(false), None);
 }
 
 #[test]

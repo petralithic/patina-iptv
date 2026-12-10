@@ -17,16 +17,12 @@ is below 1.0, a minor release may change behavior.
   **All channels** by default). Choose **Favorites** to start on your favorite
   channels; without any favorites, the guide opens on All channels.
 
-### Changed
-
-- Favorites no longer marks every channel with a star, since each one is a
-  favorite. Other lists still show the star.
-
 ### Fixed
 
 - With **Channel numbers** turned off, channel numbers no longer appear in the
   channel list over the video, the banner and info card, the play bar,
-  multiview, the History list or search results.
+  multiview, the History list, the swipe-to-change-channel preview or search
+  results.
 - Closed captions on North American channels (CC1 to CC4, carried in the
   video) now appear in the subtitle list and show on screen. On Android, a
   channel lists only the caption channels it carries; on desktop, the

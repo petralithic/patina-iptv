@@ -142,6 +142,10 @@ async fn send_stored_after(
     let started = Instant::now();
     #[cfg(feature = "test-support")]
     crate::boundary_delay::wait_for_hold("stored_opening", "first_screen").await;
+    // One playlist's first screen, by its id: the combined guide's
+    // playlists load in no set order.
+    #[cfg(feature = "test-support")]
+    crate::boundary_delay::wait_for_hold("stored_opening_source", &id.0.to_string()).await;
     let (from, to) = first_screen(now);
     let resumes = super::settings::flag(&settings, iptv_settings::keys::RESUME_LAST_CHANNEL);
     let focus =

@@ -214,6 +214,7 @@ fn external_player_maybe_open_checks_group_membership_and_supersedes_ticket() {
                     list: Rc::new(ChannelList::new(group_entry, vec![0, 1])),
                     focus: Default::default(),
                     default_row: false,
+                    opening: iptv_presentation::lists::Opening::Settled,
                 });
 
                 // Channel outside the group returns false (Internal).

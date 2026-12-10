@@ -240,31 +240,42 @@ pub fn resume_entry(
     (favorites_offered && favorite).then_some(FAVORITES)
 }
 
-/// Whether every row of `entry`'s list is a favorite: Favorites, or a
-/// group set to list only its favorites. Their rows need no favorite mark.
-pub fn only_favorites(entry: usize, catalog: &dyn Schedule) -> bool {
-    match Entry::at(entry) {
-        Entry::Favorites => true,
-        Entry::Group(group) => {
-            group < catalog.group_count() && catalog.group_preferences(group).favorites_only
-        }
-        Entry::Recent | Entry::All => false,
-    }
+/// How far the guide's startup list (**The guide opens on**,
+/// `channels.playlist_opens`) is decided.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Opening {
+    /// Not yet: no catalog so far had favorites to open on, nor (on a
+    /// single playlist) a visible channel, and no row was picked.
+    #[default]
+    Pending,
+    /// The guide opened on Favorites in place of its usual list. A channel
+    /// resumed at start that Favorites lacks takes it back
+    /// ([`Opening::resumed_entry`]).
+    Favorites,
+    /// Decided for good: the viewer picked a row, a channel was resumed or
+    /// a single playlist showed its channels.
+    Settled,
 }
 
-/// The list the guide opens on, decided as it first shows a playlist:
-/// Favorites when the viewer chose it (`channels.playlist_opens`), the
-/// category is offered and the playlist has favorites; else `usual`.
-pub fn opening_entry(
-    usual: usize,
-    favorites_first: bool,
-    favorites_offered: bool,
-    favorites: &[usize],
-) -> usize {
-    if favorites_first && favorites_offered && !favorites.is_empty() {
-        FAVORITES
-    } else {
-        usual
+impl Opening {
+    /// After a catalog swap: `opened` when the swap put the guide on
+    /// Favorites, `shown` when it showed a single playlist's visible
+    /// channels. The combined guide fills one playlist at a time, so until
+    /// a row is picked, each playlist that loads may bring the favorites.
+    pub fn after_catalog(self, opened: bool, shown: bool) -> Self {
+        match self {
+            Opening::Pending if opened => Opening::Favorites,
+            Opening::Pending if shown => Opening::Settled,
+            other => other,
+        }
+    }
+
+    /// The list for a channel resumed at start that the core leaves in its
+    /// usual place ([`resume_entry`] is none), when the list on screen has
+    /// no row for it (`listed` false): All channels, its list before the
+    /// guide opened on Favorites; else none, the usual place.
+    pub fn resumed_entry(self, listed: bool) -> Option<usize> {
+        (self == Opening::Favorites && !listed).then_some(ALL)
     }
 }
 
