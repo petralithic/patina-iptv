@@ -49,7 +49,7 @@ fn shown_secs() -> u64 {
 /// The guide minute it is now on the current schedule (not reactive: views
 /// read [`iptv_presentation::guide::Focus::now`], which the tick keeps equal to this).
 pub fn now_minute() -> i32 {
-    now_minute_in(&*schedule())
+    current_guide_time().0
 }
 
 pub(crate) fn now_minute_in(schedule: &dyn guide::Schedule) -> i32 {
@@ -58,12 +58,19 @@ pub(crate) fn now_minute_in(schedule: &dyn guide::Schedule) -> i32 {
 
 /// The current UTC instant used to check an airing against the active schedule.
 pub(crate) fn schedule_now_unix() -> i64 {
-    let schedule = schedule();
-    if schedule.follows_wall_clock() {
-        wall_unix()
+    current_guide_time().1
+}
+
+fn current_guide_time() -> (i32, i64) {
+    let current = schedule();
+    let wall = wall_unix();
+    let minute = guide::now_minute(&*current, wall, shown_secs());
+    let instant = if current.follows_wall_clock() {
+        wall
     } else {
-        guide::unix_of(&*schedule, now_minute_in(&*schedule))
-    }
+        guide::unix_of(&*current, minute)
+    };
+    (minute, instant)
 }
 
 /// Format a duration in seconds as `H:MM:SS` or `M:SS`.

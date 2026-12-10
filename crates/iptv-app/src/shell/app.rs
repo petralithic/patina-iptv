@@ -1047,6 +1047,7 @@ fn ui_layers(
         device_sync,
         epg_sources,
         favorites_editor,
+        guide,
         guide_assign,
         guide_inspect,
         guide_repair,
@@ -1056,6 +1057,7 @@ fn ui_layers(
         panels,
         parental,
         play_bar,
+        player,
         playlists,
         rate_match,
         recordings,
@@ -1068,6 +1070,7 @@ fn ui_layers(
         ..
     } = *stores;
     let kit = crate::root::chrome::kit(ui);
+    let playback = player.facts();
     let bar_bottom = move |pad: f32| {
         if crate::root::play_bar::shows(ui) {
             crate::root::play_bar::height(ui) + pad
@@ -1101,16 +1104,12 @@ fn ui_layers(
                         kit,
                         touch,
                         crate::screens::sports_view::Preview {
-                            layout: move || {
-                                panels::guide_header_for(crate::wiring::settings::text_factor())
-                            },
-                            playing: move || crate::root::player::can_return(ui),
+                            layout: move || (guide.hooks().guide_header)(),
+                            playing: move || playback.has_active_playback() || cast.interrupted(),
                             label: move || {
-                                crate::root::player::playing(ui)
-                                    .map(|channel| {
-                                        crate::wiring::runtime_owner::schedule()
-                                            .channel_name(channel)
-                                    })
+                                playback
+                                    .playing_channel()
+                                    .map(|channel| (guide.hooks().catalog)().channel_name(channel))
                                     .unwrap_or_default()
                             },
                             fixture: None,
@@ -1337,9 +1336,7 @@ pub(crate) fn guide_layer(ui: nsh_core::prelude::Owner) -> View {
             groups.scroll_to_index(position as u32, percentage(0.5), px(0.0), false);
         }
     });
-    let hidden = move || {
-        crate::root::chrome::mode(ui) == ViewMode::Fullscreen || crate::root::sports::visible(ui)
-    };
+    let hidden = move || chrome.mode() == ViewMode::Fullscreen || crate::root::sports::visible(ui);
     view()
         .test_id("guide-ui")
         .flex_1()

@@ -3,15 +3,19 @@
 use std::{cell::RefCell, rc::Rc};
 
 use iptv_core::capabilities::FormFactor;
-use iptv_core::sports::{EventKey, Interval, WatchOption, WatchStatus};
+use iptv_core::sports::{EventKey, Interval, LeagueKey, WatchOption, WatchStatus};
 use iptv_import::CancelToken;
 use iptv_presentation::search::SportsHit;
 use iptv_runtime::inspection::InspectionControl;
+use iptv_runtime::sports::fixtures::{FixtureCoverage, FixtureWindow};
 use iptv_runtime::sports::{SportsOption, SportsSnapshot};
 use nsh_core::prelude::*;
 
-use crate::root::sports_tune::{self, SportsPlaybackAction};
+use crate::root::sports_tune::{
+    SportsPlaybackAction, can_add_to_multiview, cancel, playing_action, select, select_multiview,
+};
 use crate::stores::sports::{Choice, Hooks, PlaybackIntent, Snapshot, SportsStore};
+use crate::stores::window::WindowSet;
 
 const HOURS: i64 = 3600;
 const DAYS: i64 = 24 * HOURS;
@@ -132,11 +136,15 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     if !enabled() {
         return None;
     }
+    let WindowSet::Main(stores) = WindowSet::of(ui)? else {
+        return None;
+    };
+    let (guide, search, shared) = (stores.guide, stores.search, stores.shared);
     let watch_enabled = std::env::var_os("PATINA_SPORTS_WATCH").is_none_or(|value| value != "0");
     let index = signal(None::<Rc<SportsSnapshot>>);
     provide_context(SearchIndex(index));
     let owner = stored(None::<SportsStore>);
-    let cancel = Rc::new(RefCell::new(None::<CancelToken>));
+    let index_request = Rc::new(RefCell::new(None::<CancelToken>));
     let now = crate::kit::clock::schedule_now_unix();
     let (today, window) = limits(now)?;
     let follows_runtime = Rc::clone(&runtime);
@@ -159,7 +167,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
             };
             let choice = find_choice(index, &option);
             if watch_enabled && let Some(choice) = choice {
-                sports_tune::select(
+                select(
                     ui,
                     choice,
                     match action {
@@ -175,7 +183,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         can_add_to_multiview: Rc::new(move |option| {
             watch_enabled
                 && find_choice(index, option)
-                    .is_some_and(|choice| sports_tune::can_add_to_multiview(ui, &choice))
+                    .is_some_and(|choice| can_add_to_multiview(ui, &choice))
         }),
         add_to_multiview: Rc::new(move |option| {
             let event = option.event.clone();
@@ -185,7 +193,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                 }
             };
             if watch_enabled && let Some(choice) = find_choice(index, &option) {
-                sports_tune::select_multiview(ui, choice, rejected);
+                select_multiview(ui, choice, rejected);
             } else {
                 rejected();
             }
@@ -202,15 +210,15 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         }),
         playing: Rc::new(move |option| {
             find_choice(index, option)
-                .and_then(|choice| sports_tune::playing_action(ui, &choice))
+                .and_then(|choice| playing_action(ui, &choice))
                 .map(|action| match action {
                     SportsPlaybackAction::WatchLive => PlaybackIntent::Live,
                     SportsPlaybackAction::StartOver => PlaybackIntent::StartOver,
                 })
         }),
-        cancel_play: Rc::new(move || sports_tune::cancel(ui)),
-        open_search: Rc::new(move || crate::root::search::open(ui)),
-        return_search: Rc::new(move || crate::root::search::return_from_sports(ui)),
+        cancel_play: Rc::new(move || cancel(ui)),
+        open_search: Rc::new(move || search.open()),
+        return_search: Rc::new(move || search.on_left_sports()),
         dismiss: Rc::new(move |option| {
             let runtime = Rc::clone(&dismiss_runtime);
             let choice = find_choice(index, &option);
@@ -224,10 +232,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         }),
         refresh_guide: Rc::new(move || {
             if !iptv_runtime::data::update_guide_now(&guide_runtime, Box::new(|| {})) {
-                crate::wiring::navigation::guide_sources(
-                    ui,
-                    crate::root::shared::library_shown_untracked(ui),
-                );
+                crate::wiring::navigation::guide_sources(ui, shared.library_shown_untracked());
             }
         }),
         follow: Rc::new(move |follow, state| {
@@ -241,27 +246,32 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
 
     // The token must outlive disposal of UI-owned signals and handles.
     cleanup({
-        let cancel = Rc::clone(&cancel);
+        let cancel = Rc::clone(&index_request);
+        let runtime = Rc::clone(&runtime);
         move || {
+            runtime.set_sports_fixtures_visible(false);
             if let Some(token) = cancel.borrow_mut().take() {
                 token.cancel();
             }
         }
     });
     let clock = computed(move || {
-        crate::root::guide::focus_now(ui);
-        crate::root::shared::data_version(ui);
+        guide.focus_now();
+        shared.data_version();
         crate::kit::clock::schedule_now_unix()
     });
     let active = computed(move || {
-        let browsing =
-            visible(ui) || crate::root::search::is_open(ui) && !crate::root::search::picking(ui);
+        let browsing = visible(ui) || search.is_open() && !search.picking();
         browsing && offered(ui)
     });
     let query_bucket = bind_clock(store, active, clock);
+    let fixtures_visible =
+        computed(move || visible(ui) && lifecycle() != nsh_core::platform::Lifecycle::Background);
+    let fixtures_changed =
+        bind_fixtures(fixtures_visible, Rc::clone(&runtime), query_bucket, clock);
     effect(move || {
         let is_active = active.get();
-        if let Some(token) = cancel.borrow_mut().take() {
+        if let Some(token) = index_request.borrow_mut().take() {
             token.cancel();
         }
         if !is_active {
@@ -269,15 +279,16 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         }
         let _ = (
             query_bucket.get(),
-            crate::root::shared::data_version(ui),
+            shared.data_version(),
             store.refresh_id(),
+            fixtures_changed.get(),
         );
         let now = clock.get_untracked();
         let Some((_, window)) = limits(now) else {
             return;
         };
         let token = CancelToken::new();
-        *cancel.borrow_mut() = Some(token.clone());
+        *index_request.borrow_mut() = Some(token.clone());
         let follow_revision = store.follow_revision();
         untracked(|| store.querying());
         let runtime = Rc::clone(&runtime);
@@ -317,7 +328,12 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                             events: snapshot.events.clone(),
                             options,
                             guide: snapshot.coverage,
-                            fixture_coverage: iptv_presentation::sports::Coverage::Unverified,
+                            fixture_coverage: match snapshot.fixture_coverage {
+                                FixtureCoverage::Complete => {
+                                    iptv_presentation::sports::Coverage::FreshComplete(window)
+                                }
+                                _ => iptv_presentation::sports::Coverage::Unverified,
+                            },
                             follows: snapshot.follows.clone(),
                         }));
                         index.set(Some(Rc::new(snapshot)));
@@ -327,11 +343,46 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                         store.publish(None);
                     }
                 }
-                crate::root::search::refresh_sports(ui);
+                search.search_again();
             });
         });
     });
     Some(store)
+}
+
+fn bind_fixtures(
+    visible: Memo<bool>,
+    runtime: Rc<iptv_runtime::Runtime>,
+    bucket: Memo<i64>,
+    clock: Memo<i64>,
+) -> Signal<u64> {
+    let changed = signal(0_u64);
+    effect(move || {
+        let is_visible = visible.get();
+        runtime.set_sports_fixtures_visible(is_visible);
+        if !is_visible || !runtime.sports_fixtures_enabled() {
+            return;
+        }
+        let _ = bucket.get();
+        let now = clock.get_untracked();
+        let Some(window) = limits(now)
+            .and_then(|(_, range)| FixtureWindow::new(LeagueKey("nba".to_owned()), range))
+        else {
+            return;
+        };
+        let runtime = Rc::clone(&runtime);
+        crate::wiring::tasks::spawn_in_app(async move {
+            let before = runtime.cached_sports_fixtures(&window, now);
+            let _ = runtime.refresh_sports_fixtures(window.clone(), now).await;
+            if untracked(|| visible.try_get()) == Some(true)
+                && runtime.cached_sports_fixtures(&window, now) != before
+                && let Some(revision) = untracked(|| changed.try_get())
+            {
+                changed.try_set(revision.wrapping_add(1));
+            }
+        });
+    });
+    changed
 }
 
 fn bind_clock(store: SportsStore, active: Memo<bool>, clock: Memo<i64>) -> Memo<i64> {

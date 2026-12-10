@@ -113,14 +113,24 @@ impl Scale {
         px(self.of(size) * crate::wiring::settings::font_factor())
     }
 
+    /// Whether the app is drawing text larger than its default size.
+    pub(crate) fn enlarged_text(self) -> bool {
+        self.text_px(1.0).0 > self.get()
+    }
+
     /// Modal/card height scaled with the user's text factor when enlarged.
     pub(crate) fn text_scaled(self, size: f32) -> f32 {
-        self.of(size) * crate::wiring::settings::text_factor().max(1.0)
+        self.of(size) * self.text_factor().max(1.0)
     }
 
     /// Effective text scale factor (including Small text < 1.0) for layout class checks.
     pub(crate) fn text_factor_unit(self) -> f32 {
-        self.of(1.0) * crate::wiring::settings::text_factor()
+        self.of(1.0) * self.text_factor()
+    }
+
+    /// User and system text size, independent of the window's scale.
+    pub(crate) fn text_factor(self) -> f32 {
+        crate::wiring::settings::text_factor()
     }
 
     /// [`Self::of`] in whole px, for row pitches and boxes (rows the same

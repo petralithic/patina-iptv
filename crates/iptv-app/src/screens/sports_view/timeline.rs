@@ -3,7 +3,7 @@
 mod tsx_projection;
 
 use iptv_core::sports::{Event, EventKey, Interval};
-use iptv_presentation::sports::{RowKey, Timeline, rows};
+use iptv_presentation::sports::{GroupKey, RowKey, Timeline, rows};
 use nsh_core::prelude::*;
 
 use super::{event_time, sport_title};
@@ -138,14 +138,11 @@ fn model(store: SportsStore) -> (Memo<Vec<TeamRow>>, Memo<Timeline>) {
     let group = computed(move || store.focus().group);
     let events = computed(move || group.with(|group| store.group_events(group)));
     let projection = computed(move || {
-        events.with(|events| {
-            Timeline::new(
-                store.window(),
-                store.now(),
-                store.snapshot().fixture_coverage,
-                events,
-            )
-        })
+        let coverage = match group.get() {
+            GroupKey::League(league) if league.0 == "nba" => store.snapshot().fixture_coverage,
+            _ => iptv_presentation::sports::Coverage::Unverified,
+        };
+        events.with(|events| Timeline::new(store.window(), store.now(), coverage, events))
     });
     let rows = computed(move || events.with(|events| TeamRow::build(events)));
     (rows, projection)
@@ -275,7 +272,7 @@ fn ruler(
                     text(move || {
                         let shown = viewport.left_instant();
                         let date = crate::kit::clock::date_only(shown);
-                        if crate::wiring::settings::font_factor() > 1.0 {
+                        if size.enlarged_text() {
                             date
                         } else {
                             format!("{}  {}", date, crate::kit::clock::time_only(store.now()))
@@ -294,7 +291,7 @@ fn ruler(
                 .overflow_hidden()
                 .on_layout(move |b: &Bounds<Points>| viewport.width.set(b.size.width.0))
                 .child(dynamic(move || {
-                    let step = if crate::wiring::settings::font_factor() > 1.0 {
+                    let step = if size.enlarged_text() {
                         TICK_STEP * 2
                     } else {
                         TICK_STEP

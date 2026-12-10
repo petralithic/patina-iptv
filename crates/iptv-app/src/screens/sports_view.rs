@@ -577,12 +577,21 @@ pub(super) fn event_time(event: &Event, scores: Scores) -> String {
             let offset = crate::kit::clock::offset_minutes(kickoff);
             let magnitude = offset.unsigned_abs();
             let sign = if offset < 0 { '−' } else { '+' };
-            format!(
-                "{} · {} (UTC{sign}{:02}:{:02})",
-                crate::kit::clock::date_only(kickoff),
-                crate::kit::clock::time_only(kickoff),
-                magnitude / 60,
-                magnitude % 60,
+            let zone = "UTC";
+            let zone = format!("{zone}{sign}{:02}:{:02}", magnitude / 60, magnitude % 60);
+            trf(
+                "{date} · {time} ({zone})",
+                &[
+                    (
+                        "date",
+                        crate::kit::clock::date_only(kickoff).as_str().into(),
+                    ),
+                    (
+                        "time",
+                        crate::kit::clock::time_only(kickoff).as_str().into(),
+                    ),
+                    ("zone", zone.as_str().into()),
+                ],
             )
         },
     );

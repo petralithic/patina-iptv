@@ -121,7 +121,7 @@ pub(super) fn project(
                 scroll_to: scroll_to.get(),
                 ..Default::default()
             };
-            build_ruler(&mut snapshot, band, scale, store.now());
+            build_ruler(&mut snapshot, band, size, store.now());
             build_rows(&mut snapshot, band, scale, &rows.get(), store);
             snapshot
         })
@@ -220,9 +220,10 @@ fn target_in(rows: &[TeamRow], target: GuideCellId) -> Option<(RowKey, EventKey)
     Some((row.key.clone(), item.event.key.clone()))
 }
 
-fn build_ruler(snapshot: &mut GuideSnapshot, band: &Timeline, scale: f32, now: i64) {
+fn build_ruler(snapshot: &mut GuideSnapshot, band: &Timeline, size: Scale, now: i64) {
     let window = band.window();
-    let step = if crate::wiring::settings::font_factor() > 1.0 {
+    let scale = size.get();
+    let step = if size.enlarged_text() {
         TICK_STEP * 2
     } else {
         TICK_STEP

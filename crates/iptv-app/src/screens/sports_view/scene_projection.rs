@@ -283,7 +283,7 @@ fn project(
     });
     SportsSceneSnapshot {
         scale: size.get(),
-        text_factor: crate::wiring::settings::text_factor(),
+        text_factor: size.text_factor(),
         covered: covered.then_some(true),
         palette: Some(palette),
         fonts: None,
