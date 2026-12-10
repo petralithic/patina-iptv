@@ -6,7 +6,7 @@ use iptv_core::guide::{GroupName, Listing};
 /// Wording for the guide grid, program details and the recording draft.
 pub fn listing_text(listing: Option<Listing>, language: &Language) -> String {
     match listing {
-        Some(Listing::Title(title)) => title,
+        Some(Listing::Title(title) | Listing::Live(title)) => title,
         Some(Listing::Gap) => translate(language, "No information").to_owned(),
         Some(Listing::Loading) => translate(language, "Loading…").to_owned(),
         None => String::new(),

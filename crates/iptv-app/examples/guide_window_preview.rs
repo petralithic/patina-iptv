@@ -120,7 +120,14 @@ fn main() {
                 .expect("the preview clock is after the Unix epoch")
                 .as_secs() as i64;
             let guide = home().join("sports.xml");
-            std::fs::write(&guide, iptv_app::generated_sports_guide(now)).unwrap();
+            let mut xml = iptv_app::generated_sports_guide(now);
+            if std::env::var_os("PATINA_PREVIEW_STYLIZED").is_some() {
+                xml = xml.replace(
+                    "Northport vs Lake City</title><category>NBA</category><live/>",
+                    "Northport vs Lake City ᴸᶦᵛᵉ</title><category>NBA</category>",
+                );
+            }
+            std::fs::write(&guide, xml).unwrap();
             store
                 .set_guide_sources(
                     source,

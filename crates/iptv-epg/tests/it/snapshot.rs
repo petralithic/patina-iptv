@@ -29,6 +29,7 @@ fn guide() -> GuideStore {
         start: T0 + H,
         stop: None,
         title: "Weather".into(),
+        broadcast: Broadcast::New,
         ..XmltvProgram::default()
     });
     high.push_program(XmltvProgram {
@@ -118,6 +119,12 @@ fn a_bound_guide_round_trips() {
         .unwrap()
         .data();
     assert_eq!(first.broadcast, Broadcast::Live);
+    let weather = back
+        .schedule(&ChannelKey::new("m3u:a"))
+        .unwrap()
+        .get(1)
+        .unwrap();
+    assert_eq!(weather.data().broadcast, Broadcast::New);
     assert_eq!(
         back.binding(&ChannelKey::new("m3u:b")),
         Some((FeedId(2), "two.ex"))

@@ -1222,13 +1222,20 @@ impl Schedule for EpgSchedule {
                 .filter(|p| {
                     self.minute(p.start()) + self.epg_offset_minutes(channel) == program.start
                 })
-                // A guide stored before badges were folded at import.
-                .map(|p| iptv_epg::fold_superscripts(p.title()).into_owned())
+                .map(|p| {
+                    // A guide stored before badges were folded at import.
+                    let title = iptv_epg::fold_superscripts(p.title()).into_owned();
+                    if p.broadcast() == iptv_epg::Broadcast::Live {
+                        Listing::Live(title)
+                    } else {
+                        Listing::Title(title)
+                    }
+                })
         });
         Some(match found {
             None => Listing::Loading,
             Some(None) => Listing::Gap,
-            Some(Some(title)) => Listing::Title(title),
+            Some(Some(listing)) => listing,
         })
     }
 }

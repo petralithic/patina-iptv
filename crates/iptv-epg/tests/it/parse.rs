@@ -418,10 +418,25 @@ fn superscript_badges_in_titles_are_folded_at_import() {
     let xml = r#"<tv><channel id="a"><display-name>A</display-name></channel>
 <programme start="20260301120000 +0000" stop="20260301130000 +0000" channel="a"><title>Cup Finalᴸᶦᵛᵉ</title><sub-title>ᴺᵉʷ Episode</sub-title></programme>
 <programme start="20260301130000 +0000" stop="20260301140000 +0000" channel="a"><title>H₂O Facts</title></programme>
+<programme start="20260301140000 +0000" stop="20260301150000 +0000" channel="a"><title>ᴸᶦᵛᵉ Cup Final</title><previously-shown/></programme>
+<programme start="20260301150000 +0000" stop="20260301160000 +0000" channel="a"><title>ᴸᶦᵛᵉ Cup Final ᴿᵉᵖˡᵃʸ</title></programme>
+<programme start="20260301160000 +0000" stop="20260301170000 +0000" channel="a"><title>Cup Final ᴺᵉʷ</title></programme>
+<programme start="20260301170000 +0000" stop="20260301180000 +0000" channel="a"><title>ᴺᵉʷ Cup Final</title></programme>
+<programme start="20260301180000 +0000" stop="20260301190000 +0000" channel="a"><title>ᴸᶦᵛᵉly Discussion</title></programme>
+<programme start="20260301190000 +0000" stop="20260301200000 +0000" channel="a"><title>ᴸᶦᵛᵉ Cup Final</title><new/></programme>
 </tv>"#;
     // Fed a byte at a time: a badge split across chunks folds the same.
     let r = parse_chunked(xml.as_bytes(), 1, ParseOptions::default());
     assert_eq!(r.programs[0].title, "Cup Final Live");
+    assert_eq!(r.programs[0].broadcast, Broadcast::Live);
     assert_eq!(r.programs[0].sub_title.as_deref(), Some("New Episode"));
     assert_eq!(r.programs[1].title, "H₂O Facts");
+    assert_eq!(r.programs[1].broadcast, Broadcast::Unknown);
+    assert_eq!(r.programs[2].broadcast, Broadcast::PreviouslyShown);
+    assert_eq!(r.programs[3].broadcast, Broadcast::PreviouslyShown);
+    assert_eq!(r.programs[4].title, "Cup Final New");
+    assert_eq!(r.programs[4].broadcast, Broadcast::New);
+    assert_eq!(r.programs[5].broadcast, Broadcast::New);
+    assert_eq!(r.programs[6].broadcast, Broadcast::Unknown);
+    assert_eq!(r.programs[7].broadcast, Broadcast::Live);
 }

@@ -35,21 +35,34 @@ pub struct XmltvProgram {
     pub rating: Option<Rating>,
     /// The `catchup-id` attribute, used by some catch-up URL schemes.
     pub catchup_id: Option<String>,
-    /// Explicit XMLTV airing metadata.
+    /// Airing metadata from XMLTV elements or stylized title markers.
     pub broadcast: Broadcast,
 }
 
-/// A programme's explicit airing type. Previously shown takes precedence
-/// when a feed supplies both markers.
+/// A programme's airing type. If several markers are present, previously
+/// shown takes precedence, followed by live and then new.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Broadcast {
     /// No explicit airing type.
     #[default]
     Unknown,
-    /// A `<live>` marker.
+    /// A live element or stylized live title marker.
     Live,
-    /// A `<previously-shown>` marker.
+    /// A previously-shown element or stylized replay title marker.
     PreviouslyShown,
+    /// A new element or stylized new title marker.
+    New,
+}
+
+impl Broadcast {
+    pub(crate) fn with_marker(self, marker: Self) -> Self {
+        match (self, marker) {
+            (Self::PreviouslyShown, _) | (_, Self::PreviouslyShown) => Self::PreviouslyShown,
+            (Self::Live, _) | (_, Self::Live) => Self::Live,
+            (Self::New, _) | (_, Self::New) => Self::New,
+            _ => Self::Unknown,
+        }
+    }
 }
 
 /// An `<episode-num>` element.

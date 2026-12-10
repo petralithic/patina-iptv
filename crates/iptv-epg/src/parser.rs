@@ -636,11 +636,13 @@ impl Element {
         if e.name().as_ref() == "icon" {
             self.icon(e);
         } else if let Body::Program(p) = &mut self.body {
-            match e.name().as_ref() {
-                "previously-shown" => p.broadcast = Broadcast::PreviouslyShown,
-                "live" if p.broadcast == Broadcast::Unknown => p.broadcast = Broadcast::Live,
-                _ => {}
-            }
+            let marker = match e.name().as_ref() {
+                "previously-shown" => Broadcast::PreviouslyShown,
+                "live" => Broadcast::Live,
+                "new" => Broadcast::New,
+                _ => Broadcast::Unknown,
+            };
+            p.broadcast = p.broadcast.with_marker(marker);
         }
     }
 
@@ -675,8 +677,11 @@ impl Element {
                 }
             }
             Body::Program(p) => match field {
-                // Superscript badges ("ᴸᶦᵛᵉ") read as words: `fold_superscripts`.
-                Field::Title if p.title.is_empty() => p.title = folded(value),
+                Field::Title if p.title.is_empty() => {
+                    let marker = crate::superscript::broadcast_marker(&value);
+                    p.broadcast = p.broadcast.with_marker(marker);
+                    p.title = folded(value);
+                }
                 Field::SubTitle if p.sub_title.is_none() => p.sub_title = Some(folded(value)),
                 Field::Desc if p.desc.is_none() => p.desc = Some(value),
                 Field::Category => p.categories.push(value),

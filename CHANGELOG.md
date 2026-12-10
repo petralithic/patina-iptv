@@ -16,6 +16,9 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- Sports finds more playable games from guide listings and schedules, including
+  college basketball and the UEFA Europa and Conference leagues. The guide
+  marks live airings even when the feed uses a stylized title marker.
 - Closed captions on North American channels (CC1 to CC4, carried in the
   video) now appear in the subtitle list and show on screen. On Android, a
   channel lists only the caption channels it carries; on desktop, the
