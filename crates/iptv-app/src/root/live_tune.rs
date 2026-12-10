@@ -40,6 +40,7 @@ impl LiveTuneEpoch {
 
     pub(crate) fn provide(self) {
         provide_context(self);
+        crate::root::sports_tune::provide();
     }
 
     pub(crate) fn of(owner: Owner) -> Option<Self> {

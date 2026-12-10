@@ -167,6 +167,8 @@ pub enum LiveViewingCapacity {
 pub enum StreamPurpose {
     /// Local player surface (`0..MAX_SURFACES`).
     Surface(usize),
+    /// A pending Sports selection. It must not cancel an open player's resolver.
+    SportsPreview,
     /// External-player handoff.
     External,
     /// Cast / AirPlay sender.

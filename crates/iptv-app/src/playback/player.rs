@@ -43,10 +43,13 @@ use iptv_core::guide::Schedule;
 use iptv_runtime::Runtime;
 use iptv_runtime::model::{ImportErrorKind, ResolveFailure, StreamPurpose};
 
+mod airing;
 mod recover;
 pub(crate) mod resume;
 pub(crate) mod watch_time;
 
+use airing::{AiringPlayback, OpenIdentity};
+pub(crate) use airing::{can_reuse_sports, mark_sports_event, sports_event_playing};
 use recover::{fail, watch_stall};
 pub use recover::{failed, on_error, on_state, retry, retry_surface, surface_failed};
 
@@ -116,6 +119,40 @@ pub(crate) fn start_main_admitted(
     group: TuneGroup,
     reset_browse: impl FnOnce(),
 ) {
+    start_main(owner, channel, playback, group, reset_browse, None);
+}
+
+/// Starts an admitted Sports airing on the existing main player.
+pub(crate) fn start_sports_admitted(
+    owner: Owner,
+    channel: usize,
+    playback: Playback,
+    group: TuneGroup,
+    guard: crate::root::sports_tune::Guard,
+) {
+    start_main(
+        owner,
+        channel,
+        playback,
+        group,
+        || {
+            crate::root::guide::command(
+                owner,
+                crate::root::guide::GuideCommand::ResetBrowsePlayback,
+            )
+        },
+        Some(guard),
+    );
+}
+
+fn start_main(
+    owner: Owner,
+    channel: usize,
+    playback: Playback,
+    group: TuneGroup,
+    reset_browse: impl FnOnce(),
+    guard: Option<crate::root::sports_tune::Guard>,
+) {
     use crate::root::player::{PlayerCommand, command};
     #[cfg(test)]
     use admitted_start_tests::{StartPhase, observe};
@@ -149,7 +186,7 @@ pub(crate) fn start_main_admitted(
     command(owner, PlayerCommand::SetPaused(false));
     #[cfg(test)]
     observe(owner, StartPhase::ChannelPublished);
-    start(&owner, channel, group);
+    start(&owner, channel, group, guard);
     #[cfg(test)]
     observe(owner, StartPhase::PlayerStarted);
 }
@@ -166,6 +203,7 @@ pub struct Stream {
     /// Bumped on every open, so a retry reopens even the same URL.
     pub token: Signal<u64>,
     publication: Signal<iptv_core::playback::Publication>,
+    airing: Stored<AiringPlayback>,
     /// The open stream is live (not catch-up): the player bridges
     /// connections the server closes.
     pub live: Signal<bool>,
@@ -237,6 +275,7 @@ impl Stream {
             source: signal(None),
             token: signal(0),
             publication: signal(Default::default()),
+            airing: stored(AiringPlayback::default()),
             live: signal(true),
             reconnect: signal(false),
             rendered: signal(None),
@@ -512,7 +551,12 @@ fn real_schedule(s: &Rc<dyn Schedule>) -> Option<&EpgSchedule> {
 
 /// Called by [`Ui::play`] after it set `channel` playing and the playback:
 /// opens the stream with a fresh health session.
-fn start(ui: &nsh_core::prelude::Owner, channel: usize, group: TuneGroup) {
+fn start(
+    ui: &Owner,
+    channel: usize,
+    group: TuneGroup,
+    guard: Option<crate::root::sports_tune::Guard>,
+) {
     let ui = *ui;
     let live = crate::root::player::playback_untracked(ui) == Playback::Live;
     let now = crate::root::shared::now_ms(ui);
@@ -520,6 +564,7 @@ fn start(ui: &nsh_core::prelude::Owner, channel: usize, group: TuneGroup) {
     let player = crate::root::player::player(ui);
     let main = player.main();
     main.health.update(|h| session = h.start(live, now));
+    main.airing.with(|airing| airing.start(session, guard));
     player.manual_tune();
     let key = crate::wiring::runtime_owner::schedule().channel_key(channel);
     main.key.set(key.clone());
@@ -938,6 +983,7 @@ fn close(owner: Owner, player: Player, surface: usize) {
     let stream = player.stream(surface);
     stream.publication.update(|publication| publication.clear());
     stream.health.update(Health::stop);
+    stream.airing.with(AiringPlayback::clear);
     stream.parked.set(None);
     stream.source.set(None);
     stream.timeline.set(Default::default());
@@ -985,7 +1031,8 @@ fn open(ui: nsh_core::prelude::Owner, surface: usize, session: u64) {
         return;
     };
     let stream = native_player.stream(surface);
-    if !ui.is_live() || !stream.is_current(session) {
+    if !ui.is_live() || !stream.is_current(session) || !airing::check(ui, stream, surface, session)
+    {
         return;
     }
     #[cfg(feature = "test-support")]
@@ -1077,6 +1124,7 @@ fn open(ui: nsh_core::prelude::Owner, surface: usize, session: u64) {
             if allowed {
                 open_allowed(ui, native_player, surface, session);
             } else {
+                airing::reject(stream, session);
                 stop_surface(ui, surface);
             }
         };
@@ -1170,6 +1218,9 @@ fn open_early_resume(ui: Owner, player: Player, surface: usize, session: u64) {
 
 fn open_allowed(ui: Owner, player: Player, surface: usize, session: u64) {
     let stream = player.stream(surface);
+    if !airing::check(ui, stream, surface, session) {
+        return;
+    }
     if open_recorded(ui, player, surface, session) {
         return;
     }
@@ -1191,6 +1242,10 @@ fn open_allowed(ui: Owner, player: Player, surface: usize, session: u64) {
             ErrorKind::Http(429),
             crate::kit::i18n::tr("Provider connection reserved for recording").into(),
         );
+        return;
+    }
+    if let Some((source, authority)) = airing::prepared(stream, session) {
+        load_authorized(ui, surface, session, source, Some(authority));
         return;
     }
     let schedule = crate::wiring::runtime_owner::schedule();
@@ -1266,6 +1321,31 @@ fn open_allowed(ui: Owner, player: Player, surface: usize, session: u64) {
             };
             fail(ui, surface, session, ErrorKind::Unavailable, detail);
         }
+    }
+}
+
+/// Resolves the source for a verified Sports airing before replacing the
+/// current player session. Portal results still require post-I/O admission.
+pub(crate) fn sports_stream_resolution(
+    schedule: &dyn Schedule,
+    channel: usize,
+    playback: Playback,
+) -> Option<Resolution> {
+    let (epg, local) = iptv_guide::combined::epg_channel(schedule, channel)?;
+    let (archive, offset) = match playback {
+        Playback::Live => (None, 0),
+        Playback::CatchUp { start, offset } => (Some(schedule.program_at(channel, start)), offset),
+    };
+    // CombinedSchedule converts its projected program to the member's guide
+    // epoch. Both a direct source and a portal request use the same resolver.
+    let clock = clock(archive.map(|p| iptv_core::guide::unix_of(schedule, p.start)));
+    if let Some(combined) = schedule
+        .as_any()
+        .and_then(|schedule| schedule.downcast_ref::<iptv_guide::combined::CombinedSchedule>())
+    {
+        Some(combined.resolve_from(channel, archive, i64::from(offset), clock))
+    } else {
+        Some(epg.resolve_from(local, archive, i64::from(offset), clock))
     }
 }
 
@@ -1428,8 +1508,9 @@ fn load_authorized(
         return;
     };
     let stream = player.stream(surface);
-    if !ui.is_live() || !stream.is_current(session) {
-        return; // the viewer moved on
+    if !ui.is_live() || !stream.is_current(session) || !airing::check(ui, stream, surface, session)
+    {
+        return;
     }
     let may_probe = stream
         .publication
@@ -1449,6 +1530,10 @@ fn load_authorized(
         .with(|slot| *slot.borrow_mut() = Some(Rc::clone(&owner)));
     owner.apply_user_agent(&mut source.headers);
     source.allow_https_downgrade = owner.allows_https_downgrade();
+    let open_identity = authority
+        .as_ref()
+        .filter(|_| surface == 0)
+        .map(|authority| OpenIdentity::new(authority.clone(), source.clone()));
     // Callers set a resume request immediately after load(). Preparation may
     // finish later, so clear the previous session before that request is set.
     stream.resume_ms.set(None);
@@ -1493,7 +1578,7 @@ fn load_authorized(
                 return;
             }
             match result {
-                Ok(source) => publish_source(ui, player, surface, session, source),
+                Ok(source) => publish_source(ui, player, surface, session, source, open_identity),
                 Err(error) => {
                     if !fail_capacity(ui, player, surface, session, &error) {
                         fail(
@@ -1582,7 +1667,7 @@ fn load_authorized(
                     return;
                 }
             }
-            publish_source(ui, player, surface, session, source);
+            publish_source(ui, player, surface, session, source, open_identity);
         };
         #[cfg(feature = "test-support")]
         let continuation = acknowledge(
@@ -1594,10 +1679,20 @@ fn load_authorized(
     }
 }
 
-fn publish_source(ui: Owner, player: Player, surface: usize, session: u64, source: PlaySource) {
+fn publish_source(
+    ui: Owner,
+    player: Player,
+    surface: usize,
+    session: u64,
+    source: PlaySource,
+    identity: Option<OpenIdentity>,
+) {
     let stream = player.stream(surface);
     if !ui.is_live() || !stream.is_current(session) {
         log::debug!(target: "iptv_app::source_publication", "prepared source superseded");
+        return;
+    }
+    if !airing::check(ui, stream, surface, session) {
         return;
     }
     if !source_allowed(ui, player, surface) {
@@ -1645,6 +1740,9 @@ fn publish_source(ui: Owner, player: Player, surface: usize, session: u64, sourc
         // A new stream: its own tracks, from the default choices.
         crate::playback::media::reset(stream, surface);
         stream.source.set(Some(source));
+        stream
+            .airing
+            .with(|airing| airing.published(session, identity));
     });
     log::debug!(target: "iptv_app::source_publication", "published source to player");
     let now = crate::root::shared::now_ms(ui);
@@ -2041,7 +2139,7 @@ mod pending_archive_regressions {
             assert!(pending.is_some());
             window.dispose();
             let replacement = PlaySource::new("https://example.test/late.ts");
-            publish_source(window, local, 1, session, replacement);
+            publish_source(window, local, 1, session, replacement, None);
             ArchivePageRequest {
                 window,
                 stream,
