@@ -114,9 +114,19 @@ impl Cache {
                 Read::Cached => Ok(false),
                 Read::Joined(reply) => reply.await.unwrap_or(Err(FixtureError::Canceled)),
                 Read::New { provider, lease } => {
-                    let request = provider.teams(lease.cancel.clone());
-                    let result =
-                        guarded(&services, &lease.cancel, Instant::now() + DEADLINE, request).await;
+                    let cancel = lease.cancel.clone();
+                    let worker = services.clone();
+                    let deadline = Instant::now() + DEADLINE;
+                    let result = services
+                        .spawn(async move {
+                            if !worker.is_current() || cancel.is_canceled() {
+                                return Err(FixtureError::Canceled);
+                            }
+                            let request = provider.teams(cancel.clone());
+                            guarded(&worker, &cancel, deadline, request).await
+                        })
+                        .await
+                        .unwrap_or(Err(FixtureError::Transport));
                     lease.finish(&services, result, now)
                 }
             };

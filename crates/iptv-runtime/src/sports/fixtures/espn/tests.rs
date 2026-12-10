@@ -12,6 +12,7 @@ struct Script {
     configs: Vec<NetworkConfig>,
     requests: Vec<HttpRequest>,
     responses: VecDeque<Option<HttpResponse>>,
+    worker: Option<(std::thread::ThreadId, std::sync::mpsc::Sender<()>)>,
 }
 
 #[derive(Clone, Default)]
@@ -44,6 +45,11 @@ impl Transport for FakeNetwork {
             let response = {
                 let mut script = self.0.lock().unwrap();
                 script.requests.push(request);
+                if let Some((owner, notify)) = &script.worker {
+                    assert_ne!(std::thread::current().id(), *owner);
+                    assert!(tokio::runtime::Handle::try_current().is_ok());
+                    notify.send(()).unwrap();
+                }
                 script.responses.pop_front().expect("one reply per request")
             };
             match response {
@@ -233,6 +239,8 @@ fn owner_refresh_requires_consent_and_clears_data_when_endpoints_are_removed() {
 #[test]
 fn owner_directory_is_cached_only_for_the_opted_in_visible_source() {
     let net = FakeNetwork::default();
+    let (notify, worker) = std::sync::mpsc::channel();
+    net.0.lock().unwrap().worker = Some((std::thread::current().id(), notify));
     let directory = json!({"sports": [{"slug": "basketball", "leagues": [{
         "slug": "nba",
         "teams": [{"team": {"id": "a", "displayName": "Generated Northport"}}]
@@ -261,6 +269,7 @@ fn owner_directory_is_cached_only_for_the_opted_in_visible_source() {
         run.block_on(owner.refresh_sports_team_directory(NOW)),
         Ok(true)
     );
+    worker.recv_timeout(Duration::from_secs(3)).unwrap();
     assert_eq!(
         run.block_on(owner.refresh_sports_team_directory(NOW + 1)),
         Ok(false)
@@ -275,6 +284,7 @@ fn owner_directory_is_cached_only_for_the_opted_in_visible_source() {
         assert!(next.as_mut().poll(cx).is_pending());
         Poll::Ready(())
     }));
+    worker.recv_timeout(Duration::from_secs(3)).unwrap();
     let mut joined = pin!(owner.refresh_sports_team_directory(NOW + ONE_DAY));
     run.block_on(std::future::poll_fn(|cx| {
         assert!(joined.as_mut().poll(cx).is_pending());
