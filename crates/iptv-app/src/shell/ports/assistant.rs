@@ -235,11 +235,13 @@ async fn speak(owner: &Runtime) -> Result<(), AssistantError> {
     };
     match spoken {
         Ok(spoken) => return propose(owner, spoken).await,
-        Err(assistant::SpeechError::NotAllowed) => {
+        Err(assistant::SpeechFailure::PermissionDenied) => {
             notify(tr("Allow microphone access to speak a request"));
         }
-        Err(assistant::SpeechError::NoSpeech) => notify(tr("No speech was captured")),
-        Err(_) => notify(tr("Voice input is unavailable on this TV")),
+        Err(assistant::SpeechFailure::NoSpeech) => notify(tr("No speech was captured")),
+        Err(assistant::SpeechFailure::Unavailable) => {
+            notify(tr("Voice input is unavailable on this TV"));
+        }
     }
     Ok(())
 }

@@ -7,7 +7,6 @@ use iptv_runtime::{
     Runtime,
     assistant::{AssistantError, PreparedRequest},
 };
-pub(crate) use nsh_extra::speech::SpeechError;
 use zeroize::Zeroizing;
 
 #[cfg(not(target_family = "wasm"))]
@@ -263,10 +262,18 @@ pub(crate) async fn voice_available() -> bool {
     false
 }
 
-pub(crate) async fn listen() -> Result<Zeroizing<String>, SpeechError> {
+pub(crate) enum SpeechFailure {
+    #[cfg_attr(target_family = "wasm", expect(dead_code))]
+    PermissionDenied,
+    #[cfg_attr(target_family = "wasm", expect(dead_code))]
+    NoSpeech,
+    Unavailable,
+}
+
+pub(crate) async fn listen() -> Result<Zeroizing<String>, SpeechFailure> {
     #[cfg(not(target_family = "wasm"))]
     {
-        use nsh_extra::speech::{SpeechEvent, SpeechRequest, recognize};
+        use nsh_extra::speech::{SpeechError, SpeechEvent, SpeechRequest, recognize};
         let mut request = SpeechRequest::default();
         request.interim = false;
         let mut recognition = recognize(request);
@@ -277,15 +284,21 @@ pub(crate) async fn listen() -> Result<Zeroizing<String>, SpeechError> {
                     text,
                     is_final: true,
                 } => final_text = Some(Zeroizing::new(text)),
-                SpeechEvent::End { error: Some(error) } => return Err(error),
+                SpeechEvent::End { error: Some(error) } => {
+                    return Err(match error {
+                        SpeechError::NotAllowed => SpeechFailure::PermissionDenied,
+                        SpeechError::NoSpeech => SpeechFailure::NoSpeech,
+                        _ => SpeechFailure::Unavailable,
+                    });
+                }
                 SpeechEvent::End { error: None } => break,
                 _ => {}
             }
         }
         final_text
             .filter(|text| !text.trim().is_empty())
-            .ok_or(SpeechError::NoSpeech)
+            .ok_or(SpeechFailure::NoSpeech)
     }
     #[cfg(target_family = "wasm")]
-    Err(SpeechError::Unavailable)
+    Err(SpeechFailure::Unavailable)
 }
