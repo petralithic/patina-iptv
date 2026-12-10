@@ -1,9 +1,7 @@
 //! Reversible fixture linkage over exact approved provider and airing identities.
 use super::{SportsOption, SportsSnapshot, directory, fixtures};
-#[cfg(any(test, feature = "test-support"))]
-use iptv_core::sports::TeamKey;
 use iptv_core::sports::identity::{EventLinks, EventRecord, LinkAuthority, VerifiedLink};
-use iptv_core::sports::{EventStatus, FixtureRef, Team};
+use iptv_core::sports::{EventStatus, FixtureRef, Team, TeamKey};
 use iptv_library::inspection::{SportsDismissal, SportsFixtureApproval};
 use std::collections::BTreeMap;
 
@@ -128,7 +126,7 @@ pub(super) fn project(
             for (approval, option) in corroborated {
                 published_mappings.insert(
                     (record.identity.clone(), option.option.event.clone()),
-                    approval,
+                    (approval, option),
                 );
                 verified.push(VerifiedLink {
                     first: option.option.event.clone(),
@@ -148,6 +146,7 @@ pub(super) fn project(
         .into_iter()
         .map(|event| (event.key.clone(), event))
         .collect();
+    let mut artwork_links = BTreeMap::new();
     for record in fixtures.records {
         let fixture_event = &record.event;
         let canonical = links
@@ -158,10 +157,18 @@ pub(super) fn project(
             if canonical == &fixture_event.key {
                 continue;
             }
-            if let Some(approval) =
+            if let Some((approval, option)) =
                 published_mappings.get(&(record.identity.clone(), canonical.clone()))
             {
                 local.scores = scores_in_local_order(&record, approval);
+                if let Ok(proof) = option.proof()
+                    && same_teams(&local.participants, &proof.event.participants)
+                {
+                    for (team, key) in proof.event.participants.iter().zip(&approval.fixture_teams)
+                    {
+                        add_artwork_link(&mut artwork_links, &team.key, key);
+                    }
+                }
                 snapshot.fixture_events.insert(canonical.clone());
                 snapshot
                     .search
@@ -199,6 +206,25 @@ pub(super) fn project(
         snapshot.events.push(event);
     }
     snapshot.links = links;
+    snapshot.artwork_team_links = artwork_links
+        .into_iter()
+        .filter_map(|(team, provider)| Some((team, provider?)))
+        .collect();
+}
+
+fn add_artwork_link(
+    links: &mut BTreeMap<TeamKey, Option<TeamKey>>,
+    team: &TeamKey,
+    provider: &str,
+) {
+    links
+        .entry(team.clone())
+        .and_modify(|previous| {
+            if previous.as_ref().is_some_and(|key| key.0 != provider) {
+                *previous = None;
+            }
+        })
+        .or_insert_with(|| Some(TeamKey(provider.to_owned())));
 }
 
 fn same_fixture(

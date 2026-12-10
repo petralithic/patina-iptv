@@ -430,6 +430,8 @@ fn broadcasts(competition: &Value) -> Vec<BroadcastOffer> {
 /// A provider-scoped directory entry. Names alone never rewrite a canonical local follow.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderTeam {
+    /// Provider identity associated with the directory and artwork approval.
+    pub provider: String,
     /// Provider-scoped discovery identity and safe display text.
     pub team: Team,
     /// Candidate marks needing their own rights and network policy.
@@ -539,6 +541,7 @@ fn provider_team(value: &Value, namespace: Namespace) -> Option<ProviderTeam> {
                 .collect()
         });
     Some(ProviderTeam {
+        provider: namespace.provider().to_owned(),
         team: Team {
             key,
             name: name.to_owned(),

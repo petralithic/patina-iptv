@@ -189,6 +189,14 @@ pub trait FixtureProvider: Send + Sync {
         window: FixtureWindow,
         cancel: CancelToken,
     ) -> NetFuture<'_, Result<FixtureBatch, FixtureError>>;
+
+    /// Fetches the approved provider's team directory when available.
+    fn teams(
+        &self,
+        _cancel: CancelToken,
+    ) -> NetFuture<'_, Result<Vec<ProviderTeam>, FixtureError>> {
+        Box::pin(async { Err(FixtureError::Unsupported) })
+    }
 }
 
 /// Deterministic, replaceable fixture source for development and tests.
@@ -278,6 +286,27 @@ impl Runtime {
             .sports
             .fixtures
             .refresh(window, now, self.services())
+    }
+
+    /// Returns approved directory metadata currently cached under this owner.
+    pub fn cached_sports_team_directory(&self, now: i64) -> std::sync::Arc<[ProviderTeam]> {
+        if self.services().is_current() {
+            self.catalog.sports.fixtures.team_directory(now)
+        } else {
+            std::sync::Arc::from([])
+        }
+    }
+
+    /// Refreshes the optional directory while Sports is visible and opted in.
+    /// Returns whether the directory revision visible to the view changed.
+    pub fn refresh_sports_team_directory(
+        &self,
+        now: i64,
+    ) -> impl std::future::Future<Output = Result<bool, FixtureError>> + use<> {
+        self.catalog
+            .sports
+            .fixtures
+            .refresh_directory(now, self.services())
     }
 
     /// Drop pending refreshes when Sports is no longer visible or the host backgrounds.

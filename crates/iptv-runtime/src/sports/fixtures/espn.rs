@@ -116,4 +116,8 @@ impl FixtureProvider for EspnNbaProvider {
             .await
         })
     }
+
+    fn teams(&self, cancel: CancelToken) -> NetFuture<'_, Result<Vec<ProviderTeam>, FixtureError>> {
+        EspnNbaProvider::teams(self, cancel)
+    }
 }

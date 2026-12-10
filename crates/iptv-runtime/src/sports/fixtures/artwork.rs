@@ -75,7 +75,13 @@ impl ArtworkPolicy {
         })
     }
 
-    fn allows(&self, provider: &str, href: &str) -> bool {
+    /// The provider approved by this artwork policy.
+    pub fn provider(&self) -> &str {
+        &self.provider
+    }
+
+    /// Whether this reviewed policy allows a candidate from that provider.
+    pub fn allows(&self, provider: &str, href: &str) -> bool {
         self.provider == provider
             && https_address(href)
             && self
@@ -659,7 +665,7 @@ impl Runtime {
     /// the native adapter can fetch artwork.
     pub fn sports_artwork(&self, probe: ArtworkProbe) -> ArtworkCache {
         #[cfg(feature = "native")]
-        let network = Some(Arc::new(crate::native::network::NativeNetwork) as Arc<dyn Network>);
+        let network = Some(self.services().ports().network.clone());
         #[cfg(not(feature = "native"))]
         let network = None;
         ArtworkCache::new(self.services(), network, probe)
@@ -772,11 +778,17 @@ mod tests {
         }
     }
 
-    fn runtime() -> (tempfile::TempDir, Runtime, tokio::runtime::Runtime) {
+    fn runtime_with_network(
+        network: Option<Arc<dyn Network>>,
+    ) -> (tempfile::TempDir, Runtime, tokio::runtime::Runtime) {
         let directory = tempfile::tempdir().expect("private fixture directory");
-        let owner = Runtime::new(Ports::new(directory.path().into(), |_| {
+        let mut ports = Ports::new(directory.path().into(), |_| {
             Ok(DatabaseKey::from_bytes([0x76; 32]))
-        }));
+        });
+        if let Some(network) = network {
+            ports.network = network;
+        }
+        let owner = Runtime::new(ports);
         owner.start_services();
         let executor = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -785,16 +797,27 @@ mod tests {
         (directory, owner, executor)
     }
 
-    fn setup(
-        owner: &Runtime,
+    fn runtime() -> (tempfile::TempDir, Runtime, tokio::runtime::Runtime) {
+        runtime_with_network(None)
+    }
+
+    fn script_network(
         scripts: Vec<Script>,
-    ) -> (ArtworkCache, mpsc::UnboundedReceiver<HttpRequest>) {
+    ) -> (Arc<dyn Network>, mpsc::UnboundedReceiver<HttpRequest>) {
         let (started, observe) = mpsc::unbounded_channel();
         let client = FakeNetwork {
             responses: Arc::new(Mutex::new(scripts.into())),
             started,
         };
-        let cache = ArtworkCache::new(owner.services(), Some(Arc::new(client)), png_size);
+        (Arc::new(client), observe)
+    }
+
+    fn setup(
+        owner: &Runtime,
+        scripts: Vec<Script>,
+    ) -> (ArtworkCache, mpsc::UnboundedReceiver<HttpRequest>) {
+        let (network, observe) = script_network(scripts);
+        let cache = ArtworkCache::new(owner.services(), Some(network), png_size);
         cache.set_policy(Some(policy("review-1")));
         cache.set_visibility(ArtworkVisibility::Visible);
         (cache, observe)
@@ -836,8 +859,11 @@ mod tests {
 
     #[test]
     fn exact_origin_and_provider_are_required_before_opening_transport() {
-        let (_directory, owner, executor) = runtime();
-        let (cache, mut observe) = setup(&owner, vec![Script::Ready(Response::good())]);
+        let (network, mut observe) = script_network(vec![Script::Ready(Response::good())]);
+        let (_directory, owner, executor) = runtime_with_network(Some(network));
+        let cache = owner.sports_artwork(png_size);
+        cache.set_policy(Some(policy("review-1")));
+        cache.set_visibility(ArtworkVisibility::Visible);
         let unsupported = ArtworkCache::new(owner.services(), None, png_size);
         unsupported.set_policy(Some(policy("review-1")));
         unsupported.set_visibility(ArtworkVisibility::Visible);

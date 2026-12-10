@@ -72,6 +72,17 @@ fn executor() -> tokio::runtime::Runtime {
         .unwrap()
 }
 
+fn owner_with_network(network: FakeNetwork) -> (tempfile::TempDir, Runtime) {
+    let directory = tempfile::tempdir().unwrap();
+    let mut ports = Ports::new(directory.path().into(), |_| {
+        Ok(DatabaseKey::from_bytes([0x36; 32]))
+    });
+    ports.network = Arc::new(network);
+    let owner = Runtime::new(ports);
+    owner.start_services();
+    (directory, owner)
+}
+
 #[test]
 fn only_public_uncredentialed_https_endpoints_are_accepted() {
     for invalid in [
@@ -181,13 +192,7 @@ fn owner_refresh_requires_consent_and_clears_data_when_endpoints_are_removed() {
         vec![fixture("x", NOW + 1, Some(0))],
         true,
     )))]);
-    let directory = tempfile::tempdir().unwrap();
-    let mut ports = Ports::new(directory.path().into(), |_| {
-        Ok(DatabaseKey::from_bytes([0x36; 32]))
-    });
-    ports.network = Arc::new(net.clone());
-    let owner = Runtime::new(ports);
-    owner.start_services();
+    let (_directory, owner) = owner_with_network(net.clone());
     let run = executor();
 
     assert!(!owner.sports_fixture_provider_supported());
@@ -220,4 +225,61 @@ fn owner_refresh_requires_consent_and_clears_data_when_endpoints_are_removed() {
             .is_empty()
     );
     assert_eq!(net.0.lock().unwrap().requests.len(), 1);
+}
+
+#[test]
+fn owner_directory_is_cached_only_for_the_opted_in_visible_source() {
+    let net = FakeNetwork::default();
+    let directory = json!({"sports": [{"slug": "basketball", "leagues": [{
+        "slug": "nba",
+        "teams": [{"team": {"id": "a", "displayName": "Generated Northport"}}]
+    }]}]});
+    net.replies([
+        Some(HttpResponse::ok(serde_json::to_vec(&directory).unwrap())),
+        None,
+    ]);
+    let (_directory, owner) = owner_with_network(net.clone());
+    let run = executor();
+    owner.set_espn_nba_endpoints(Some(endpoints())).unwrap();
+    owner.set_sports_fixture_consent(FixtureConsent::OptedIn);
+    assert_eq!(
+        run.block_on(owner.refresh_sports_team_directory(NOW)),
+        Err(FixtureError::Canceled)
+    );
+    owner.set_sports_fixtures_visible(true);
+    owner.set_sports_fixture_consent(FixtureConsent::Disabled);
+    assert_eq!(
+        run.block_on(owner.refresh_sports_team_directory(NOW)),
+        Err(FixtureError::Unsupported)
+    );
+    assert!(net.0.lock().unwrap().requests.is_empty());
+    owner.set_sports_fixture_consent(FixtureConsent::OptedIn);
+    assert_eq!(
+        run.block_on(owner.refresh_sports_team_directory(NOW)),
+        Ok(true)
+    );
+    assert_eq!(
+        run.block_on(owner.refresh_sports_team_directory(NOW + 1)),
+        Ok(false)
+    );
+    assert_eq!(
+        owner.cached_sports_team_directory(NOW)[0].team.key.0,
+        "fixture:espn:basketball:nba:a"
+    );
+
+    let mut next = pin!(owner.refresh_sports_team_directory(NOW + ONE_DAY));
+    run.block_on(std::future::poll_fn(|cx| {
+        assert!(next.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    }));
+    let mut joined = pin!(owner.refresh_sports_team_directory(NOW + ONE_DAY));
+    run.block_on(std::future::poll_fn(|cx| {
+        assert!(joined.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    }));
+    owner.set_sports_fixture_consent(FixtureConsent::Disabled);
+    assert_eq!(run.block_on(next), Err(FixtureError::Canceled));
+    assert_eq!(run.block_on(joined), Err(FixtureError::Canceled));
+    assert!(owner.cached_sports_team_directory(NOW).is_empty());
+    assert_eq!(net.0.lock().unwrap().requests.len(), 2);
 }

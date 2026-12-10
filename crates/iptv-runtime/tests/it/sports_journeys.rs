@@ -610,11 +610,12 @@ fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
         "the names and time alone cannot join records"
     );
     assert_eq!(separate.links.canonical(&remote_key), Some(&remote_key));
+    assert!(separate.artwork_team_links().is_empty());
 
     let reviewed = FixtureLinkApproval::new(
         identity,
         &choice,
-        remote_teams,
+        remote_teams.clone(),
         "generated-review-v1".into(),
     )
     .unwrap();
@@ -623,6 +624,9 @@ fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
     assert_eq!(joined.events.len(), 1);
     assert_eq!(joined.links.canonical(&remote_key), Some(&local_key));
     assert_eq!(joined.links.original_records().count(), 2);
+    for (local, provider) in joined.events[0].participants.iter().zip(&remote_teams) {
+        assert_eq!(joined.artwork_team_links().get(&local.key), Some(provider));
+    }
     assert_eq!(
         joined.events[0].scores,
         Some([0, 3]),
@@ -651,6 +655,7 @@ fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
     let offline = app.query(now);
     assert_eq!(offline.events.len(), 1);
     assert_eq!(offline.links.canonical(&remote_key), None);
+    assert!(offline.artwork_team_links().is_empty());
     assert_eq!(offline.options[0].option.status, WatchStatus::Restricted);
     app.owner
         .set_sports_fixture_consent(FixtureConsent::OptedIn);
@@ -666,6 +671,7 @@ fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
     let split = app.query(now);
     assert_eq!(split.events.len(), 2);
     assert_eq!(split.links.canonical(&remote_key), Some(&remote_key));
+    assert!(split.artwork_team_links().is_empty());
     assert_eq!(split.options.len(), 1);
     assert_eq!(split.options[0].option.event, local_key);
     assert_eq!(split.options[0].option.status, WatchStatus::Restricted);

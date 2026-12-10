@@ -19,7 +19,7 @@ use iptv_core::sports::{
 };
 use iptv_library::SourceId;
 use iptv_search::ChannelId;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -106,6 +106,7 @@ pub struct SportsSnapshot {
     window: Option<Interval>,
     fixture_events: BTreeSet<iptv_core::sports::EventKey>,
     fixture_approvals: Vec<iptv_library::inspection::SportsFixtureApproval>,
+    artwork_team_links: BTreeMap<TeamKey, TeamKey>,
 }
 
 impl SportsSnapshot {
@@ -121,6 +122,11 @@ impl SportsSnapshot {
             .filter(|key| !local.contains(key))
             .cloned()
             .collect()
+    }
+
+    /// Local team keys linked to exact provider team keys by current, unambiguous review.
+    pub fn artwork_team_links(&self) -> &BTreeMap<TeamKey, TeamKey> {
+        &self.artwork_team_links
     }
 
     /// Finds canonical participant and league terms without matching score or guide detail strings.

@@ -1,4 +1,6 @@
 //! Owner-local fixture cache, cancellation and one fetch per scope.
+mod directory;
+
 use super::{
     FixtureBatch, FixtureConsent, FixtureCoverage, FixtureError, FixtureProvider, FixtureRecord,
     FixtureSnapshot, FixtureWindow, MAX_RECORDS, relevant,
@@ -42,6 +44,7 @@ struct State {
     failures: u8,
     cache: BTreeMap<FixtureWindow, Entry>,
     current: BTreeMap<FixtureWindow, Flight>,
+    directory: directory::State,
 }
 
 struct Entry {
@@ -81,7 +84,7 @@ enum Load {
 
 impl Cache {
     pub(super) fn replace(&self, provider: Option<Arc<dyn FixtureProvider>>) {
-        let flights = {
+        let (flights, directory) = {
             let mut state = self.0.borrow_mut();
             state.cache.clear();
             state.blocked_until = 0;
@@ -90,9 +93,13 @@ impl Cache {
             state.consent = false;
             state.denied = false;
             state.provider = provider;
-            std::mem::take(&mut state.current)
+            (
+                std::mem::take(&mut state.current),
+                state.directory.retire(true),
+            )
         };
         cancel_all(flights);
+        directory::cancel(directory);
     }
 
     pub(super) fn supported(&self) -> bool {
@@ -105,28 +112,36 @@ impl Cache {
     }
 
     pub(super) fn consent(&self, consent: FixtureConsent) {
-        let flights = {
+        let (flights, directory) = {
             let mut state = self.0.borrow_mut();
             state.consent = consent == FixtureConsent::OptedIn && state.provider.is_some();
             if state.consent {
                 return;
             }
             state.cache.clear();
-            std::mem::take(&mut state.current)
+            (
+                std::mem::take(&mut state.current),
+                state.directory.retire(true),
+            )
         };
         cancel_all(flights);
+        directory::cancel(directory);
     }
 
     pub(crate) fn visible(&self, visible: bool) {
-        let flights = {
+        let (flights, directory) = {
             let mut state = self.0.borrow_mut();
             state.visible = visible;
             if visible {
                 return;
             }
-            std::mem::take(&mut state.current)
+            (
+                std::mem::take(&mut state.current),
+                state.directory.retire(false),
+            )
         };
         cancel_all(flights);
+        directory::cancel(directory);
     }
 
     pub(in crate::sports) fn get(&self, window: &FixtureWindow, now: i64) -> FixtureSnapshot {
@@ -369,12 +384,14 @@ impl Lease {
             Err(FixtureError::Canceled)
         };
         let mut denied_flights = BTreeMap::new();
+        let mut denied_directory = None;
         if let Err(error) = &result
             && *error != FixtureError::Canceled
         {
             if *error == FixtureError::Unsupported {
                 state.denied = true;
                 denied_flights = std::mem::take(&mut state.current);
+                denied_directory = state.directory.retire(true);
                 for entry in state.cache.values_mut() {
                     entry.degraded = true;
                 }
@@ -393,6 +410,7 @@ impl Lease {
         }
         drop(state);
         cancel_all(denied_flights);
+        directory::cancel(denied_directory);
         for subscriber in flight.waiters {
             let _ = subscriber.send(result.clone());
         }
@@ -422,12 +440,12 @@ fn cancel_all(flights: BTreeMap<FixtureWindow, Flight>) {
     }
 }
 
-async fn guarded(
+async fn guarded<T>(
     services: &Services,
     cancel: &CancelToken,
     until: Instant,
-    request: impl Future<Output = Result<FixtureBatch, FixtureError>>,
-) -> Result<FixtureBatch, FixtureError> {
+    request: impl Future<Output = Result<T, FixtureError>>,
+) -> Result<T, FixtureError> {
     let mut request = pin!(request);
     let mut canceled = pin!(cancel.canceled());
     let mut closed = pin!(services.closed());
