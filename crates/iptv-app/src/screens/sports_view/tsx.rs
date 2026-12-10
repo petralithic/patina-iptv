@@ -248,7 +248,7 @@ impl SportsUi {
             && global::<GuideSnapshot>().with_untracked(|snapshot| snapshot.permits(&action))
         {
             route.owner.run(|| {
-                if (route.interactive)() {
+                if matches!(action, GuideAction::Scroll { .. }) || (route.interactive)() {
                     (route.dispatch)(action);
                 }
             });
@@ -295,7 +295,16 @@ pub fn slot(
     });
     bridge.set(Some(Rc::clone(&route)));
     let snapshot = computed(snapshot);
-    effect(move || published.set(snapshot.get()));
+    let publisher = Rc::clone(&route);
+    effect(move || {
+        if bridge.with_untracked(|current| {
+            current
+                .as_ref()
+                .is_some_and(|route| Rc::ptr_eq(route, &publisher))
+        }) {
+            published.set(snapshot.get());
+        }
+    });
     cleanup(move || {
         if bridge.with_untracked(|current| {
             current

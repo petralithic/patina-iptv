@@ -18,6 +18,9 @@ use crate::sports_ui::{
     GuideSegment, GuideSnapshot, GuideTick, GuideUnscheduled, GuideUnscheduledProgram,
 };
 
+#[derive(Clone, Copy, Default, PartialEq)]
+struct ScrollRevision(u64);
+
 pub(super) fn grid(
     store: SportsStore,
     kit: Kit,
@@ -33,7 +36,32 @@ pub(super) fn grid(
     let offset = computed(move || (width.get() - size.of(TEAM_WIDTH)).max(0.0));
     let pixels_per_second = move || offset.get() / VIEW_SECONDS;
     let scroll_to = signal(None::<GuideScroll>);
-    let revision = stored(0_u64);
+    let revision = global::<ScrollRevision>();
+    let pointer_target = stored(None::<(RowKey, EventKey)>);
+    let previous_group = stored(None);
+    let date_label = computed(move || {
+        projection.with(|band| {
+            let skip = (scroll_left.get() / pixels_per_second().max(f32::EPSILON)) as i64;
+            let shown = band
+                .instant(skip)
+                .or_else(|| {
+                    band.breaks()
+                        .find_map(|gap| (band.offset(gap.end())? >= skip).then_some(gap.end()))
+                })
+                .unwrap_or_else(|| band.window().start());
+            clock::date_only(shown)
+        })
+    });
+    let follow_focus = computed(move || {
+        let focus = store.focus();
+        (
+            focus.group,
+            focus.row,
+            focus.event,
+            focus.anchor,
+            matches!(store.pane(), Pane::Grid),
+        )
+    });
 
     let view = sports_ui::slot(
         move || {
@@ -51,20 +79,12 @@ pub(super) fn grid(
             });
             projection.with(|band| {
                 let scale = pixels_per_second();
-                let skip = (scroll_left.get() / scale.max(f32::EPSILON)) as i64;
-                let shown = band
-                    .instant(skip)
-                    .or_else(|| {
-                        band.breaks()
-                            .find_map(|gap| (band.offset(gap.end())? >= skip).then_some(gap.end()))
-                    })
-                    .unwrap_or_else(|| band.window().start());
                 let mut snapshot = GuideSnapshot {
                     scale: size.get(),
                     lane_width: size.of(TEAM_WIDTH),
                     timeline_width: band.duration() as f32 * scale,
                     clock_label: clock::time_only(store.now()),
-                    date_label: clock::date_only(shown),
+                    date_label: date_label.get(),
                     now_left: band.offset(store.now()).map(|time| time as f32 * scale),
                     focus: match (&focus.row, &focus.event, store.pane()) {
                         (Some(row), Some(event), Pane::Grid) => Some(GuideCellId {
@@ -86,6 +106,7 @@ pub(super) fn grid(
         move |action| match action {
             GuideAction::Focus(target) if matches!(store.pane(), Pane::Grid) => {
                 if let Some((row, event)) = target_in(&rows.get_untracked(), target) {
+                    pointer_target.with(|previous| *previous = Some((row.clone(), event.clone())));
                     store.focus_event(&row, &event);
                 }
             }
@@ -103,22 +124,27 @@ pub(super) fn grid(
     )?;
 
     effect(move || {
-        let focus = store.focus();
+        let (group, row, event, anchor, grid) = follow_focus.get();
         let plot = offset.get();
         let scale = pixels_per_second();
-        let anchor = projection.with(|band| band.offset(focus.anchor));
-        if plot == 0.0 || !matches!(store.pane(), Pane::Grid) {
+        if plot == 0.0 || !grid {
             return;
         }
-        let row = rows.with(|rows| {
-            rows.iter()
-                .take_while(|row| Some(&row.key) != focus.row.as_ref())
-                .map(|row| row.lanes)
-                .sum::<usize>()
-        });
         untracked(|| {
+            let group_changed = previous_group
+                .with(|previous| previous.replace(group.clone()).as_ref() != Some(&group));
+            let from_pointer =
+                pointer_target
+                    .with(Option::take)
+                    .is_some_and(|(pointer_row, pointer_event)| {
+                        row.as_ref() == Some(&pointer_row) && event.as_ref() == Some(&pointer_event)
+                    });
+            if !group_changed && (from_pointer || !kit.keys_shown()) {
+                return;
+            }
             let current = scroll_left.get_untracked();
-            let left = anchor
+            let left = projection
+                .with_untracked(|band| band.offset(anchor))
                 .map(|anchor| anchor as f32 * scale)
                 .map_or(current, |x| {
                     if (current..current + plot * 0.83).contains(&x) {
@@ -127,16 +153,28 @@ pub(super) fn grid(
                         (x - plot * 0.3).max(0.0)
                     }
                 });
-            let top = if kit.keys_shown() && focus.row.is_some() {
-                (row.saturating_sub(3) as f32) * size.whole(ROW)
+            let current_top = scroll_top.get_untracked();
+            let top = if row.is_some() {
+                let lane = rows.with_untracked(|rows| {
+                    rows.iter()
+                        .take_while(|item| Some(&item.key) != row.as_ref())
+                        .filter(|item| item.key != RowKey::Unscheduled)
+                        .map(|item| item.lanes)
+                        .sum::<usize>()
+                });
+                (lane.saturating_sub(3) as f32) * size.whole(ROW)
             } else {
-                scroll_top.get_untracked()
+                current_top
             };
-            let id = revision.with(|id| {
-                *id = id.wrapping_add(1);
-                id.to_string()
-            });
-            scroll_to.set(Some(GuideScroll { id, left, top }));
+            if left != current || top != current_top {
+                let id = revision.get_untracked().0.wrapping_add(1);
+                revision.set(ScrollRevision(id));
+                scroll_to.set(Some(GuideScroll {
+                    id: id.to_string(),
+                    left,
+                    top,
+                }));
+            }
         });
     });
     Some(view.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0)))
@@ -245,7 +283,7 @@ fn build_rows(
             initials: row.initials.clone(),
             mark_color: None,
             playing: None,
-            lanes: u32::try_from(row.lanes).ok(),
+            lanes: u32::try_from(row.lanes).ok().filter(|lanes| *lanes > 1),
             cells: row
                 .cells
                 .iter()
@@ -260,7 +298,7 @@ fn build_rows(
                         label,
                         left,
                         width: right - left,
-                        lane: u32::try_from(cell.lane).ok(),
+                        lane: u32::try_from(cell.lane).ok().filter(|lane| *lane > 0),
                         playing: None,
                     })
                 })
