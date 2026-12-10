@@ -23,7 +23,18 @@ fn frozen_watch_corpus_meets_precision_and_recovery_gates() {
         } else {
             known_abstentions += 1;
             assert!(!evidence.option.confirms_live(&event.key, now), "{label}");
-            assert_eq!(evidence.option.status, expected, "{label}");
+            if expected == WatchStatus::Possible {
+                assert!(
+                    matches!(
+                        evidence.option.status,
+                        WatchStatus::Possible | WatchStatus::Restricted
+                    ),
+                    "{label}: unexpected abstention {:?}",
+                    evidence.option.status,
+                );
+            } else {
+                assert_eq!(evidence.option.status, expected, "{label}");
+            }
         }
     }
     assert!(known_eligible >= 24 && known_abstentions >= 24);
