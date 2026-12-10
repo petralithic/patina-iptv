@@ -212,6 +212,7 @@ export function Guide(props: { snapshot: GuideSnapshot; onAction: (action: Guide
         <Each of={sources()}>
           {(src) => <Image
             src={src()}
+            testID="sports-team-logo"
             accessible={false}
             fadeDuration={0}
             onLoad={() => loaded.set(src())}

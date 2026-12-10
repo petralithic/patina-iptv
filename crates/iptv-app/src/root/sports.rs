@@ -547,6 +547,11 @@ fn install_reviewed_nba_provider(runtime: &iptv_runtime::Runtime) {
 }
 
 fn reviewed_nba_artwork() -> Option<ArtworkPolicy> {
+    #[cfg(feature = "test-support")]
+    if crate::test_support::sports_fixture::uses_art() {
+        use crate::test_support::sports_fixture::ART_ORIGIN;
+        return ArtworkPolicy::new("synthetic", "generated-review", &[ART_ORIGIN]);
+    }
     let origins: Vec<_> = option_env!("PATINA_APPROVED_NBA_ARTWORK_ORIGINS")?
         .split(',')
         .map(str::trim)

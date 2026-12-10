@@ -80,6 +80,12 @@ pub(crate) fn new_runtime(directory: std::path::PathBuf) -> Runtime {
         String::new()
     };
     let mut ports = host::ports(directory, pairing_label);
+    #[cfg(feature = "test-support")]
+    if crate::test_support::sports_fixture::uses_art() {
+        ports.network = std::sync::Arc::new(crate::test_support::sports_fixture::ArtworkNetwork(
+            ports.network,
+        ));
+    }
     ports.startup_mark = crate::kit::startup::mark_with;
     Runtime::new(ports)
 }

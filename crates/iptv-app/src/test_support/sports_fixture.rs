@@ -101,10 +101,83 @@ pub(crate) fn install_for_setup(runtime: &Runtime) {
         season: None,
         edition: None,
         broadcasts: Vec::new(),
-        logos: Vec::new(),
+        logos: if uses_art() {
+            vec![iptv_runtime::sports::fixtures::LogoCandidate {
+                team: TeamKey("nba/northport".into()),
+                href: format!("{ART_ORIGIN}/mark.png"),
+                variant: None,
+            }]
+        } else {
+            Vec::new()
+        },
     };
     runtime.set_synthetic_sports_provider(Some(Arc::new(SyntheticProvider::new(
         vec![fixture],
         FixtureCoverage::Complete,
     ))));
+}
+
+pub(crate) const ART_ORIGIN: &str = "https://marks.synthetic.invalid";
+
+pub(crate) fn uses_art() -> bool {
+    std::env::var_os("PATINA_TEST_SPORTS_ARTWORK").is_some_and(|value| value == "1")
+}
+
+use iptv_import::{FetchError, StreamingResponse};
+use iptv_providers::{HttpRequest, HttpResponse};
+use iptv_runtime::network::{Body, Chunks, Client, NetFuture, Network, NetworkConfig, Transport};
+use std::time::Duration;
+
+pub(crate) struct ArtworkNetwork(pub Arc<dyn Network>);
+
+impl Network for ArtworkNetwork {
+    fn client(&self, config: &NetworkConfig) -> Result<Client, FetchError> {
+        if config.user_agent == "Patina-Sports-Artwork" {
+            Ok(Client::new(ArtworkTransport, config.clone()))
+        } else {
+            self.0.client(config)
+        }
+    }
+}
+
+struct ArtworkTransport;
+impl Transport for ArtworkTransport {
+    fn elapsed(&self) -> Duration {
+        Duration::ZERO
+    }
+    fn sleep(&self, _: Duration) -> NetFuture<'_, ()> {
+        Box::pin(std::future::ready(()))
+    }
+    fn fetch(&self, _: HttpRequest) -> NetFuture<'_, Result<HttpResponse, FetchError>> {
+        panic!("use bounded streaming")
+    }
+    fn fetch_stream(
+        &self,
+        request: HttpRequest,
+    ) -> NetFuture<'_, Result<StreamingResponse<Body>, FetchError>> {
+        assert_eq!(request.url, format!("{ART_ORIGIN}/mark.png"));
+        assert!(request.public_only && request.header("Authorization").is_none());
+        // A generated 16 × 16 solid blue PNG.
+        const PNG: &[u8] = &[
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x10, 0x08, 0x06, 0x00, 0x00,
+            0x00, 0x1f, 0xf3, 0xff, 0x61, 0x00, 0x00, 0x00, 0x1a, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0x9c, 0x63, 0x10, 0x59, 0x70, 0xe7, 0x3f, 0x25, 0x98, 0x61, 0xd4, 0x80, 0x51, 0x03,
+            0x46, 0x0d, 0x18, 0x2e, 0x06, 0x00, 0x00, 0x4b, 0x6f, 0x8f, 0x1f, 0x8f, 0x4f, 0x3c,
+            0x8b, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+        Box::pin(std::future::ready(Ok(StreamingResponse {
+            status: 200,
+            same_request_origin: true,
+            content_length: Some(PNG.len() as u64),
+            body: Body::new(ArtworkBody(Some(PNG.to_vec()))),
+        })))
+    }
+}
+
+struct ArtworkBody(Option<Vec<u8>>);
+impl Chunks for ArtworkBody {
+    fn next_chunk(&mut self) -> NetFuture<'_, Result<Option<Vec<u8>>, FetchError>> {
+        Box::pin(std::future::ready(Ok(self.0.take())))
+    }
 }

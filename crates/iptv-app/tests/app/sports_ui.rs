@@ -19,6 +19,17 @@ fn fixture_browsing_waits_for_consent_and_back_returns_to_setup() {
         &[
             ("PATINA_SPORTS_HUB", "1"),
             ("PATINA_TEST_SPORTS_FIXTURES", "1"),
+            (
+                "PATINA_TEST_SPORTS_ARTWORK",
+                if cfg!(all(
+                    feature = "sports-hub-tsx",
+                    any(target_os = "linux", target_os = "macos", windows)
+                )) {
+                    "1"
+                } else {
+                    "0"
+                },
+            ),
         ],
     ) else {
         return;
@@ -43,6 +54,11 @@ fn fixture_browsing_waits_for_consent_and_back_returns_to_setup() {
         "No verified local channel",
         Duration::from_secs(5),
     );
+    #[cfg(all(
+        feature = "sports-hub-tsx",
+        any(target_os = "linux", target_os = "macos", windows)
+    ))]
+    assert_fixture_artwork(&mut app);
     step(app.wait_for("id:sports-screen >> role:button[Add a playlist]"));
     step(app.press_key("escape"));
     step(app.wait_for_gone("id:sports-screen", Duration::from_secs(3)));
@@ -148,6 +164,48 @@ fn open_setup() -> Headless {
         ]);
     }
     Headless::start_controlled(config).unwrap()
+}
+
+#[cfg(all(
+    feature = "sports-hub-tsx",
+    any(target_os = "linux", target_os = "macos", windows)
+))]
+fn assert_fixture_artwork(app: &mut Headless) {
+    use nsh_core::{EventKind, EventPayload, prelude::DevicePixels};
+
+    let find_logo = |screen: &nsh_testing::Screen| {
+        screen
+            .layout_nodes()
+            .into_iter()
+            .find(|node| node.test_id.as_deref() == Some("sports-team-logo"))
+            .map(|node| node.id)
+    };
+    step(app.wait_until(
+        "approved artwork reaches the Sports guide",
+        Duration::from_secs(5),
+        |screen| find_logo(screen).is_some(),
+    ));
+    let image = find_logo(app.screen()).expect("mounted artwork image");
+    // Headless records image nodes. The platform normally dispatches this once
+    // it loads the approved PNG.
+    app.engine().control().dispatch_event(
+        image,
+        EventKind::Load,
+        EventPayload::Image(Size::new(DevicePixels(16), DevicePixels(16))),
+    );
+    step(app.wait_until(
+        "the loaded team mark replaces its initials",
+        Duration::from_secs(5),
+        |screen| {
+            !screen.layout_nodes().iter().any(|node| {
+                !node.hidden
+                    && node
+                        .text
+                        .as_ref()
+                        .is_some_and(|text| text.text.text == "NP")
+            })
+        },
+    ));
 }
 
 pub(super) const FOCUSED_GAME: &str = "sports-focused-event";
