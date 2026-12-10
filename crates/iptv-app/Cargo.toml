@@ -17,7 +17,7 @@ test = false
 [features]
 # Synthetic fixture transport and key injection; never enabled in packages.
 test-support = ["iptv-runtime/test-support", "iptv-cast/test-support", "iptv-player-mpv/test-support"]
-sports-hub-tsx = ["dep:nsh-bundler", "nsh-platform-linux/js", "nsh-platform-macos/js", "nsh-platform-windows/js"]
+sports-hub-tsx = ["dep:nsh-bundler", "dep:nsh-core", "nsh-platform-linux/js", "nsh-platform-macos/js", "nsh-platform-windows/js"]
 # A browser package (hosts/tizen-nsh) keeps its data out of the module,
 # whose size is its launch time: the interface languages' messages are
 # read per language from the package and the fonts are the page's (its
@@ -136,8 +136,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 [build-dependencies]
 cc = "1"
 embed-resource = "3.0"
-nsh-bundler = { path = "../../../nsh-patina/crates/nsh-bundler", optional = true }
-nsh-core.workspace = true
+nsh-bundler = { workspace = true, optional = true }
+nsh-core = { workspace = true, optional = true }
 # The bundle id for the iOS simulator's entitlements (build.rs).
 serde_json.workspace = true
 
