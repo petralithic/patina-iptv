@@ -1,0 +1,185 @@
+diff --git i/demux/demux.c w/demux/demux.c
+index 296993b63..c2c6cff6d 100644
+--- i/demux/demux.c
++++ w/demux/demux.c
+@@ -467,3 +467,3 @@ struct demux_stream {
+     // for closed captions (demuxer_feed_caption)
+-    struct sh_stream *cc;
++    struct sh_stream *cc[DEMUX_CC_SERVICES];
+     bool ignore_eof;        // ignore stream in underrun detection
+@@ -1392,5 +1392,6 @@ char *demux_compose_edition_title(void *ta_ctx, struct demuxer *demuxer,
+
+-static struct sh_stream *demuxer_get_cc_track_locked(struct sh_stream *stream)
++static struct sh_stream *demuxer_get_cc_track_locked(struct sh_stream *stream,
++                                                         unsigned service)
+ {
+-    struct sh_stream *sh = stream->ds->cc;
++    struct sh_stream *sh = stream->ds->cc[service];
+
+@@ -1401,3 +1402,4 @@ static struct sh_stream *demuxer_get_cc_track_locked(struct sh_stream *stream)
+         sh->codec->codec = "eia_608";
+-        sh->default_track = true;
++        sh->title = talloc_asprintf(sh, "CC%u", service + 1);
++        sh->default_track = service == 0;
+         sh->hls_bitrate = stream->hls_bitrate;
+@@ -1406,2 +1408,2 @@ static struct sh_stream *demuxer_get_cc_track_locked(struct sh_stream *stream)
+-        stream->ds->cc = sh;
++        stream->ds->cc[service] = sh;
+         demux_add_sh_stream_locked(stream->ds->in, sh);
+@@ -1413,20 +1415,101 @@ static struct sh_stream *demuxer_get_cc_track_locked(struct sh_stream *stream)
+
+-void demuxer_feed_caption(struct sh_stream *stream, demux_packet_t *dp)
++static bool cc_odd_parity(uint8_t byte)
+ {
+-    struct demux_internal *in = stream->ds->in;
++    byte ^= byte >> 4;
++    byte ^= byte >> 2;
++    return (byte ^ (byte >> 1)) & 1;
++}
+
+-    mp_mutex_lock(&in->lock);
+-    struct sh_stream *sh = demuxer_get_cc_track_locked(stream);
+-    if (!sh) {
+-        mp_mutex_unlock(&in->lock);
+-        talloc_free(dp);
+-        return;
++// Resolve a CEA-608 pair to a service. CEA-708, padding and field-2
++// program metadata must not create tracks or bleed into a caption.
++static unsigned cc_service(struct demux_cc_state *state, const uint8_t *data)
++{
++    unsigned field = data[0] & 3;
++    if (!(data[0] & 4) || field > 1 ||
++        !cc_odd_parity(data[1]) || !cc_odd_parity(data[2]))
++        return 0;
++
++    unsigned first = data[1] & 0x7f;
++    unsigned second = data[2] & 0x7f;
++    if (first < 0x10) {
++        if (field == 1 && first)
++            state->xds = first != 0x0f;
++        return 0;
+     }
+
++    unsigned service = state->service[field];
++    if (first < 0x20) {
++        if (second < 0x20)
++            return 0;
++        if (field == 1)
++            state->xds = false;
++        service = 1 + field * 2 + ((first & 8) != 0);
++        state->service[field] = service;
++
++        unsigned command = first & ~8u;
++        if (command == 0x14 || command == 0x15) {
++            if (second == 0x2a || second == 0x2b)
++                state->text_services |= 1u << service;
++            if (second == 0x20 || (second >= 0x25 && second <= 0x27) ||
++                second == 0x29 || second == 0x2f)
++                state->text_services &= ~(1u << service);
++        }
++    } else if (field == 1 && state->xds) {
++        return 0;
++    }
++
++    return state->text_services & (1u << service) ? 0 : service;
++}
++
++static void queue_cc_packet(struct sh_stream *video, unsigned service,
++                            uint8_t *data, size_t len, const demux_packet_t *frame)
++{
++    if (!len)
++        return;
++    struct demux_internal *in = video->ds->in;
++    struct sh_stream *sh = demuxer_get_cc_track_locked(video, service);
++    demux_packet_t *dp = sh ? new_demux_packet_from(in->packet_pool, data, len) : NULL;
++    if (!dp)
++        return;
++
+     dp->keyframe = true;
+-    dp->pts = MP_ADD_PTS(dp->pts, -in->ts_offset);
+-    dp->dts = MP_ADD_PTS(dp->dts, -in->ts_offset);
++    dp->pts = MP_ADD_PTS(frame->pts, -in->ts_offset);
++    dp->dts = MP_ADD_PTS(frame->dts, -in->ts_offset);
+     dp->stream = sh->index;
+     add_packet_locked(sh, dp);
++}
++
++void demuxer_feed_caption(struct sh_stream *stream, struct demux_cc_state *state,
++                          demux_packet_t *dp)
++{
++    // A/53 carries up to 31 pairs per block. Bound scratch space even if a
++    // decoder attaches multiple blocks to one frame.
++    uint8_t packets[DEMUX_CC_SERVICES][31 * 3];
++    size_t sizes[DEMUX_CC_SERVICES] = {0};
++    struct demux_internal *in = stream->ds->in;
++    mp_mutex_lock(&in->lock);
++    for (size_t i = 0; i + 3 <= dp->len; i += 3) {
++        const uint8_t *pair = dp->buffer + i;
++        unsigned service = cc_service(state, pair);
++        if (!service)
++            continue;
++        unsigned index = service - 1;
++        uint8_t *data = packets[index];
++        size_t len = sizes[index];
++        // FFmpeg decodes a single field. Give it field 1 and normalize
++        // addressed pairs to channel 1, including the parity bit.
++        data[len++] = pair[0] & ~1u;
++        unsigned first = pair[1] & 0x7f;
++        data[len++] = first >= 0x18 && first <= 0x1f ? pair[1] ^ 0x88 : pair[1];
++        data[len++] = pair[2];
++        if (len == sizeof(packets[index])) {
++            queue_cc_packet(stream, index, data, len, dp);
++            len = 0;
++        }
++        sizes[index] = len;
++    }
++    for (unsigned index = 0; index < DEMUX_CC_SERVICES; index++)
++        queue_cc_packet(stream, index, packets[index], sizes[index], dp);
+     mp_mutex_unlock(&in->lock);
++    talloc_free(dp);
+ }
+@@ -3504,4 +3587,6 @@ static void demux_init_ccs(struct demuxer *demuxer, struct demux_opts *opts)
+         struct sh_stream *sh = in->streams[n];
+-        if (sh->type == STREAM_VIDEO && !sh->attached_picture)
+-            demuxer_get_cc_track_locked(sh);
++        if (sh->type == STREAM_VIDEO && !sh->attached_picture) {
++            for (unsigned service = 0; service < DEMUX_CC_SERVICES; service++)
++                demuxer_get_cc_track_locked(sh, service);
++        }
+     }
+diff --git i/demux/demux.h w/demux/demux.h
+index 00e3f5ad1..be08ac5f9 100644
+--- i/demux/demux.h
++++ w/demux/demux.h
+@@ -305,3 +305,13 @@ bool demux_free_async_finish(struct demux_free_async_state *state);
+
+-void demuxer_feed_caption(struct sh_stream *stream, demux_packet_t *dp);
++#define DEMUX_CC_SERVICES 4
++
++// Routing context belongs to the video decoder and resets with it.
++struct demux_cc_state {
++    unsigned service[2]; // 1..4, or zero before the first addressing pair
++    unsigned text_services;
++    bool xds;            // field 2 Extended Data Service, which can interrupt CC
++};
++
++void demuxer_feed_caption(struct sh_stream *stream, struct demux_cc_state *state,
++                          demux_packet_t *dp);
+
+diff --git i/filters/f_decoder_wrapper.c w/filters/f_decoder_wrapper.c
+index 4a2a3e4a1..15c9160ad 100644
+--- i/filters/f_decoder_wrapper.c
++++ w/filters/f_decoder_wrapper.c
+@@ -152,2 +152,3 @@ const struct m_sub_options dec_wrapper_conf = {
+ struct priv {
++    struct demux_cc_state captions;
+     struct mp_log *log;
+@@ -315,2 +316,3 @@ static void reset_decoder(struct priv *p)
+ {
++    p->captions = (struct demux_cc_state){0};
+     p->first_packet_pdts = MP_NOPTS_VALUE;
+@@ -802,3 +804,3 @@ static bool process_decoded_frame(struct priv *p, struct mp_frame *frame)
+             ccpkt->dts = mpi->dts;
+-            demuxer_feed_caption(p->header, ccpkt);
++            demuxer_feed_caption(p->header, &p->captions, ccpkt);
+         }

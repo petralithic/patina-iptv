@@ -277,7 +277,7 @@ fn a_replays_card_has_its_seek_bar_and_ok_seeks_then_opens_the_play_bar() {
     step(app.wait_for("id:chooser-layer >> text:/No subtitles available$/"));
     // The host reports its tracks while the chooser is open: its rows
     // follow at once, not on reopening, and the focus stays on the same
-    // row (no subtitles shown, now Off), so Down then OK picks the track.
+    // row (no subtitles shown, now Off). Four Down presses and OK pick CC4.
     app.engine().control().dispatch_event(
         player,
         nsh_core::EventKind::NativeEvent,
@@ -286,12 +286,17 @@ fn a_replays_card_has_its_seek_bar_and_ok_seeks_then_opens_the_play_bar() {
             data: serde_json::json!({
                 "video": [],
                 "audio": [{ "id": "a1", "language": "eng", "channels": 2 }],
-                "text": [{ "id": "t-late", "language": "eng" }],
+                "text": [
+                    { "id": "cc1", "label": "CC1" },
+                    { "id": "cc2", "label": "CC2" },
+                    { "id": "cc3", "label": "CC3" },
+                    { "id": "cc4", "label": "CC4" }
+                ],
                 "selected": { "audio": "a1", "text": "off" }
             }),
         },
     );
-    step(app.wait_for("id:chooser-layer >> text:/English$/"));
+    step(app.wait_for("id:chooser-layer >> text:/CC4$/"));
     step(app.wait_for("id:chooser-layer >> text:/Off$/"));
     assert!(
         !app.screen()
@@ -299,12 +304,11 @@ fn a_replays_card_has_its_seek_bar_and_ok_seeks_then_opens_the_play_bar() {
             .unwrap(),
         "the placeholder gives way to the reported tracks"
     );
-    step(app.press_key("down"));
+    for _ in 0..4 {
+        step(app.press_key("down"));
+    }
     step(app.press_key("enter"));
-    step(app.wait_for_gone(
-        "id:chooser-layer >> text:/English$/",
-        Duration::from_secs(2),
-    ));
+    step(app.wait_for_gone("id:chooser-layer >> text:/CC4$/", Duration::from_secs(2)));
     let last_text_track = |lifetime: &Arc<Mutex<Vec<MountItem>>>| {
         lifetime
             .lock()
@@ -319,11 +323,11 @@ fn a_replays_card_has_its_seek_bar_and_ok_seeks_then_opens_the_play_bar() {
                 _ => None,
             })
     };
-    assert_eq!(
-        last_text_track(&lifetime),
-        Some(serde_json::json!("t-late")),
-        "the updated chooser picks the late track"
-    );
+    step(app.wait_outside(
+        "the updated chooser picks CC4",
+        Duration::from_secs(2),
+        || last_text_track(&lifetime) == Some(serde_json::json!("cc4")),
+    ));
     // Two audio tracks and no subtitles: the same chooser says so, then
     // links to the audio choice, which opens its own chooser.
     app.engine().control().dispatch_event(
