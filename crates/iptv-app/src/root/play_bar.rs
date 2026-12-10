@@ -152,6 +152,19 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                 catalog: Rc::new(crate::wiring::runtime_owner::schedule),
                 channel_number: Rc::new(move |ch| crate::guide::lists::number(owner, ch)),
                 channel_name: Rc::new(crate::channel_name),
+                recent_channels: Rc::new(crate::guide::favorites::recent_channels),
+                // As the previous channel: live, the bar staying up on it.
+                play_recent: Rc::new(move |channel| {
+                    log::info!("iptv play bar: recently watched channel");
+                    crate::guide::lists::show_channel(owner, channel);
+                    crate::playback::player::play(
+                        owner,
+                        channel,
+                        Playback::Live,
+                        crate::playback::player::TuneGroup::Current,
+                    );
+                    used(owner);
+                }),
             },
         )
     })
@@ -181,9 +194,13 @@ impl PlayBarCoord {
         }
     }
 
+    /// What the panels show over the video now.
+    fn panels(self) -> iptv_presentation::panels::Shown {
+        crate::root::panels::shown_untracked(self.0)
+    }
+
     fn show(self, cmd: PlayBarCommand) {
-        if crate::root::panels::shown_untracked(self.0) != iptv_presentation::panels::Shown::Hidden
-        {
+        if self.panels() != iptv_presentation::panels::Shown::Hidden {
             crate::root::panels::command(self.0, crate::root::panels::PanelCommand::Hide);
         }
         self.command(cmd);
@@ -601,6 +618,8 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
                 nsh_core::desktop::WindowMode::FullScreen
             });
         }
+        // The row's channels play through `play_recent`.
+        Control::Recent => {}
         Control::Timeline => {
             if crate::playback::seek::pending(owner) {
                 crate::playback::seek::commit_now(owner);
@@ -612,10 +631,23 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
 }
 
 pub(crate) fn key(owner: Owner, key: RemoteKey, action: Action, repeat: bool) -> bool {
+    let coord = PlayBarCoord(owner);
+    // The program's details, as the bar's Program details button opens
+    // and closes them (#770): a key bound to them, or Info again over what
+    // Info shows first (the info card alone) or over the bar. Over video
+    // only: the keymap offers them in the player's contexts.
+    let info_again = action == Action::ShowInfo
+        && !repeat
+        && (untracked(|| shows(owner)) || coord.panels() == iptv_presentation::panels::Shown::Info);
+    if (action == Action::ShowDetails || info_again)
+        && untracked(|| coord.enabled(Control::Details))
+    {
+        activate(owner, Control::Details, None);
+        return true;
+    }
     if !captures(owner) {
         return false;
     }
-    let coord = PlayBarCoord(owner);
     let direction = match key {
         RemoteKey::Left => Some(Action::MoveLeft),
         RemoteKey::Right => Some(Action::MoveRight),
@@ -633,7 +665,15 @@ pub(crate) fn key(owner: Owner, key: RemoteKey, action: Action, repeat: bool) ->
         coord.command(PlayBarCommand::Used);
         return true;
     }
+    let in_recent = store(owner).and_then(PlayBarStore::focus_untracked) == Some(Control::Recent);
     match action {
+        Action::MoveLeft | Action::MoveRight if in_recent => {
+            coord.command(PlayBarCommand::MoveRecent(if action == Action::MoveRight {
+                1
+            } else {
+                -1
+            }));
+        }
         Action::MoveLeft | Action::MoveRight => {
             let forward = action == Action::MoveRight;
             if coord.focused(Control::Timeline) && coord.enabled(Control::Timeline) {
@@ -654,12 +694,19 @@ pub(crate) fn key(owner: Owner, key: RemoteKey, action: Action, repeat: bool) ->
         Action::MoveDown => {
             if coord.enabled(Control::Timeline) {
                 coord.command(PlayBarCommand::FocusControl(Control::Timeline));
-            } else {
+            } else if in_recent {
                 coord.command(PlayBarCommand::Used);
+            } else {
+                // Live: below the controls, the channels watched before
+                // (with none, focus stays).
+                coord.command(PlayBarCommand::EnterRecent);
             }
         }
         Action::MoveUp => {
             coord.command(PlayBarCommand::FocusControl(Control::PlayPause));
+        }
+        Action::Select | Action::ShowPanels if in_recent => {
+            coord.command(PlayBarCommand::PlayRecent);
         }
         Action::Select | Action::ShowPanels => {
             if let Some(control) = store(owner).and_then(PlayBarStore::focus_untracked) {

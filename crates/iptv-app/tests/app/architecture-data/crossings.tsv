@@ -459,8 +459,10 @@ play_bar	cast	picker_open	callback
 play_bar	chooser	open_kind	callback
 play_bar	chrome	back_controls	callback
 play_bar	chrome	keys_shown	callback
+play_bar	guide	favorites::recent_channels	callback
 play_bar	guide	focus_now	callback
 play_bar	guide	lists::number	callback
+play_bar	guide	lists::show_channel	closure-body
 play_bar	media	audible_volume	callback
 play_bar	media	is_muted	callback
 play_bar	media	set_volume	callback
@@ -487,6 +489,7 @@ play_bar	playback	on_demand::active	callback
 play_bar	playback	on_demand::seekable	callback
 play_bar	playback	on_demand::title	callback
 play_bar	playback	picker::is_for	closure-body
+play_bar	playback	player::play	closure-body
 play_bar	playback	seek::elapsed	callback
 play_bar	playback	seek::span	callback
 play_bar	playback	seek::to	callback

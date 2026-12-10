@@ -310,8 +310,10 @@ play_bar	PlayBarHooks::on_demand_seekable	playback
 play_bar	PlayBarHooks::on_demand_title	playback
 play_bar	PlayBarHooks::pending_channel	playback
 play_bar	PlayBarHooks::play_again	playback
+play_bar	PlayBarHooks::play_recent	playback
 play_bar	PlayBarHooks::playback_kind	playback
 play_bar	PlayBarHooks::playing_channel	playback
+play_bar	PlayBarHooks::recent_channels	guide
 play_bar	PlayBarHooks::recording_active	recordings
 play_bar	PlayBarHooks::seek_elapsed	playback
 play_bar	PlayBarHooks::seek_span	playback

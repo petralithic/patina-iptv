@@ -1172,7 +1172,8 @@ impl MenuStore {
                 .description_scroll
                 .scroll_by(crate::kit::scale::now() * 96.0),
             Action::Back => self.back(),
-            Action::ShowMenu => self.close(),
+            // Info, which opened them over the video, closes them too.
+            Action::ShowMenu | Action::ShowInfo => self.close(),
             _ => {}
         }
     }

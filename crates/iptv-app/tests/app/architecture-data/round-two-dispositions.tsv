@@ -459,8 +459,10 @@ play_bar	cast	picker_open	stay	read-fact	source-anchor	root/play_bar.rs:95	Keep 
 play_bar	chooser	open_kind	stay	command	source-anchor	root/play_bar.rs:102	Keep the named request so its owning feature performs the action.
 play_bar	chrome	back_controls	stay	read-fact	source-anchor	root/play_bar.rs:44	Keep the foreign value, with the current tracked or untracked access.
 play_bar	chrome	keys_shown	stay	read-fact	source-anchor	root/play_bar.rs:45	Keep the foreign value, with the current tracked or untracked access.
+play_bar	guide	favorites::recent_channels	stay	read-fact	source-anchor	root/play_bar.rs:155	The runtime's recently watched live channels; the play bar's row shows them (#770).
 play_bar	guide	focus_now	stay	read-fact	source-anchor	root/play_bar.rs:149	Keep the foreign value, with the current tracked or untracked access.
 play_bar	guide	lists::number	stay	read-fact	source-anchor	root/play_bar.rs:151	Keep the foreign value, with the current tracked or untracked access.
+play_bar	guide	lists::show_channel	stay	command	source-anchor	root/play_bar.rs:159	Shows the channel before playing it from the recently watched row, as the channel list does.
 play_bar	media	audible_volume	stay	read-fact	source-anchor	root/play_bar.rs:118	Keep the foreign value, with the current tracked or untracked access.
 play_bar	media	is_muted	stay	read-fact	source-anchor	root/play_bar.rs:116	Keep the foreign value, with the current tracked or untracked access.
 play_bar	media	set_volume	stay	command	source-anchor	root/play_bar.rs:119	Keep the named request so its owning feature performs the action.
@@ -487,6 +489,7 @@ play_bar	playback	on_demand::active	stay	read-fact	source-anchor	root/play_bar.r
 play_bar	playback	on_demand::seekable	stay	read-fact	source-anchor	root/play_bar.rs:126	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	on_demand::title	stay	read-fact	source-anchor	root/play_bar.rs:127	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	picker::is_for	stay	read-fact	traced	root/play_bar.rs:101,493; playback/picker.rs:71	Playback evaluates which hosted chooser the play bar is toggling.
+play_bar	playback	player::play	stay	command	source-anchor	root/play_bar.rs:160	Keep the named request so its owning feature performs the action.
 play_bar	playback	seek::elapsed	stay	read-fact	traced	root/play_bar.rs:143; playback/seek.rs:75	The caller reaches playback::seek::elapsed on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 play_bar	playback	seek::span	stay	read-fact	traced	root/play_bar.rs:144; playback/seek.rs:172	The caller reaches playback::seek::span on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 play_bar	playback	seek::to	stay	command	traced	root/play_bar.rs:146; playback/seek.rs:187	The caller reaches playback::seek::to on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.

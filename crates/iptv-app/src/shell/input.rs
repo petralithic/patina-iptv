@@ -405,10 +405,14 @@ fn one_shot_action(
     context: Context,
     overlay: Option<Overlay>,
 ) -> bool {
-    matches!(action, Action::ShowMenu | Action::ToggleFavorite)
-        || (action == Action::Select
-            && (matches!(overlay, Some(Overlay::AppUpdate | Overlay::AppUpdateNotice))
-                || (mode == ViewMode::Guide && context == Context::Guide)))
+    // Info and Program details open and close the details: a held key
+    // must not do both.
+    matches!(
+        action,
+        Action::ShowMenu | Action::ToggleFavorite | Action::ShowInfo | Action::ShowDetails
+    ) || (action == Action::Select
+        && (matches!(overlay, Some(Overlay::AppUpdate | Overlay::AppUpdateNotice))
+            || (mode == ViewMode::Guide && context == Context::Guide)))
 }
 
 pub(crate) fn bind(ui: nsh_core::prelude::Owner) -> InputScope {

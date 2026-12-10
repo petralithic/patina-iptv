@@ -174,3 +174,28 @@ fn sync_import_shows_its_number_and_the_devices_nearby() {
     assert_eq!(app.screen().count("id:sync-nearby-device").unwrap(), 2);
     assert_eq!(app.screen().count("id:sync-viewfinder").unwrap(), 0);
 }
+
+#[test]
+fn play_bar_recent_plays_a_channel_watched_before() {
+    let Some(_home) = isolated!() else { return };
+    const ROW: &str = "id:play-bar-recent-channel";
+    const THIRTEEN: &str = "id:play-bar-recent >> label:/^13  Channel 13$/";
+    let mut app = open("play-bar-recent", THIRTEEN);
+    // Sixteen watched before the one on screen: the row stops at its limit.
+    assert_eq!(app.screen().count(ROW).unwrap(), 15);
+    assert_eq!(
+        app.screen()
+            .count("id:play-bar-recent >> label:/^4  Channel 4$/")
+            .unwrap(),
+        0,
+        "the channel on screen is not in the row"
+    );
+    app.press(THIRTEEN).unwrap();
+    app.wait_for("id:play-bar-panel >> text:/^13  Channel 13$/")
+        .unwrap();
+    app.wait_for_gone(THIRTEEN, GONE).unwrap();
+    // The channel it replaced comes first, so another press goes back.
+    app.wait_for("id:play-bar-recent >> label:/^4  Channel 4$/")
+        .unwrap();
+    assert_eq!(app.screen().count(ROW).unwrap(), 15);
+}

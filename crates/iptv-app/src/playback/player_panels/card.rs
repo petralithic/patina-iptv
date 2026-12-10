@@ -36,16 +36,7 @@ pub(super) fn group_of(store: PanelsStore, channel: usize) -> String {
 
 /// The channel's logo address (imported channels with an http(s) logo).
 fn logo(store: PanelsStore, channel: usize) -> Option<String> {
-    logo_in(&*(store.hooks().catalog)(), channel)
-}
-
-/// Read through the trait, so a combined ("All playlists") schedule finds
-/// the logo in the playlist that owns the channel. Only http(s) addresses
-/// go on to the image loader.
-fn logo_in(schedule: &dyn iptv_core::guide::Schedule, channel: usize) -> Option<String> {
-    let logo = schedule.channel_logo(channel)?;
-    let logo = logo.trim();
-    (logo.starts_with("http://") || logo.starts_with("https://")).then(|| logo.to_owned())
+    crate::kit::content_image::channel_logo(&*(store.hooks().catalog)(), channel)
 }
 
 /// The program on screen: live now, or the replayed one.
@@ -401,7 +392,7 @@ mod tests {
     use iptv_guide::EpgSchedule;
     use iptv_guide::combined::{CombinedSchedule, SourceSchedule};
 
-    use super::logo_in;
+    use crate::kit::content_image::channel_logo as logo_in;
 
     const NOW: i64 = 1_800_000_000;
 

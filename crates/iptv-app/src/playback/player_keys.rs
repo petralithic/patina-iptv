@@ -7,6 +7,7 @@
 //! | Up / Down | next / previous channel (`remote.player_up_down`: the channel list) | repeats |
 //! | Left | channel list over the video | channel list beside it |
 //! | Right | most recent channel | History |
+//! | Info | info card (again, or over the play bar: the program's details) | – |
 //! | Back | hide the panels, then the guide | stop playback |
 //!
 //! Over the card and the strip Left/Right move the focus, OK presses it and
@@ -130,6 +131,7 @@ pub(crate) fn apply(
         Action::ShowControls => {
             crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowControls)
         }
+        // Info again over the card or the play bar: `root::play_bar::key`.
         Action::ShowInfo if fullscreen => {
             crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowInfo)
         }

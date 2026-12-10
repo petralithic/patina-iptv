@@ -9,10 +9,15 @@ use iptv_presentation::capabilities::Reason;
 use iptv_presentation::play_bar::Control;
 use iptv_presentation::play_bar::PlayBar;
 use iptv_presentation::play_bar::layout::Arrangement as Layout;
+use iptv_presentation::play_bar::recent::{self, RowFocus};
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;
 
 use crate::Playback;
+
+/// The least height (points) a screen needs for the recently watched
+/// row: a phone on its side keeps its video.
+const RECENT_MIN_HEIGHT: f32 = 480.0;
 
 /// Host clock and timeout port for [`PlayBarStore`].
 pub(crate) trait PlayBarPort {
@@ -36,7 +41,16 @@ pub(crate) enum PlayBarCommand {
     SetIdleMs(u64),
     Hold(bool),
     FocusControl(Control),
-    MoveFocus { delta: isize, enabled: Vec<Control> },
+    MoveFocus {
+        delta: isize,
+        enabled: Vec<Control>,
+    },
+    /// The remote enters the recently watched row, when it has channels.
+    EnterRecent,
+    /// The remote moves along the recently watched row.
+    MoveRecent(isize),
+    /// OK on the recently watched row: its focused channel plays.
+    PlayRecent,
 }
 
 /// Typed destination for the play bar's back button (no prose).
@@ -103,6 +117,10 @@ pub(crate) struct PlayBarHooks {
     pub(crate) catalog: Rc<dyn Fn() -> Rc<dyn Schedule>>,
     pub(crate) channel_number: Rc<dyn Fn(usize) -> u32>,
     pub(crate) channel_name: Rc<dyn Fn(usize) -> String>,
+    /// The recently watched live channels, newest first (the runtime's).
+    pub(crate) recent_channels: Rc<dyn Fn() -> Vec<usize>>,
+    /// Plays a channel of the row, live.
+    pub(crate) play_recent: Rc<dyn Fn(usize)>,
 }
 
 /// Per-window store for the play bar's visibility, focus, idle deadline, and measured size.
@@ -110,6 +128,8 @@ pub(crate) struct PlayBarHooks {
 pub(crate) struct PlayBarStore {
     bar: Signal<PlayBar>,
     size: Signal<Option<Size<Points>>>,
+    /// The remote's place in the recently watched row, by channel key.
+    recent: Signal<RowFocus>,
     port: Stored<Rc<dyn PlayBarPort>>,
     hooks: Stored<PlayBarHooks>,
 }
@@ -119,9 +139,66 @@ impl PlayBarStore {
         Self {
             bar: signal(PlayBar::default()),
             size: signal(None),
+            recent: signal(RowFocus::default()),
             port: stored(Rc::new(port) as Rc<dyn PlayBarPort>),
             hooks: stored(hooks),
         }
+    }
+
+    /// The recently watched row's channels with their keys, in order:
+    /// none but while a live channel plays (not a replay, a recording, a
+    /// movie or an episode), on a screen tall enough for them.
+    ///
+    /// The channel on screen is left out, or the one a zap is about to
+    /// tune, so the channel it leaves shows first. A channel starting to
+    /// play changes what is on screen, which recomputes the row; the
+    /// runtime's list then differs only by that channel.
+    pub(crate) fn recent_entries(self) -> Vec<(usize, String)> {
+        let hooks = self.hooks();
+        (hooks.guide_data)();
+        if (hooks.playback_kind)() != Playback::Live || (hooks.on_demand_active)() {
+            return Vec::new();
+        }
+        let Some(playing) = (hooks.playing_channel)() else {
+            return Vec::new();
+        };
+        if crate::kit::viewport::size().height.0 < RECENT_MIN_HEIGHT {
+            return Vec::new();
+        }
+        let current = (hooks.pending_channel)().unwrap_or(playing);
+        let catalog = (hooks.catalog)();
+        recent::channels(&(hooks.recent_channels)(), Some(current))
+            .into_iter()
+            .filter_map(|channel| Some((channel, catalog.channel_key(channel)?)))
+            .collect()
+    }
+
+    /// The row's channel keys, in order.
+    pub(crate) fn recent_keys(self) -> Vec<String> {
+        self.recent_entries()
+            .into_iter()
+            .map(|(_, key)| key)
+            .collect()
+    }
+
+    /// Where the remote's focus is in the row of `keys`, while the row
+    /// has it.
+    pub(crate) fn recent_index(self, keys: &[String]) -> Option<usize> {
+        if self.focus() != Some(Control::Recent) {
+            return None;
+        }
+        self.recent.with(|r| r.index(keys))
+    }
+
+    /// The channel the remote's focus is on in the row, if any.
+    pub(crate) fn recent_focused_untracked(self) -> Option<usize> {
+        if self.focus_untracked() != Some(Control::Recent) {
+            return None;
+        }
+        let entries = untracked(|| self.recent_entries());
+        let keys: Vec<String> = entries.iter().map(|(_, key)| key.clone()).collect();
+        let at = self.recent.with_untracked(|r| r.index(&keys))?;
+        entries.get(at).map(|&(channel, _)| channel)
     }
 
     pub(crate) fn hooks(self) -> PlayBarHooks {
@@ -176,6 +253,17 @@ impl PlayBarStore {
     pub(crate) fn hide(self) {
         if untracked(|| self.bar.try_get()).is_some() {
             self.bar.update(PlayBar::hide);
+            self.forget_recent_if_hidden();
+        }
+    }
+
+    /// A hidden bar forgets where the remote was in the row: shown again,
+    /// Down enters it on the channel watched last.
+    fn forget_recent_if_hidden(self) {
+        if !self.bar.with_untracked(|b| b.shown)
+            && self.recent.with_untracked(|r| r.key().is_some())
+        {
+            self.recent.update(RowFocus::clear);
         }
     }
 
@@ -217,7 +305,32 @@ impl PlayBarStore {
             PlayBarCommand::MoveFocus { delta, enabled } => {
                 self.bar.update(|b| b.move_focus(delta, &enabled, now))
             }
+            PlayBarCommand::EnterRecent => {
+                let keys = untracked(|| self.recent_keys());
+                let mut row = self.recent.get_untracked();
+                if row.enter(&keys).is_some() {
+                    self.recent.set(row);
+                    self.bar.update(|b| b.focus_control(Control::Recent, now));
+                } else {
+                    self.bar.update(|b| b.used(now));
+                }
+            }
+            PlayBarCommand::MoveRecent(delta) => {
+                let keys = untracked(|| self.recent_keys());
+                let mut row = self.recent.get_untracked();
+                if row.step(delta, &keys).is_some() && row != self.recent.get_untracked() {
+                    self.recent.set(row);
+                }
+                self.bar.update(|b| b.used(now));
+            }
+            PlayBarCommand::PlayRecent => {
+                if let Some(channel) = self.recent_focused_untracked() {
+                    (self.hooks().play_recent)(channel);
+                }
+                self.bar.update(|b| b.used(now));
+            }
         }
+        self.forget_recent_if_hidden();
         let Some(at) = self.bar.with_untracked(PlayBar::hide_at_ms) else {
             return;
         };
@@ -231,6 +344,7 @@ impl PlayBarStore {
                     self.bar.update(|b| {
                         b.tick(now);
                     });
+                    self.forget_recent_if_hidden();
                 }
             }),
         );
@@ -332,6 +446,8 @@ mod tests {
             }),
             channel_number: Rc::new(|_| 0),
             channel_name: Rc::new(|_| String::new()),
+            recent_channels: Rc::new(Vec::new),
+            play_recent: Rc::new(|_| {}),
         }
     }
 

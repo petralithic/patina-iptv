@@ -45,6 +45,7 @@ impl Action {
             Self::ShowPanels => "show_panels",
             Self::ShowControls => "show_controls",
             Self::ShowHistory => "show_history",
+            Self::ShowDetails => "show_details",
             Self::ChannelUp => "channel_up",
             Self::ChannelDown => "channel_down",
             // Keep the serialized token `"previous_channel"` for backward
@@ -94,6 +95,7 @@ impl Action {
             "show_panels" => Self::ShowPanels,
             "show_controls" => Self::ShowControls,
             "show_history" => Self::ShowHistory,
+            "show_details" => Self::ShowDetails,
             "channel_up" => Self::ChannelUp,
             "channel_down" => Self::ChannelDown,
             "previous_channel" | "last_channel" => Self::LastChannel,
@@ -183,6 +185,7 @@ pub fn allowed(context: Context, key: RemoteKey, press: Press, action: Action) -
                 | Action::ShowChannels
                 | Action::ShowChannelsPreview
                 | Action::ShowHistory
+                | Action::ShowDetails
                 | Action::PlayPause
                 | Action::Stop
                 | Action::GoLive
@@ -234,6 +237,29 @@ mod tests {
         assert!(checked_binding("editor", "ok", false, "stop").is_none());
         assert!(checked_binding("player", "unknown", false, "stop").is_none());
     }
+
+    /// Any key, tapped or held, can open the playing program's details
+    /// over the video (#770); the guide keeps its own keys.
+    #[test]
+    fn program_details_are_assignable_over_the_video_only() {
+        for context in ["player", "controls"] {
+            for long in [false, true] {
+                let binding = checked_binding(context, "green", long, "show_details").unwrap();
+                assert_eq!(binding.action, Action::ShowDetails);
+            }
+        }
+        assert!(checked_binding("guide", "green", false, "show_details").is_none());
+        assert!(checked_binding("channel_list", "green", false, "show_details").is_none());
+        // No default binding takes a key from what it does today.
+        let map = crate::Keymap::tv();
+        for context in [Context::Player, Context::Controls] {
+            for press in [Press::Short, Press::Long] {
+                for key in [RemoteKey::Info, RemoteKey::Guide, RemoteKey::Green] {
+                    assert_ne!(map.resolve(context, key, press), Some(Action::ShowDetails));
+                }
+            }
+        }
+    }
 }
 
 pub const ACTIONS: &[Action] = &[
@@ -250,6 +276,7 @@ pub const ACTIONS: &[Action] = &[
     Action::ShowPanels,
     Action::ShowControls,
     Action::ShowHistory,
+    Action::ShowDetails,
     Action::ChannelUp,
     Action::ChannelDown,
     Action::LastChannel,

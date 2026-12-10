@@ -73,6 +73,8 @@ pub enum Action {
     ShowControls,
     /// The recently played channels.
     ShowHistory,
+    /// The playing program's details (the play bar's Program details).
+    ShowDetails,
     ChannelUp,
     ChannelDown,
     /// Back to the channel played before the current one (again: return).

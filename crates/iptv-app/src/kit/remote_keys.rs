@@ -174,6 +174,7 @@ pub(crate) fn action_name(action: Action) -> &'static str {
         Action::ShowPanels => tr("Program info and actions"),
         Action::ShowControls => tr("All player controls"),
         Action::ShowHistory => tr("Recently watched"),
+        Action::ShowDetails => tr("Program details"),
         Action::ChannelUp => tr("Channel up"),
         Action::ChannelDown => tr("Channel down"),
         Action::LastChannel => tr("Last channel"),
@@ -209,7 +210,7 @@ mod tests {
     use super::*;
     use crate::kit::i18n::in_language;
 
-    const ACTIONS: [Action; 42] = [
+    const ACTIONS: [Action; 43] = [
         Action::MoveUp,
         Action::MoveDown,
         Action::MoveLeft,
@@ -226,6 +227,7 @@ mod tests {
         Action::ShowPanels,
         Action::ShowControls,
         Action::ShowHistory,
+        Action::ShowDetails,
         Action::ChannelUp,
         Action::ChannelDown,
         Action::LastChannel,

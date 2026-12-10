@@ -401,7 +401,7 @@ Press Up from Search in the navigation rail to focus the playing video.
 | Left | The channel list over the video | The channel list beside the video |
 | Right | The previous channel (again: back) | The recently watched channels |
 | 0 | Channel number entry | The previous channel |
-| Info | The info card alone | – |
+| Info | The info card alone; again (or over the play bar), the program's details, as the bar's Program details; again, closes them | – |
 | Guide | The guide over the video | – |
 | Rewind / Fast-forward | – (nothing to seek live) | – |
 | Record | Starts or stops recording the playing program | – |
@@ -409,6 +409,13 @@ Press Up from Search in the navigation rail to focus the playing video.
 
 Channel up and down show the next channel's banner at once and tune after
 `guide.switch_delay`, so quick presses skip channels.
+
+The program's details have no key of their own by default (#770). Info's first
+press already shows the info card, so the details are its second press rather
+than a new meaning for it; Guide (`KEYCODE_GUIDE`) opens the guide, and the
+colour keys belong to viewers' own bindings. Settings → Remote control offers
+**Program details** as an action for any key over the video (player and play
+bar contexts), for example Green, as a tap or a hold.
 
 ### Info card and its action cards
 
@@ -445,15 +452,24 @@ captures the arrows and OK while it shows, so they never zap or seek behind it.
 
 | Key | Tap | Hold |
 |---|---|---|
-| Left / Right | Move between the enabled controls (live skips Rewind and Fast-forward); on the timeline, seek | Repeats |
-| Down | The timeline (replay or seekable video on demand); elsewhere stays | – |
+| Left / Right | Move between the enabled controls (live skips Rewind and Fast-forward); on the timeline, seek; on the recently watched row, the previous or next channel, stopping at the ends | Repeats |
+| Down | The timeline (replay or seekable video on demand); live, the recently watched row; elsewhere stays | – |
 | Up | Back to Play/pause | – |
-| OK | Presses the focused control; on the timeline, starts the seek and returns to Play/pause | Focus back on Play/pause; the repeats press nothing |
+| OK | Presses the focused control; on the timeline, starts the seek and returns to Play/pause; on the recently watched row, plays that channel, the bar staying up | Focus back on Play/pause; the repeats press nothing |
 | Menu | Hides the bar | – |
 | Back | Closes a chooser the bar opened, then the bar | Stops playback |
 
 The remote skips unavailable controls; the advanced strip names the reason where
 one applies (for example "Picture in picture · Play a channel first").
+
+While a live channel plays, on a screen at least 480 points tall, the bar ends
+with a row of recently watched live channels: the runtime's watch history
+(`guide::favorites::recent_channels`, the list Right held opens), newest first,
+up to 15, without the channel on screen. Each tile shows the logo (or the
+number) and the name; a tap or click plays the channel. The row's focus follows
+the channel, not the position: after a channel plays, the row reorders and
+focus stays on the same channel while it is still there. Replays, recordings,
+movies and episodes have no row.
 
 ### Choosers, menus and dialogs
 
