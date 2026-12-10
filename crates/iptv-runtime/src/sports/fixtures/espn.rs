@@ -469,6 +469,14 @@ impl FixtureProvider for Espn {
                                 names.sort_unstable();
                                 names.dedup();
                             }
+                            if let Some((abbreviations, abbreviation)) = record
+                                .matchup_abbreviations
+                                .get_mut(index)
+                                .zip(team.abbreviation.as_ref())
+                                && !abbreviations.contains(abbreviation)
+                            {
+                                abbreviations.push(abbreviation.clone());
+                            }
                             record.directory_logos.extend(team.logos.iter().cloned());
                         }
                     }

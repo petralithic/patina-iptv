@@ -834,6 +834,7 @@ fn espn_broadcasters_suggest_eligible_lineup_feeds_without_watch_authority() {
             scores: None,
         },
         matchup_names: Vec::new(),
+        matchup_abbreviations: Vec::new(),
         event_label: None,
         roles: Vec::new(),
         season: None,
@@ -1044,6 +1045,7 @@ fn verify_partial_espn_fixture(
             scores: Some([7, 12]),
         },
         matchup_names: Vec::new(),
+        matchup_abbreviations: Vec::new(),
         event_label: None,
         roles: Vec::new(),
         season: None,
@@ -1317,6 +1319,7 @@ fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
             scores: Some([3, 0]),
         },
         matchup_names: Vec::new(),
+        matchup_abbreviations: Vec::new(),
         event_label: None,
         roles: vec![Role::Away, Role::Home],
         season: None,
@@ -1650,14 +1653,24 @@ fn fixture_retrieval_rechecks_the_stored_listing_and_fresh_schedule() {
             .all(|choice| choice.option.status != WatchStatus::Confirmed)
     );
 
-    // Two ambiguous initials can be expanded by the bounded description.
-    // Only the explicitly live listing may use that fallback for Watch.
+    // The title names one team. Only the explicitly live listing may use
+    // the bounded description to supply the other team for Watch.
     publish_fixtures(&app.owner, vec![first]);
     let publish_described = |app: &mut App, description| {
         app.publish_with_guide(
             &[
-                (ARENA[0], airing_start, Some(airing_end), "CB vs BC"),
-                (ARENA[1], airing_start, Some(airing_end), "CB vs BC"),
+                (
+                    ARENA[0],
+                    airing_start,
+                    Some(airing_end),
+                    "CB vs Brine County",
+                ),
+                (
+                    ARENA[1],
+                    airing_start,
+                    Some(airing_end),
+                    "CB vs Brine County",
+                ),
             ],
             [MatchKind::TvgId; 2],
             NOW,

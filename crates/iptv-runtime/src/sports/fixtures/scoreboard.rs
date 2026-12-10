@@ -364,6 +364,10 @@ fn normalize(
         .iter()
         .map(|participant| participant.names.clone())
         .collect();
+    let matchup_abbreviations = participants
+        .iter()
+        .map(|participant| participant.abbreviation.iter().cloned().collect())
+        .collect();
     let participants = participants
         .into_iter()
         .map(|participant| participant.team)
@@ -379,6 +383,7 @@ fn normalize(
             scores,
         },
         matchup_names,
+        matchup_abbreviations,
         event_label,
         roles,
         season,
@@ -461,6 +466,7 @@ pub struct ProviderTeam {
     /// Provider-scoped discovery identity and safe display text.
     pub team: Team,
     pub(super) names: Vec<String>,
+    pub(super) abbreviation: Option<String>,
     /// Candidate marks needing their own rights and network policy.
     pub logos: Vec<LogoCandidate>,
 }
@@ -503,6 +509,7 @@ pub(super) fn parse_teams_for(
 struct Participant {
     team: Team,
     names: Vec<String>,
+    abbreviation: Option<String>,
     logos: Vec<LogoCandidate>,
     role: Role,
     score: Option<u16>,
@@ -522,6 +529,7 @@ fn participant(value: &Value, namespace: Namespace<'_>) -> Option<Participant> {
     Some(Participant {
         team: provider.team,
         names: provider.names,
+        abbreviation: provider.abbreviation,
         logos: provider.logos,
         role,
         score,
@@ -589,7 +597,6 @@ fn provider_team(value: &Value, namespace: Namespace<'_>) -> Option<ProviderTeam
     let mut names = ["displayName", "shortDisplayName", "location", "name"]
         .iter()
         .filter_map(|field| label(&value[*field]))
-        .chain(abbreviation)
         .map(str::to_owned)
         .collect::<Vec<_>>();
     if let Some((place, mascot)) = label(&value["location"]).zip(label(&value["name"]))
@@ -604,6 +611,7 @@ fn provider_team(value: &Value, namespace: Namespace<'_>) -> Option<ProviderTeam
     names.dedup();
     Some(ProviderTeam {
         names,
+        abbreviation: abbreviation.map(str::to_owned),
         team: canonical.unwrap_or(Team {
             key,
             name: name.to_owned(),

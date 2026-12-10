@@ -51,6 +51,7 @@ const SYNTHETIC_NFL_TEAMS: &[Entry] = &[
     team!("high-plains", "High Plains", "HP"),
     team!("northport", "Northport", "NP"),
     team!("lake-city", "Lake City", "LC"),
+    team!("new-harbor", "New Harbor", "NH"),
 ];
 
 fn teams(key: &str) -> impl Iterator<Item = Entry> {
@@ -136,6 +137,10 @@ pub(super) fn known_names(league: &str, participant: &Team) -> impl Iterator<Ite
                 .into_iter()
                 .chain(entry.aliases.split('|').filter(|alias| !alias.is_empty()))
         })
+}
+
+pub(super) fn known_abbreviation(league: &str, participant: &Team) -> Option<&'static str> {
+    participant_entry(league, participant).map(|entry| entry.initials)
 }
 
 fn without_slot_number(body: &str) -> &str {
@@ -253,21 +258,88 @@ pub(super) fn league_and_body<'a>(
 
 pub(super) fn is_sports_listing(title: &str, category: &str) -> bool {
     let title = iptv_search::fold(title);
-    league_and_body(strip_title_markers(&title), &iptv_search::fold(category)).is_some()
+    let title = strip_title_markers(&title);
+    league_and_body(title, &iptv_search::fold(category)).is_some()
+        || title
+            .strip_prefix("new ")
+            .is_some_and(|candidate| title_league(candidate).is_some())
 }
 
-pub(super) fn parse(title: &str, category: &str, broadcast: Broadcast) -> Option<Listing> {
-    let title = fold_matchup(title);
-    let category = iptv_search::fold(category);
-    let (league, body) = league_and_body(strip_title_markers(&title), &category)?;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Gender {
+    Women,
+    Men,
+}
+
+pub(super) fn gender(raw: &str, folded: &str) -> Option<Gender> {
+    let womens_suffix = [('(', ')'), ('[', ']')].into_iter().any(|(open, close)| {
+        raw.match_indices(open).any(|(at, _)| {
+            raw[at + 1..]
+                .split_once(close)
+                .is_some_and(|(contents, _)| contents.trim().eq_ignore_ascii_case("w"))
+        })
+    });
+    if womens_suffix
+        || folded.split_whitespace().any(|word| {
+            matches!(
+                word,
+                "women" | "womens" | "ncaaw" | "ncaawb" | "wbb" | "lady" | "ladies"
+            )
+        })
+    {
+        Some(Gender::Women)
+    } else if folded
+        .split_whitespace()
+        .any(|word| matches!(word, "men" | "mens" | "ncaam" | "ncaab" | "mbb"))
+    {
+        Some(Gender::Men)
+    } else {
+        None
+    }
+}
+
+impl Gender {
+    pub(super) fn allows_league(self, key: &str) -> bool {
+        (key == "ncaawb") == (self == Self::Women)
+    }
+}
+
+pub(super) fn parse(raw_title: &str, raw_category: &str, broadcast: Broadcast) -> Option<Listing> {
+    let title = fold_matchup(raw_title);
+    let category = iptv_search::fold(raw_category);
+    let unmarked = strip_title_markers(&title);
+    let (league, body) = league_and_body(unmarked, &category).or_else(|| {
+        if broadcast != Broadcast::New {
+            return None;
+        }
+        league_and_body(unmarked.strip_prefix("new ")?, &category)
+    })?;
     let kind = listing_kind(&title, &category, broadcast);
     let body = strip_title_markers(body);
-    let pair = MATCH_SEPARATORS.iter().find_map(|&separator| {
-        let (left, right) = body.split_once(separator)?;
-        let away = team(league, left)?;
-        let home = team(league, right)?;
-        (away.key != home.key).then_some([away, home])
-    });
+    let identify_pair = |body: &str| {
+        MATCH_SEPARATORS.iter().find_map(|&separator| {
+            let (left, right) = body.split_once(separator)?;
+            let away = team(league, left)?;
+            let home = team(league, right)?;
+            (away.key != home.key).then_some([away, home])
+        })
+    };
+    let gender_conflict = [gender(raw_title, &title), gender(raw_category, &category)]
+        .into_iter()
+        .flatten()
+        .any(|hint| !hint.allows_league(league));
+    let pair = if gender_conflict {
+        None
+    } else {
+        identify_pair(body).or_else(|| {
+            if broadcast != Broadcast::New {
+                return None;
+            }
+            body.strip_prefix("new ")
+                .or_else(|| body.strip_suffix(" new"))
+                .and_then(identify_pair)
+        })
+    };
     let teams = pair.map_or_else(Vec::new, Vec::from);
     Some(Listing {
         league: LeagueKey(league.to_owned()),
@@ -281,20 +353,31 @@ pub(super) fn parse(title: &str, category: &str, broadcast: Broadcast) -> Option
 }
 
 pub(super) fn fold_matchup(text: &str) -> String {
-    iptv_search::fold(
-        &text
-            .replace('@', " at ")
-            .replace(" - ", " vs ")
-            .replace(['–', '—'], " vs "),
-    )
+    let fold_body = |body: &str| {
+        iptv_search::fold(
+            &body
+                .replace('@', " at ")
+                .replace(" - ", " vs ")
+                .replace(['–', '—'], " vs "),
+        )
+    };
+    for delimiter in [":", " - ", "–", "—"] {
+        if let Some((prefix, body)) = text.split_once(delimiter) {
+            let prefix = iptv_search::fold(prefix);
+            let candidate = strip_title_markers(&prefix);
+            let candidate = candidate.strip_prefix("new ").unwrap_or(candidate);
+            if title_league(candidate).is_some_and(|(_, rest)| rest.is_empty()) {
+                return format!("{candidate} {}", fold_body(body));
+            }
+        }
+    }
+    fold_body(text)
 }
 
 pub(super) fn strip_title_markers(mut title: &str) -> &str {
     while let Some(next) = title
         .strip_prefix("live ")
-        .or_else(|| title.strip_prefix("new "))
         .or_else(|| title.strip_suffix(" live"))
-        .or_else(|| title.strip_suffix(" new"))
     {
         title = next;
     }
@@ -420,6 +503,24 @@ mod tests {
             assert_eq!(listing.teams[0].key.0, format!("{league}:northport"));
         }
         assert!(channel_listing("NBA: Ridgefield at High Plains").is_none());
+    }
+
+    #[test]
+    fn league_wrappers_and_new_place_names_preserve_guide_identity() {
+        let title = "NFL – New Harbor at High Plains";
+        for broadcast in [Broadcast::Live, Broadcast::New] {
+            let listing = parse(title, "NFL", broadcast).unwrap();
+            assert_eq!(listing.teams[0].key.0, "nfl:new-harbor");
+            assert_eq!(listing.teams[1].key.0, "nfl:high-plains");
+        }
+        let listing = parse("NFL: New Ridgefield at High Plains", "", Broadcast::New).unwrap();
+        assert_eq!(listing.teams[0].key.0, "nfl:ridgefield");
+
+        for category in ["NHL", "WBB"] {
+            let listing = parse(title, category, Broadcast::Live).unwrap();
+            assert!(listing.teams.is_empty());
+            assert_ne!(listing.kind, AiringKind::FirstRun);
+        }
     }
 
     #[test]
