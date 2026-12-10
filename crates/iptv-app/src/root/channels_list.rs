@@ -22,6 +22,15 @@ impl LiveChannelsListPort {
     fn channel_at(&self, row: usize) -> Option<usize> {
         crate::root::guide::list_channel(self.ui, row)
     }
+
+    /// `name` after `channel`'s number (its row's) while channels show
+    /// their numbers.
+    fn numbered(&self, channel: usize, name: &str) -> String {
+        crate::kit::listing_labels::numbered(
+            crate::guide::lists::shown_number(self.ui, channel),
+            name,
+        )
+    }
 }
 
 impl ChannelsListPort for LiveChannelsListPort {
@@ -92,7 +101,7 @@ impl ChannelsListPort for LiveChannelsListPort {
         let p = s.program_at(ch, now);
         let channel_name = s.channel_name(ch).to_owned();
         Some(ChannelRowFact {
-            heading: format!("{}  {}{playing}", Rows::number(row), channel_name),
+            heading: format!("{}{playing}", self.numbered(ch, &channel_name)),
             detail: format!(
                 "{}  {}",
                 clock(p.start),
@@ -113,7 +122,7 @@ impl ChannelsListPort for LiveChannelsListPort {
         let now = crate::root::guide::focus_now(self.ui);
         let p = s.program_at(ch, now);
         Some(PreviewInfoFact {
-            channel_line: format!("{}  {}", Rows::number(row), s.channel_name(ch)),
+            channel_line: self.numbered(ch, &s.channel_name(ch)),
             title: crate::guide::listing_labels::listing(s.listing(ch, p)),
             times: format!("{}–{}", clock(p.start), clock(p.end)),
         })

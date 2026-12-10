@@ -161,7 +161,8 @@ pub(crate) struct MultiviewHooks {
     pub(crate) any_overlay_open: Rc<dyn Fn() -> bool>,
     pub(crate) other_window_audible: Rc<dyn Fn() -> bool>,
     pub(crate) is_local_muted: Rc<dyn Fn() -> bool>,
-    pub(crate) channel_number: Rc<dyn Fn(usize) -> String>,
+    /// The number before a channel's name; none while numbers are hidden.
+    pub(crate) channel_number: Rc<dyn Fn(usize) -> Option<u32>>,
     pub(crate) channel_name: Rc<dyn Fn(usize) -> String>,
     pub(crate) surface_status: Rc<dyn Fn(usize) -> SurfaceStatusFact>,
     pub(crate) retry_surface: Rc<dyn Fn(usize)>,
@@ -669,7 +670,7 @@ mod tests {
                 any_overlay_open: Rc::new(|| false),
                 other_window_audible: Rc::new(|| false),
                 is_local_muted: Rc::new(|| false),
-                channel_number: Rc::new(|ch| ch.to_string()),
+                channel_number: Rc::new(|ch| Some(ch as u32)),
                 channel_name: Rc::new(|ch| format!("Ch {ch}")),
                 surface_status: Rc::new(|_| SurfaceStatusFact::Playing),
                 retry_surface: Rc::new(|_| {}),

@@ -269,6 +269,10 @@ fn documented() -> Vec<(&'static str, ValueType, Scope, &'static str)> {
         ("logos.folder", text(Path, 1024, ""), GL, ""),
         ("logos.inexact_match", boolean(false), GL, ""),
         // Player.
+        ("player.play_bar_display", boolean(true), GL, ""),
+        ("player.play_bar_search", boolean(false), GL, ""),
+        ("player.play_bar_record", boolean(true), GL, ""),
+        ("player.play_bar_multiview", boolean(true), GL, ""),
         ("player.info_panel_timeout", secs(1, 30, 1, 4), GL, ""),
         ("player.controls_panel_timeout", secs(1, 60, 1, 7), GL, ""),
         ("player.info_on_switch", boolean(true), GL, ""),
@@ -461,6 +465,10 @@ const CONDITIONS: &[(&str, &str)] = &[
     (
         "channels.group_all_playlists_by_playlist",
         "Visible if channels.show_all_playlists IsTrue",
+    ),
+    (
+        "channels.playlist_opens",
+        "Visible if channels.show_favorites IsTrue",
     ),
     (
         "guide.now_highlight_style",

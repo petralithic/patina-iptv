@@ -16,7 +16,7 @@ use iptv_presentation::browse_playback::{
     Target as BrowseTarget,
 };
 use iptv_presentation::guide::{Focus, Move, Pane, home_window, page_row};
-use iptv_presentation::lists::{ChannelList, ListId, ListView, VisibleEntries};
+use iptv_presentation::lists::{ChannelList, ListId, ListView, Opening, VisibleEntries};
 use iptv_presentation::organization::Scope as OrganizationScope;
 use nsh_core::prelude::*;
 
@@ -106,8 +106,11 @@ pub(crate) enum GuideCommand {
         list: Rc<ChannelList>,
         focus: Focus,
         default_row: bool,
+        opening: Opening,
     },
     ForgoPreview,
+    /// The viewer picked a row (or one was picked for them): it is followed
+    /// from here, and the startup list is decided.
     ClaimRow,
     SetVisibleRows(Option<(usize, usize)>),
     ClampVisibleRows,
@@ -302,6 +305,8 @@ pub(crate) struct GuideStore {
     autoplay_held: Signal<Option<Option<String>>>,
     pan_anchor: Signal<Option<PanAnchor>>,
     default_row: Stored<bool>,
+    /// The startup list (**The guide opens on**), until decided.
+    opening: Stored<Opening>,
     preview_wait: Stored<u64>,
     list: Signal<Rc<ChannelList>>,
     visible_rows: Signal<Option<(usize, usize)>>,
@@ -317,6 +322,7 @@ impl GuideStore {
             autoplay_held: signal(None),
             pan_anchor: signal(None),
             default_row: stored(false),
+            opening: stored(Opening::Pending),
             preview_wait: stored(0),
             list: signal(initial_list),
             visible_rows: signal(None),
@@ -341,6 +347,8 @@ impl GuideStore {
             autoplay_held: signal(None),
             pan_anchor: signal(None),
             default_row: stored(false),
+            // The main window's guide opened already.
+            opening: stored(Opening::Settled),
             preview_wait: stored(0),
             list: signal(list),
             visible_rows: signal(None),
@@ -430,8 +438,21 @@ impl GuideStore {
         self.visible_rows.get_untracked()
     }
 
-    pub(crate) fn default_row(&self) -> bool {
-        self.default_row.with(|d| *d)
+    /// Whether the focused row is only the app's default, and how far the
+    /// startup list is decided.
+    pub(crate) fn defaults(&self) -> (bool, Opening) {
+        (self.default_row.with(|d| *d), self.opening.with(|o| *o))
+    }
+
+    /// `channel`, resumed at start, decides the startup list. The list it
+    /// returns the guide to, when the guide opened on Favorites without it
+    /// ([`Opening::resumed_entry`]).
+    pub(crate) fn settle_opening(&self, channel: usize) -> Option<usize> {
+        let opening = self
+            .opening
+            .with(|o| std::mem::replace(o, Opening::Settled));
+        let listed = self.list.with_untracked(|l| l.row_of(channel).is_some());
+        opening.resumed_entry(listed)
     }
 
     pub(crate) fn bump_preview_wait(&self) -> u64 {
@@ -629,9 +650,11 @@ impl GuideStore {
                 list,
                 focus,
                 default_row,
+                opening,
             } => {
                 // Before the signals: an effect they run may choose a channel.
                 self.default_row.with(|d| *d = default_row);
+                self.opening.with(|o| *o = opening);
                 self.list.set(list);
                 self.focus.set(focus);
             }
@@ -647,7 +670,9 @@ impl GuideStore {
             }
             GuideCommand::ClaimRow => {
                 self.default_row.with(|d| *d = false);
+                self.opening.with(|o| *o = Opening::Settled);
             }
+
             GuideCommand::SetVisibleRows(rows) => {
                 self.visible_rows.set(rows);
             }

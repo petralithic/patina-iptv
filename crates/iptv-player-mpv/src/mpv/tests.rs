@@ -953,10 +953,9 @@ fn a_live_stream_plays_on_across_a_closed_connection() {
     assert!(red(p.draw(&gpu)));
 }
 
-/// A stream's North American closed captions (CEA-608 in the H.264
-/// pictures, as US channels carry them) are a subtitle track from the
-/// start, named for what it is, and show once chosen (#768). The clip is
-/// `tools/make-cc-fixture.py`'s: CC1 and CC3, every two seconds.
+/// The player's caption track appears and renders text when selected (#768).
+/// The fixture carries CC1 and CC3. Released runtimes expose a generic CC
+/// track, and updated runtimes name the two services separately.
 #[test]
 fn closed_captions_in_the_video_are_a_subtitle_track() {
     let _serial = serial();
@@ -969,20 +968,24 @@ fn closed_captions_in_the_video_are_a_subtitle_track() {
         "source",
         json!({ "url": server.url("/cc.ts"), "live": true, "token": 1 }),
     );
-    p.wait(Some(&gpu), "a subtitle track", |p| {
+    let is_first_service = |track: &Value| matches!(track["label"].as_str(), Some("CC" | "CC1"));
+    p.wait(Some(&gpu), "the first caption service", |p| {
         p.events("tracks")
             .last()
-            .is_some_and(|t| !t["text"].as_array().unwrap().is_empty())
+            .and_then(|tracks| tracks["text"].as_array())
+            .is_some_and(|text| text.iter().any(is_first_service))
     });
     let tracks = p.events("tracks").pop().unwrap();
     let text = tracks["text"].as_array().unwrap();
-    assert_eq!(text.len(), 1, "{tracks}");
-    assert_eq!(text[0]["label"], "CC", "{tracks}");
+    let cc1 = text.iter().find(|track| is_first_service(track)).unwrap();
+    if cc1["label"] == "CC" {
+        assert_eq!(text.len(), 1, "{tracks}");
+    }
     assert_eq!(
         tracks["selected"]["text"], "off",
         "until the viewer picks it"
     );
-    let id = text[0]["id"].as_str().unwrap().to_owned();
+    let id = cc1["id"].as_str().unwrap().to_owned();
     p.set("textTrack", json!(id));
     p.wait_prop(c"sid", &id);
     // The next caption whole (one may show as it loads: the decoder

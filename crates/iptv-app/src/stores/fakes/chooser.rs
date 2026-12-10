@@ -53,7 +53,7 @@ pub(crate) fn hooks() -> ChooserHooks {
         playing_channel: Rc::new(|| None),
         play_recent: Rc::new(|_| {}),
         guide_now: Rc::new(|| 0),
-        channel_number: Rc::new(|_| 0),
+        channel_number: Rc::new(|_| None),
         cast_state: Rc::new(|_| false),
         cast_action: Rc::new(|_| {}),
         touch_zap: Rc::new(|| {}),

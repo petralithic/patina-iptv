@@ -15,6 +15,8 @@ use crate::stores::{
 /// The search repositories of multiple windows can share one history.
 #[derive(Clone, Default)]
 pub(crate) struct FakeSearchPort {
+    /// What every channel result resolves to.
+    pub(crate) channel: Option<(usize, u32, String)>,
     history: Rc<RefCell<Option<Vec<String>>>>,
     saved: Rc<RefCell<Vec<String>>>,
     ticket: Rc<Cell<u64>>,
@@ -134,8 +136,8 @@ impl SearchPort for FakeSearchPort {
         None
     }
 
-    fn channel_info(&self, _id: &ChannelId) -> Option<(usize, String, String)> {
-        None
+    fn channel_info(&self, _id: &ChannelId) -> Option<(usize, u32, String)> {
+        self.channel.clone()
     }
 
     fn channel_name(&self, _channel: usize) -> String {
@@ -156,6 +158,7 @@ pub(crate) fn hooks() -> SearchHooks {
     SearchHooks {
         data_version: Rc::new(|| 0),
         show_history: Rc::new(|| true),
+        channel_numbers_shown: Rc::new(|| true),
         favorites: Rc::new(BTreeSet::new),
         playing_channel: Rc::new(|| None),
         now_minute: Rc::new(|| 0),

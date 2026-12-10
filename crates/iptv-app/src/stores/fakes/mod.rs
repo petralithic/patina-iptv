@@ -5,6 +5,8 @@ pub(crate) mod backup;
 #[cfg(test)]
 pub(crate) mod cast;
 #[cfg(test)]
+mod channel_numbers_tests;
+#[cfg(test)]
 pub(crate) mod chooser;
 #[cfg(test)]
 pub(crate) mod custom_groups;

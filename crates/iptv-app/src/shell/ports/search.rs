@@ -284,14 +284,10 @@ impl SearchPort for LiveSearchPort {
         resolve_channel(&self.runtime, id, &*schedule)
     }
 
-    fn channel_info(&self, id: &ChannelId) -> Option<(usize, String, String)> {
+    fn channel_info(&self, id: &ChannelId) -> Option<(usize, u32, String)> {
         let schedule = self.runtime.schedule();
         let c = self.runtime.resolve_search_channel(id, &*schedule)?;
-        Some((
-            c,
-            schedule.channel_number(c).to_string(),
-            schedule.channel_name(c),
-        ))
+        Some((c, schedule.channel_number(c), schedule.channel_name(c)))
     }
 
     fn channel_name(&self, channel: usize) -> String {

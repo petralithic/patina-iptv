@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use iptv_core::capabilities::FormFactor;
 use iptv_presentation::panels::Timeouts;
+use iptv_presentation::play_bar::layout::Visibility;
 use iptv_settings::{Settings, Target, keys};
 use nsh_core::prelude::*;
 
@@ -35,6 +36,7 @@ pub fn bind(ui: nsh_core::prelude::Owner) -> Signal<bool> {
         let s = read(ui);
         playback_diagnostics.set(s.bool(keys::PLAYBACK_DIAGNOSTICS, &Target::Global));
         let theme = crate::theme::theme_of(&s);
+        let play_bar = play_bar_visibility(&s);
         let timeouts = timeouts_of(
             &s,
             crate::wiring::device::recommended(),
@@ -42,7 +44,10 @@ pub fn bind(ui: nsh_core::prelude::Owner) -> Signal<bool> {
         );
         let span = s.int(iptv_settings::keys::GUIDE_VISIBLE_MINUTES, &Target::Global) as i32;
         untracked(|| {
-            crate::root::shared::apply(ui, crate::root::shared::SharedCommand::SetTheme(theme));
+            crate::root::shared::apply(
+                ui,
+                crate::root::shared::SharedCommand::SetAppearance { theme, play_bar },
+            );
             if crate::root::guide::focus_untracked(ui).visible != span {
                 let view = crate::guide::lists::view(ui);
                 crate::root::guide::command(
@@ -57,6 +62,16 @@ pub fn bind(ui: nsh_core::prelude::Owner) -> Signal<bool> {
         });
     });
     playback_diagnostics
+}
+
+fn play_bar_visibility(settings: &Settings) -> Visibility {
+    let show = |key| settings.bool(key, &Target::Global);
+    Visibility {
+        picture: show(keys::PLAY_BAR_DISPLAY),
+        search: show(keys::PLAY_BAR_SEARCH),
+        record: show(keys::PLAY_BAR_RECORD),
+        multiview: show(keys::PLAY_BAR_MULTIVIEW),
+    }
 }
 
 /// The player panels' auto-hide delays: fixed defaults except for TV
@@ -90,6 +105,11 @@ fn timeouts_of(s: &Settings, recommended: Recommended, form: FormFactor) -> Time
 mod tests {
     use super::*;
     use iptv_settings::Value;
+
+    #[test]
+    fn play_bar_visibility_starts_at_the_catalog_defaults() {
+        assert_eq!(play_bar_visibility(&Settings::new()), Visibility::default());
+    }
 
     #[test]
     fn panel_timeouts_follow_the_player_settings() {

@@ -103,6 +103,19 @@ under Settings.
   Favorites, Recently watched, and All channels in the guide, player channel
   list, and multiview picker. The player list follows the **Channel logos**
   setting used in the guide.
+- **Now:** **The guide opens on** (`channels.playlist_opens`, beside those
+  switches while Favorites is offered) chooses the list the guide shows when
+  Patina starts: All channels (the default) or Favorites. Favorites needs a
+  favorite in the playlist shown; without one the guide opens on All
+  channels. All playlists load one at a time, so until a row is picked
+  each one that loads may bring the first favorites. A channel resumed at
+  start still chooses its own list, as above: one Favorites lacks takes the
+  guide back to All channels (#773).
+- **Now:** with **Channel numbers** off (`guide.show_channel_numbers`) no
+  channel's name carries its number: the guide's rows, the channel list,
+  the banner and info card, the play bar, multiview's tiles and picker, the
+  History chooser, the swipe-to-zap preview and search results. Typed
+  numbers still tune (#773).
 - **Planned:** the same destinations in every layout class. A compact window
   may present them differently (for example a collapsed rail), but never drops
   one or reorders it.
@@ -759,8 +772,8 @@ needs at the current text size, not from the device type.
   they share the width with the poster grid.
 - **Now:** the play bar places its controls by function, in the same order and
   the same three clusters on every device (#478): at the leading edge, packed
-  from it, Mute, Volume, Listen, Display, Tracks, then Channels and Guide; the
-  transport centered (Previous channel, Rewind, Play/pause, Fast-forward,
+  from it, Mute, Volume, Listen, Display, Tracks, then Channels, Search and
+  Guide; the transport centered (Previous channel, Rewind, Play/pause, Fast-forward,
   Next channel); at the trailing edge, packed against it, Favorite, Program
   details and Record, then Multiview, New window (desktops with player
   windows), Picture in picture, Cast and Full screen, then More. The room to
@@ -776,6 +789,7 @@ needs at the current text size, not from the device type.
   ways to watch, and gives up Display and Record first. The channel buttons,
   and Rewind with Fast-forward, stay together. A phone uses 44-point buttons
   and 12-point side margins.
+
   Tracks (CC) shows whenever the device plays a stream, choice or not
   (#486), so the bar keeps its layout: it opens Subtitles, which says "No
   subtitles available" when the stream has none, then lists Audio and Video
@@ -783,6 +797,11 @@ needs at the current text size, not from the device type.
   Choosers over the video keep clear of the bar's laid-out height, never exceed
   their room, and their lists scroll. The guide's corner ‹ keeps clear of the
   leading safe area (an iPad window's controls).
+- **Now:** **Settings → Playback → Play bar** has switches for Search, Display,
+  Record and Multiview. Search starts off. Turning a switch off removes that
+  shortcut from both the row and More. The guide’s channel options still offer
+  recording. Play bar choices apply to every playlist and player window in the
+  local installation and are included in settings backups.
 - **Planned:** a list beside its details in Expanded, and collapsing the player's
   panels, the rail and the groups column by class.
 

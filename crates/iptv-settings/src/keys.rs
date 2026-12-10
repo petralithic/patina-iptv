@@ -41,6 +41,12 @@ pub const PLAYER_UP_DOWN: EnumKey = EnumKey("remote.player_up_down");
 pub const INFO_PANEL_TIMEOUT: DurationKey = DurationKey("player.info_panel_timeout");
 pub const CONTROLS_PANEL_TIMEOUT: DurationKey = DurationKey("player.controls_panel_timeout");
 
+// Full-screen play bar shortcuts.
+pub const PLAY_BAR_DISPLAY: BoolKey = BoolKey("player.play_bar_display");
+pub const PLAY_BAR_SEARCH: BoolKey = BoolKey("player.play_bar_search");
+pub const PLAY_BAR_RECORD: BoolKey = BoolKey("player.play_bar_record");
+pub const PLAY_BAR_MULTIVIEW: BoolKey = BoolKey("player.play_bar_multiview");
+
 // Channel switching.
 pub const SWITCH_DELAY: DurationKey = DurationKey("guide.switch_delay");
 pub const FULLSCREEN_TIMEOUT: DurationKey = DurationKey("guide.fullscreen_timeout");
@@ -73,6 +79,8 @@ pub const RESUME_LAST_CHANNEL: BoolKey = BoolKey("general.resume_last_channel");
 pub const SHOW_FAVORITES: BoolKey = BoolKey("channels.show_favorites");
 pub const SHOW_RECENT: BoolKey = BoolKey("channels.show_recent");
 pub const SHOW_ALL_CHANNELS: BoolKey = BoolKey("channels.show_all_channels");
+/// The list the guide opens on: All channels, or Favorites when there are any.
+pub const PLAYLIST_OPENS: EnumKey = EnumKey("channels.playlist_opens");
 /// On by default on Android TV. The older confirm_exit settings remain retired.
 pub const DOUBLE_BACK_TO_EXIT: BoolKey = BoolKey("general.double_back_to_exit");
 pub const CONFIRM_EXIT: BoolKey = BoolKey("general.confirm_exit");
@@ -136,6 +144,7 @@ pub const ALL: &[(&str, &str)] = &[
     (SHOW_FAVORITES.0, "bool"),
     (SHOW_RECENT.0, "bool"),
     (SHOW_ALL_CHANNELS.0, "bool"),
+    (PLAYLIST_OPENS.0, "enum"),
     (DOUBLE_BACK_TO_EXIT.0, "bool"),
     (CONFIRM_EXIT.0, "bool"),
     (CONFIRM_EXIT_WINDOW.0, "duration"),

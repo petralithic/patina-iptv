@@ -9,20 +9,30 @@ is below 1.0, a minor release may change behavior.
 
 ### Added
 
+- Customize the full-screen play bar in **Settings → Playback → Play bar**.
+  Add Search and hide Display, Record, or Multiview.
 - Add an Emby server from Add playlist to watch its movies and shows in Patina.
   Resume positions and watched status sync with Emby.
 - Support for XZ-compressed XMLTV program guides and M3U playlists (`.xml.xz`,
   `.m3u.xz`), detected automatically from the file contents.
+- **The guide opens on** setting (**Settings → Appearance → Categories**,
+  **All channels** by default). Choose **Favorites** to start on your favorite
+  channels; without any favorites, the guide opens on All channels.
 
 ### Fixed
 
 - Sports finds more playable games from guide listings and schedules, including
   college basketball and the UEFA Europa and Conference leagues. The guide
   marks live airings even when the feed uses a stylized title marker.
+- With **Channel numbers** turned off, channel numbers no longer appear in the
+  channel list over the video, the banner and info card, the play bar,
+  multiview, the History list, the swipe-to-change-channel preview or search
+  results.
 - Closed captions on North American channels (CC1 to CC4, carried in the
   video) now appear in the subtitle list and show on screen. On Android, a
-  channel lists only the caption channels it carries; on desktop, the
-  captions are listed as CC.
+  stream lists only the caption services it carries. Updated desktop players
+  list each detected CC1–CC4 service separately. Older desktop players label
+  their caption track CC.
 - Picture in picture from the main window now floats and stays above other
   windows on Hyprland, and restores the previous layout on exit.
 - On Linux, library recovery explains when the system keyring is missing or
