@@ -93,6 +93,7 @@ impl Overlay {
                 crate::root::menu::is_menu_open(owner)
                     && !crate::root::menu::is_playlist_popup_open(owner)
             }
+            Overlay::Sports => crate::root::sports::visible(owner),
             Overlay::Search => crate::root::search::is_open(owner),
             Overlay::ChannelPicker => crate::root::multiview::picker_is_open(owner),
             Overlay::ChannelList => crate::root::channels_list::is_open(owner),

@@ -11,6 +11,9 @@ use nsh_core::prelude::*;
 use std::time::Duration;
 
 fn current(ui: nsh_core::prelude::Owner) -> Option<Target> {
+    if crate::root::sports::visible(ui) {
+        return None;
+    }
     crate::root::shared::guide_data(ui);
     let context = crate::wiring::navigation::input_context(&ui);
     if let Some(target) = crate::root::player::pending_zap(ui)

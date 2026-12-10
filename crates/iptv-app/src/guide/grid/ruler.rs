@@ -9,7 +9,7 @@ use iptv_presentation::guide::timeline::MARGIN;
 use nsh_core::prelude::*;
 
 use super::Pan;
-use crate::guide::appearance::{self, DOT, RULER_H, SEPARATOR_H, TICK_INSET};
+use crate::kit::guide_appearance::{self as appearance, DOT, RULER_H, SEPARATOR_H, TICK_INSET};
 use crate::kit::facts::Kit;
 use crate::kit::fonts::{RULER, SANS};
 use crate::kit::scale::Scale;

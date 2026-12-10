@@ -1,0 +1,477 @@
+//! The Sports destination uses the normal window's video rectangle and guide style.
+
+mod timeline;
+
+use iptv_core::sports::{Event, EventStatus, WatchStatus};
+use iptv_presentation::sports::{GroupKey, Scores, event_title};
+use iptv_runtime::sports::{FollowState, GuideCoverage, SportsFollow};
+use nsh_core::element::ImageSrc;
+use nsh_core::prelude::*;
+
+use crate::kit::facts::{Kit, TouchHook};
+use crate::kit::fonts::{HEADER_TIMES, HEADER_TITLE, LIST_ITEM, MEDIUM, SANS};
+use crate::kit::i18n::{tr, trf};
+use crate::kit::layout::{COLUMN_GAP, GuideHeader, PREVIEW_MARGIN};
+use crate::kit::list_rows::{self, Mark};
+use crate::kit::scale::Scale;
+use crate::stores::sports::{self, Control, DetailsAction, Pane, PlaybackIntent, SportsStore};
+use crate::theme::{BRIGHT_TEXT, RADIUS, TEXT_SECONDARY_ALPHA};
+use crate::tint;
+
+const GROUP_WIDTH: f32 = 234.0;
+const WHITE: u32 = 0xFFFFFF;
+
+pub(crate) struct Preview<L, P, N> {
+    pub layout: L,
+    pub playing: P,
+    pub label: N,
+    pub fixture: Option<ImageSrc>,
+}
+
+pub(crate) fn layer(
+    store: SportsStore,
+    kit: Kit,
+    touch: TouchHook,
+    preview: Preview<
+        impl Fn() -> GuideHeader + Copy + 'static,
+        impl Fn() -> bool + Copy + 'static,
+        impl Fn() -> String + Copy + 'static,
+    >,
+    covered: impl Fn() -> bool + Copy + 'static,
+) -> impl IntoElement {
+    let size = Scale::new();
+    let modal = computed(move || matches!(store.pane(), Pane::Details(..) | Pane::StartOver(..)));
+    view()
+        .test_id("sports-screen")
+        .absolute()
+        .inset_0()
+        .pt_safe_area()
+        .pb_safe_area()
+        .accessibility_elements_hidden(covered)
+        .child(
+            view()
+                .flex_1()
+                .accessibility_elements_hidden(move || modal.get())
+                .pointer_events(move || if modal.get() { PointerEvents::None } else { PointerEvents::Auto })
+                .child(header(store, kit, touch, size, preview))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .flex_row()
+                        .bg(move || rgb(kit.with_theme(|theme| theme.background.window)))
+                        .child(groups(store, kit, touch, size))
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .child(when(move || store.focus().group == GroupKey::Following, move || next_game(store, touch, size)))
+                                .child(
+                                    when(move || !store.group_events(&store.focus().group).is_empty(), move || {
+                                        timeline::grid(store, kit, touch, size)
+                                    })
+                                    .otherwise(move || empty(store, touch, size)),
+                                ),
+                        ),
+                ),
+        )
+        .child(when(move || modal.get(), move || dialog(store, kit, touch, size)))
+}
+
+fn header(
+    store: SportsStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    preview: Preview<
+        impl Fn() -> GuideHeader + Copy + 'static,
+        impl Fn() -> bool + Copy + 'static,
+        impl Fn() -> String + Copy + 'static,
+    >,
+) -> View {
+    let Preview { layout, playing, label, fixture } = preview;
+    let idle = move || !playing();
+    let focused = computed(move || store.focus().event.and_then(|key| store.event(&key)));
+    view()
+        .h(move || px(layout().height))
+        .p(px(PREVIEW_MARGIN))
+        .flex_row()
+        .gap(move || size.px(COLUMN_GAP))
+        .child(
+            view()
+                .test_id("sports-preview")
+                .w(move || px(layout().preview.0))
+                .h(move || px(layout().preview.1))
+                .overflow_hidden()
+                .rounded(px(10.0))
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .bg(move || if idle() { rgb(kit.with_theme(|t| t.guide().cell)) } else { rgba(0) })
+                .child(fixture.map(|src| image(src).absolute().inset_0().w_full().h_full().object_fit(ResizeMode::Cover).accessible(false)))
+                .child(when(idle, move || secondary(size, || tr("Nothing playing").to_owned())))
+                .child(
+                    control(size, touch, move || tr("Back").to_owned(), || false, move || store.back())
+                        .absolute().left(px(6.0)).top(px(6.0)),
+                )
+                .child(
+                    when(playing, move || {
+                        view()
+                            .absolute()
+                            .bottom(px(0.0))
+                            .left(px(0.0))
+                            .right(px(0.0))
+                            .px(move || size.px(10.0))
+                            .py(move || size.px(4.0))
+                            .bg(tint(0, 170))
+                            .child(secondary(size, label).number_of_lines(1))
+                    }),
+                ),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(move || size.px(6.0))
+                .child(
+                    text(move || {
+                        focused.with(|event| event.as_ref().map_or_else(
+                            || tr("Sports").to_owned(),
+                            |event| sports::league_name(&event.league).to_owned(),
+                        ))
+                    })
+                    .font_family(SANS)
+                    .text_size(move || size.text_px(HEADER_TIMES))
+                    .text_color(move || rgb(kit.with_theme(|theme| theme.accent.light))),
+                )
+                .child(
+                    title(size, move || focused.with(|event| event.as_ref().map_or_else(
+                        || group_label(&store.focus().group), sport_title,
+                    )))
+                    .test_id("sports-focused-event"),
+                )
+                .child(
+                    secondary(size, move || focused.with(|event| {
+                        event.as_ref().map_or_else(String::new, |event| event_time(event, store.scores()))
+                    }))
+                    .test_id("sports-event-time"),
+                )
+                .child(
+                    secondary(size, move || focused.with(|event| {
+                        event.as_ref().map_or_else(String::new, |event| {
+                            let choices = store.choices(&event.key);
+                            choices.first().map_or_else(
+                                || tr("No verified local channel").to_owned(),
+                                |choice| format!("{} · {}", choice.option.name, watch_label(choice.option.status)),
+                            )
+                        })
+                    }))
+                    .test_id("sports-watch-state"),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(move || size.px(6.0))
+                        .children([Control::Details, Control::Now, Control::Search, Control::Scores].into_iter().enumerate().map(move |(at, action)| {
+                            control(
+                                size, touch,
+                                move || control_label(action, store.scores()).to_owned(),
+                                move || store.pane() == Pane::Controls(at),
+                                move || store.control(action),
+                            )
+                        })),
+                ),
+        )
+}
+
+fn groups(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale) -> View {
+    view()
+        .test_id("sports-groups")
+        .w(move || size.px(GROUP_WIDTH))
+        .flex_shrink_0()
+        .px(move || size.px(8.0))
+        .pb(move || size.px(4.0))
+        .child(
+            scroll()
+                .flex_1()
+                .scrollbar(false)
+                .child(dynamic(move || {
+                    view().children(store.groups().into_iter().map(move |group| {
+                        let g = group.clone();
+                        let selected = computed(move || store.focus().group == g);
+                        let group_name = group.clone();
+                        let visible_name = group.clone();
+                        list_rows::row(size, list_rows::ROW, move || {
+                            Mark::of(selected.get() && store.pane() == Pane::Groups, selected.get())
+                        })
+                        .role(AccessibilityRole::Tab)
+                        .label(move || group_label(&group_name))
+                        .accessibility_state(move || AccessibilityState { selected: selected.get(), ..Default::default() })
+                        .on_press(move || {
+                            touch.notify();
+                            store.select_group(group.clone());
+                        })
+                        .child(
+                            list_rows::name(size, move || group_label(&visible_name))
+                                .text_color(move || if selected.get() && store.pane() != Pane::Groups {
+                                    rgb(kit.with_theme(|theme| theme.accent.light))
+                                } else {
+                                    Mark::of(selected.get(), false).text()
+                                }),
+                        )
+                    }))
+                })),
+        )
+}
+
+fn next_game(store: SportsStore, touch: TouchHook, size: Scale) -> impl IntoElement {
+    dynamic(move || {
+        let now = store.now();
+        let next = store.group_events(&GroupKey::Following).into_iter()
+            .filter(|event| sports::is_upcoming(event, now))
+            .min_by_key(|event| event.interval.map(|time| time.start()));
+        next.map(|event| {
+            let key = event.key.clone();
+            control(
+                size, touch,
+                move || trf("Next game · {event}", &[("event", sport_title(&event).as_str().into())]),
+                || false,
+                move || store.jump_to_next(&key),
+            )
+        })
+    })
+}
+
+fn empty(store: SportsStore, touch: TouchHook, size: Scale) -> View {
+    view()
+        .test_id("sports-empty")
+        .p(move || size.px(24.0))
+        .gap(move || size.px(12.0))
+        .items_start()
+        .child(
+            title(size, move || {
+                let (loading, failed) = store.load_state();
+                let text = if loading {
+                    tr("Reading sports airings…")
+                } else if failed || store.snapshot().guide == GuideCoverage::Stale {
+                    tr("Sports guide data may be out of date")
+                } else if store.focus().group == GroupKey::Following {
+                    tr("Follow a team or league from Game details")
+                } else if store.snapshot().guide == GuideCoverage::Complete {
+                    tr("No sports airings listed on your channels")
+                } else {
+                    tr("Sports guide coverage is unavailable")
+                };
+                text.to_owned()
+            }),
+        )
+        .child(control(size, touch, || tr("Update guide").to_owned(), || false, move || store.refresh_guide()))
+}
+
+fn dialog(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl IntoElement {
+    view()
+        .test_id("sports-dialog")
+        .absolute()
+        .inset_0()
+        .bg(tint(0, 170))
+        .items_center()
+        .justify_center()
+        .child(dynamic(move || {
+            let pane = store.pane();
+            let (key, message) = match &pane {
+                Pane::Details(key, _, failed) => (key, failed.then(|| tr("This airing changed or is unavailable"))),
+                Pane::StartOver(option, _, _) => (&option.event, Some(tr("How would you like to watch?"))),
+                _ => return None,
+            };
+            let event = store.event(key);
+            let title_text = event.as_ref().map_or_else(|| tr("Game details").to_owned(), sport_title);
+            let time = event.as_ref().map_or_else(String::new, |event| event_time(event, store.scores()));
+            let mut content = view()
+                .test_id("sports-details")
+                .w(percentage(0.65))
+                .max_w(px(760.0))
+                .max_h(percentage(0.85))
+                .rounded(px(RADIUS))
+                .bg(move || rgb(kit.with_theme(|theme| theme.background.panel)))
+                .p(move || size.px(22.0))
+                .gap(move || size.px(10.0))
+                .child(title(size, move || title_text.clone()).test_id("sports-details-title"))
+                .child(secondary(size, move || time.clone()))
+                .child(message.map(|message| secondary(size, move || message.to_owned())));
+            match pane {
+                Pane::Details(key, at, _) => {
+                    let choices = store.choices(&key);
+                    let actions = store.details_actions(&key);
+                    let at = at.min(actions.len().saturating_sub(1));
+                    content = content.child(scroll().child(
+                        view()
+                            .gap(move || size.px(6.0))
+                            .children(choices.into_iter().map(move |choice| {
+                                secondary(size, move || format!(
+                                    "{} · {} · {}", choice.option.name, choice.source, watch_label(choice.option.status),
+                                ))
+                            }))
+                            .children(actions.into_iter().enumerate().map(|(index, action)| {
+                                let name = details_label(store, &key, &action);
+                                control(size, touch, move || name.clone(), move || index == at, move || store.details_action(action.clone()))
+                            })),
+                    ));
+                }
+                Pane::StartOver(option, at, _) => {
+                    let live = option.clone();
+                    content = content.child(
+                        view()
+                            .test_id("sports-start-over")
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(move || size.px(8.0))
+                            .child(control(size, touch, || tr("Start from beginning").to_owned(), move || at == 0, move || store.play(option.clone(), PlaybackIntent::StartOver)))
+                            .child(control(size, touch, || tr("Watch live").to_owned(), move || at == 1, move || store.play(live.clone(), PlaybackIntent::Live))),
+                    );
+                }
+                _ => {}
+            }
+            Some(content.child(control(size, touch, || tr("Back").to_owned(), || false, move || store.back())))
+        }))
+}
+
+fn control(
+    size: Scale,
+    touch: TouchHook,
+    label: impl Fn() -> String + Clone + 'static,
+    focused: impl Fn() -> bool + Copy + 'static,
+    press: impl Fn() + 'static,
+) -> View {
+    let mark = move || Mark::of(focused(), true);
+    view()
+        .min_h(move || size.px(40.0))
+        .px(move || size.px(12.0))
+        .py(move || size.px(4.0))
+        .justify_center()
+        .rounded(px(RADIUS))
+        .bg(move || mark().bg())
+        .role(AccessibilityRole::Button)
+        .label(label.clone())
+        .focusable(true)
+        .accessibility_state(move || AccessibilityState { selected: focused(), ..Default::default() })
+        .on_press(move || {
+            touch.notify();
+            press();
+        })
+        .child(
+            text(label)
+                .font_family(SANS)
+                .text_size(move || size.text_px(LIST_ITEM))
+                .text_color(move || mark().text()),
+        )
+}
+
+fn title(size: Scale, label: impl Fn() -> String + 'static) -> Text {
+    text(label)
+        .font_family(SANS)
+        .font_weight(MEDIUM)
+        .text_size(move || size.text_px(HEADER_TITLE))
+        .text_color(rgb(BRIGHT_TEXT))
+        .number_of_lines(2)
+}
+
+fn secondary(size: Scale, label: impl Fn() -> String + 'static) -> Text {
+    text(label)
+        .font_family(SANS)
+        .text_size(move || size.text_px(HEADER_TIMES))
+        .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA))
+        .number_of_lines(2)
+}
+
+pub(super) fn sport_title(event: &Event) -> String {
+    let title = event_title(event);
+    if title.is_empty() { tr("Sports airing").to_owned() } else { title }
+}
+
+pub(super) fn event_time(event: &Event, scores: Scores) -> String {
+    let status = match event.status {
+        EventStatus::Scheduled => tr("Upcoming"),
+        EventStatus::Live => tr("Live"),
+        EventStatus::Final => tr("Final"),
+        EventStatus::Postponed => tr("Postponed"),
+        EventStatus::Canceled => tr("Canceled"),
+        EventStatus::Unknown => tr("Time to be announced"),
+    };
+    let when = event.interval.map_or_else(
+        || tr("Time to be announced").to_owned(),
+        |range| {
+            let kickoff = range.start();
+            let offset = crate::kit::clock::offset_minutes(kickoff);
+            let magnitude = offset.unsigned_abs();
+            let sign = if offset < 0 { '−' } else { '+' };
+            format!(
+                "{} · {} (UTC{sign}{:02}:{:02})",
+                crate::kit::clock::date_only(kickoff),
+                crate::kit::clock::time_only(kickoff), magnitude / 60, magnitude % 60,
+            )
+        },
+    );
+    let score = scores.for_event(event).map_or_else(String::new, |[first, second]| format!(" · {first}–{second}"));
+    if event.interval.is_none() && event.status == EventStatus::Unknown {
+        when
+    } else {
+        format!("{status} · {when}{score}")
+    }
+}
+
+pub(super) fn group_label(group: &GroupKey) -> String {
+    match group {
+        GroupKey::Today => tr("Today").to_owned(),
+        GroupKey::Following => tr("Following").to_owned(),
+        GroupKey::League(league) => sports::league_name(league).to_owned(),
+        GroupKey::Edition(edition) => edition.clone(),
+    }
+}
+
+fn control_label(control: Control, scores: Scores) -> &'static str {
+    match control {
+        Control::Details => tr("Game details"),
+        Control::Now => tr("Now"),
+        Control::Search => tr("Search"),
+        Control::Scores if scores == Scores::Visible => tr("Hide scores"),
+        Control::Scores => tr("Show scores"),
+    }
+}
+
+fn watch_label(status: WatchStatus) -> &'static str {
+    match status {
+        WatchStatus::Confirmed => tr("On your channels"),
+        WatchStatus::Possible => tr("Possible feed"),
+        WatchStatus::Stale => tr("Airing needs verification"),
+        WatchStatus::Restricted => tr("Restricted"),
+    }
+}
+
+fn details_label(store: SportsStore, key: &iptv_core::sports::EventKey, action: &DetailsAction) -> String {
+    match action {
+        DetailsAction::Watch(option) if option.airing.contains(store.now()) => {
+            trf("Watch on {channel}", &[("channel", option.name.as_str().into())])
+        }
+        DetailsAction::Watch(_) => tr("Start from beginning").to_owned(),
+        DetailsAction::Switch(option) => trf("Switch to {playlist}", &[
+            ("playlist", store.choices(key).into_iter()
+                .find(|choice| &choice.option == option)
+                .map(|choice| choice.source).unwrap_or_default().as_str().into()),
+        ]),
+        DetailsAction::Follow(target, state) => {
+            let name = match target {
+                SportsFollow::League(league) => sports::league_name(league).to_owned(),
+                SportsFollow::Team(team) => store.event(key).and_then(|event| {
+                    event.participants.into_iter().find(|participant| &participant.key == team)
+                }).map(|team| team.name).unwrap_or_default(),
+            };
+            let args = &[("name", name.as_str().into())];
+            match state {
+                FollowState::Following => trf("Follow {name}", args),
+                FollowState::Unfollowed => trf("Unfollow {name}", args),
+            }
+        }
+        DetailsAction::Guide => tr("Open Live TV guide").to_owned(),
+    }
+}

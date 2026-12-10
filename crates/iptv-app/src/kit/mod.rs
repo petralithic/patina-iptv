@@ -6,6 +6,7 @@ pub(crate) mod clock;
 pub(crate) mod content_image;
 pub(crate) mod facts;
 pub(crate) mod fonts;
+pub(crate) mod guide_appearance;
 pub(crate) mod guide_source;
 pub(crate) mod i18n;
 pub(crate) mod input;

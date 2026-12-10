@@ -17,7 +17,7 @@
 use nsh_core::prelude::*;
 
 use super::pan::Pan;
-use crate::guide::appearance::{self, CELL_GAP, CELL_H, Look};
+use crate::kit::guide_appearance::{self as appearance, CELL_GAP, CELL_H, Look};
 use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::scale::Scale;
 use crate::stores::guide::{GuideCommand, GuideStore};

@@ -31,6 +31,8 @@ pub enum RailItem {
     Search,
     /// The guide (this screen).
     Tv,
+    /// The Sports guide with fixtures and local airing choices.
+    Sports,
     /// Unfinished movies and series from every enabled playlist
     /// ([`iptv_core::vod::Shelf::ContinueWatching`]).
     Continue,
@@ -89,7 +91,15 @@ pub fn live_only(playlists: impl IntoIterator<Item = (SourceKind, bool)>) -> boo
 /// live only ([`live_only`]). Discovery shelves follow when an enabled
 /// playlist has VOD. TV remains the rail's home.
 pub fn rail_items(vod: VodAvailability) -> Vec<RailItem> {
+    rail_items_with_sports(vod, false)
+}
+
+/// The full Live TV rail, optionally including Sports.
+pub fn rail_items_with_sports(vod: VodAvailability, sports: bool) -> Vec<RailItem> {
     let mut items = vec![RailItem::Search, RailItem::Tv];
+    if sports {
+        items.push(RailItem::Sports);
+    }
     if !vod.live_only {
         items.extend([RailItem::Movies, RailItem::Shows]);
     }
