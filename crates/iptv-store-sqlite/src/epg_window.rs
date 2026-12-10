@@ -13,12 +13,12 @@ use iptv_epg::{ProgramData, SettledBuilder};
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, Row, params};
 
-use crate::epg::{Binding, EpgWindow};
+use crate::epg::{Binding, EpgWindow, program_broadcast};
 use crate::error::{Result, StoreError};
 
 /// The columns of a program row, from `p` (and `d` for descriptions).
 const COLUMNS: &str = "p.start, p.stop, p.title, p.sub_title, p.category, p.icon, p.rating,
-     p.catchup_id, p.season, p.episode";
+     p.catchup_id, p.season, p.episode, p.flags";
 
 /// The seek: the last program of channel `{ch}` starting at or before
 /// `?2` on (`?2` itself when none does).
@@ -92,7 +92,8 @@ fn program<'r>(r: &'r Row<'_>) -> Result<ProgramData<'r>> {
         catchup_id: text(r, 7)?,
         season: small(r, 8)?,
         episode: small(r, 9)?,
-        desc: text(r, 10)?,
+        broadcast: program_broadcast(r.get(10)?),
+        desc: text(r, 11)?,
     })
 }
 

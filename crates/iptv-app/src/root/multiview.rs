@@ -134,6 +134,68 @@ pub(crate) fn state_untracked(owner: Owner) -> Option<State> {
     store(owner).and_then(|s| s.state_untracked())
 }
 
+pub(crate) fn commit_sports_state(owner: Owner, state: State) -> bool {
+    let Some(store) = store(owner) else {
+        return false;
+    };
+    store.command(MultiviewCommand::CommitSports(state));
+    true
+}
+
+#[cfg(test)]
+mod sports_tests {
+    use iptv_presentation::multiview::Limits;
+
+    use super::*;
+
+    #[test]
+    fn sports_multiview_commits_without_picker_or_existing_tile_changes() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, ()) = nsh_core::element::create_root(|| {
+            let owner = Owner::current();
+            let store = build_multiview_store(owner);
+            crate::stores::window::FixtureStores::default()
+                .with(store)
+                .provide();
+
+            let mut first = State::open(
+                10,
+                Limits {
+                    decoders: 4,
+                    connections: None,
+                },
+            )
+            .beside([1]);
+            first.set_paused(0, true);
+            assert_eq!(first.add_verified(11), Some(2));
+            assert!(commit_sports_state(owner, first));
+            assert!(is_open(owner));
+            assert!(!picking(owner));
+            assert!(!picker_is_open(owner));
+            assert_eq!(audible_surface(owner), Some(0));
+
+            let mut next = state_untracked(owner).expect("initial grid");
+            assert!(next.listen(1));
+            next.set_sound_follows_focus(true);
+            let existing = next.tiles().to_vec();
+            assert_eq!(next.add_verified(12), Some(3));
+            assert!(commit_sports_state(owner, next));
+
+            let committed = state_untracked(owner).expect("updated grid");
+            assert_eq!(&committed.tiles()[..2], existing.as_slice());
+            assert_eq!(
+                committed.assignments(),
+                [Some(10), None, Some(11), Some(12)]
+            );
+            assert_eq!(committed.active().channel, 10);
+            assert_eq!(audible_surface(owner), Some(2));
+            assert!(!picker_is_open(owner));
+        });
+        owner.dispose();
+    }
+}
+
 pub(crate) fn command(owner: Owner, cmd: MultiviewCommand) {
     if let Some(store) = store(owner) {
         store.command(cmd);

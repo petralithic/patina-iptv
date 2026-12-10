@@ -164,5 +164,8 @@ pub(crate) fn hooks() -> SearchHooks {
         multiview_picked: Rc::new(|_| false),
         watch: Rc::new(|_, _| {}),
         open_description: Rc::new(|_| {}),
+        sports_offered: Rc::new(|| false),
+        sports_matches: Rc::new(|_| Vec::new()),
+        open_sports_event: Rc::new(|_| false),
     }
 }

@@ -33,6 +33,7 @@ pub mod rate_match;
 pub mod recording;
 pub mod request_state;
 pub mod seek_hold;
+pub mod sports;
 pub mod vod;
 
 pub mod library;

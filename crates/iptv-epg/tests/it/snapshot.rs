@@ -21,6 +21,7 @@ fn guide() -> GuideStore {
             system: Some("onscreen".into()),
             value: "S02E03".into(),
         }],
+        broadcast: Broadcast::Live,
         ..XmltvProgram::default()
     });
     high.push_program(XmltvProgram {
@@ -110,6 +111,13 @@ fn a_bound_guide_round_trips() {
         assert_eq!(programs(&back, key), programs(&g, key), "{key}");
     }
     assert_eq!(programs(&back, "m3u:a")[0].5, (Some(2), Some(3)));
+    let first = back
+        .schedule(&ChannelKey::new("m3u:a"))
+        .unwrap()
+        .get(0)
+        .unwrap()
+        .data();
+    assert_eq!(first.broadcast, Broadcast::Live);
     assert_eq!(
         back.binding(&ChannelKey::new("m3u:b")),
         Some((FeedId(2), "two.ex"))
@@ -126,6 +134,37 @@ fn a_bound_guide_round_trips() {
         bytes,
         "a restored guide saves the same bytes"
     );
+}
+
+#[test]
+fn version_one_schedule_loads_without_broadcast_metadata() {
+    // One feed, one bound channel, one programme from a version 1 snapshot.
+    let mut bytes = b"PGS\x01".to_vec();
+    for value in [1u32, 1, 10, 1, 1] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes.push(b'c');
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&T0.to_le_bytes());
+    bytes.extend_from_slice(&(T0 + H).to_le_bytes());
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(b"A\x00");
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.push(b'k');
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(b"c\x01");
+
+    let guide = GuideStore::from_snapshot(&bytes, StoreOptions::default(), T0).unwrap();
+    let program = guide
+        .schedule(&ChannelKey::new("k"))
+        .unwrap()
+        .get(0)
+        .unwrap()
+        .data();
+    assert_eq!(program.title, "A");
+    assert_eq!(program.broadcast, Broadcast::Unknown);
 }
 
 #[test]

@@ -234,6 +234,46 @@ impl<C: Clone + PartialEq> Multiview<C> {
         self.tiles.len() < self.limits.decoders
     }
 
+    /// A free surface for an explicit live choice from another feature.
+    /// The caller still admits the chosen channel with its source's connection limits.
+    pub fn verified_surface(&self, channel: &C) -> Option<usize> {
+        if self.detour.is_some()
+            || self.pick.is_some()
+            || self.dialog.is_some()
+            || self.tiles.iter().any(|tile| &tile.channel == channel)
+        {
+            return None;
+        }
+        self.free_surface()
+    }
+
+    /// Adds an already admitted choice without changing focus, audio, or other tiles.
+    /// Returns the surface the caller can start, or leaves the session intact.
+    pub fn add_verified(&mut self, channel: C) -> Option<usize> {
+        let surface = self.verified_surface(&channel)?;
+        self.append_tile(surface, channel);
+        Some(surface)
+    }
+
+    fn free_surface(&self) -> Option<usize> {
+        if !self.can_add() {
+            return None;
+        }
+        (0..MAX_SURFACES)
+            .find(|surface| !self.reserved[*surface] && self.tile_on(*surface).is_none())
+    }
+
+    fn append_tile(&mut self, surface: usize, channel: C) {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.tiles.push(Tile {
+            id,
+            surface,
+            channel,
+            paused: false,
+        });
+    }
+
     /// The multiview area is now `aspect` (width over height) wide: the
     /// arrow keys move between the tiles as they sit in it (one above the
     /// other on a tablet upright).
@@ -521,21 +561,12 @@ impl<C: Clone + PartialEq> Multiview<C> {
             return Outcome::Stay;
         }
         match pick {
-            Pick::Add if self.can_add() => {
-                let surface = (0..MAX_SURFACES)
-                    .find(|s| !self.reserved[*s] && self.tile_on(*s).is_none())
-                    .unwrap_or(0);
-                let id = self.next_id;
-                self.next_id += 1;
-                self.tiles.push(Tile {
-                    id,
-                    surface,
-                    channel,
-                    paused: false,
-                });
-                self.focus(self.tiles.len() - 1);
+            Pick::Add => {
+                if let Some(surface) = self.free_surface() {
+                    self.append_tile(surface, channel);
+                    self.focus(self.tiles.len() - 1);
+                }
             }
-            Pick::Add => {}
             Pick::Replace(tile) => {
                 if let Some(t) = self.tiles.get_mut(tile) {
                     t.channel = channel;

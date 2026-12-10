@@ -10,6 +10,31 @@
 [untranslated]
 
 [not-shown]
+# Deserialization error for invalid cached fixture intervals.
+iptv-core/src/sports.rs	invalid time interval
+iptv-core/src/sports/leagues.rs	association football
+iptv-core/src/sports/leagues.rs	atp tennis
+iptv-core/src/sports/leagues.rs	atp tour
+iptv-core/src/sports/leagues.rs	college football
+iptv-core/src/sports/leagues.rs	english premier league
+iptv-core/src/sports/leagues.rs	fifa world cup
+iptv-core/src/sports/leagues.rs	formula 1
+iptv-core/src/sports/leagues.rs	formula one
+iptv-core/src/sports/leagues.rs	major league baseball
+iptv-core/src/sports/leagues.rs	national basketball association
+iptv-core/src/sports/leagues.rs	national football league
+iptv-core/src/sports/leagues.rs	national hockey league
+iptv-core/src/sports/leagues.rs	nba basketball
+iptv-core/src/sports/leagues.rs	ncaa college football
+iptv-core/src/sports/leagues.rs	ncaa football
+iptv-core/src/sports/leagues.rs	nfl football
+iptv-core/src/sports/leagues.rs	olympic games
+iptv-core/src/sports/leagues.rs	pga golf
+iptv-core/src/sports/leagues.rs	pga tour
+iptv-core/src/sports/leagues.rs	premier league
+iptv-core/src/sports/leagues.rs	uefa champions league
+iptv-core/src/sports/leagues.rs	wta tennis
+iptv-core/src/sports/leagues.rs	wta tour
 # Internal runtime classifier/debug labels and fixed diagnostics. Startup UI
 # uses only cataloged reasons and generic text; these labels stay in logs.
 iptv-runtime/src/error.rs	SettingsLocked
@@ -159,6 +184,7 @@ iptv-runtime/src/recordings/shared.rs	worker refused source
 iptv-runtime/src/recordings/shared.rs	worker reply received
 # Markup: icons drawn as SVG.
 iptv-app/src/kit/content_image.rs	data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E
+iptv-app/src/kit/ui_kit/icons.rs	<circle cx='12' cy='12' r='9'/><path d='M3 12h18M12 3v18M5.6 5.6c6.1 1 11.8 6.7 12.8 12.8M18.4 5.6c-1 6.1-6.7 11.8-12.8 12.8'/>
 iptv-app/src/kit/ui_kit/icons.rs	<circle cx='12' cy='12' r='9'/><path d='M12 11v6'/><circle fill='currentColor' stroke='none' cx='12' cy='7.5' r='1.3'/>
 iptv-app/src/kit/ui_kit/icons.rs	<circle fill='currentColor' stroke='none' cx='5' cy='12' r='2'/><circle fill='currentColor' stroke='none' cx='12' cy='12' r='2'/><circle fill='currentColor' stroke='none' cx='19' cy='12' r='2'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path d='M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z'/>
@@ -427,3 +453,38 @@ iptv-runtime/src/model.rs	Sharing
 iptv-runtime/src/model.rs	StartingReceive
 iptv-runtime/src/model.rs	StartingShare
 iptv-runtime/src/model.rs	SyncRequest
+
+# Sports classifier inputs, protocol keys, and diagnostics. The Sports screen
+# uses cataloged availability and recovery labels. Team names are roster data.
+iptv-runtime/src/sports.rs	SportsAdmission
+iptv-runtime/src/sports/directory.rs	post game
+iptv-runtime/src/sports/directory.rs	pre game
+iptv-runtime/src/sports/directory.rs	sporting event
+iptv-runtime/src/sports/fixtures.rs	fixture request canceled
+iptv-runtime/src/sports/fixtures.rs	fixture request failed
+iptv-runtime/src/sports/fixtures.rs	fixture requests at capacity
+iptv-runtime/src/sports/fixtures.rs	fixture response exceeded its budget
+iptv-runtime/src/sports/fixtures.rs	fixture source rate limited
+iptv-runtime/src/sports/fixtures.rs	fixture source unavailable
+iptv-runtime/src/sports/fixtures.rs	invalid fixture response
+iptv-runtime/src/sports/fixtures/artwork.rs	Accept
+iptv-runtime/src/sports/fixtures/artwork.rs	ArtworkCache
+iptv-runtime/src/sports/fixtures/artwork.rs	Patina-Sports-Artwork
+iptv-runtime/src/sports/fixtures/artwork.rs	TeamLogo
+iptv-runtime/src/sports/fixtures/artwork.rs	VettedArtwork
+iptv-runtime/src/sports/fixtures/espn.rs	Patina-Sports
+iptv-runtime/src/sports/fixtures/scoreboard.rs	Accept
+iptv-runtime/src/sports/fixtures/scoreboard.rs	abbreviation
+iptv-runtime/src/sports/fixtures/scoreboard.rs	athlete
+iptv-runtime/src/sports/fixtures/scoreboard.rs	affiliate
+iptv-runtime/src/sports/fixtures/scoreboard.rs	displayName
+iptv-runtime/src/sports/fixtures/scoreboard.rs	lang
+iptv-runtime/src/sports/fixtures/scoreboard.rs	market
+iptv-runtime/src/sports/fixtures/scoreboard.rs	media
+iptv-runtime/src/sports/fixtures/scoreboard.rs	name
+iptv-runtime/src/sports/fixtures/scoreboard.rs	season
+iptv-runtime/src/sports/fixtures/scoreboard.rs	shortDisplayName
+iptv-runtime/src/sports/fixtures/scoreboard.rs	shortName
+iptv-runtime/src/sports/fixtures/scoreboard.rs	slug
+iptv-runtime/src/sports/fixtures/scoreboard.rs	type
+iptv-runtime/src/sports/reminders.rs	could not assign Sports reminder identity

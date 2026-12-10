@@ -266,6 +266,12 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
                 crate::root::menu::back(ui);
                 true
             }
+            _ if top == Some(Overlay::Sports) => {
+                if let Some(store) = crate::root::sports::store(ui) {
+                    store.back();
+                }
+                true
+            }
             _ if top == Some(Overlay::Search) => {
                 crate::root::search::apply(ui, iptv_presentation::search::SearchAction::Back);
                 true
@@ -318,6 +324,7 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
                 crate::root::play_bar::hide(ui);
                 true
             }
+            (ViewMode::Fullscreen, _, false) if crate::root::sports::restore_preview(ui) => true,
             // Hint, past program → now, guide → groups → rail → leave.
             (ViewMode::Overlay, _, _)
                 if nsh_core::prelude::untracked(|| crate::root::player::can_return(ui)) =>

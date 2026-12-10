@@ -5,6 +5,7 @@
 //! extra costs nothing (its slot says [`NO_EXTRA`]).
 
 use crate::intern::{NONE, Sym};
+use crate::xmltv::Broadcast;
 
 pub(crate) const NO_EXTRA: u32 = u32::MAX;
 
@@ -23,6 +24,9 @@ pub(crate) enum Field {
 const TEXT_FIELDS: u32 = 6;
 /// Mask bit of the packed `season << 16 | episode` word (after the texts).
 const EPISODE_BIT: u32 = 1 << TEXT_FIELDS;
+/// Airing markers use mask bits without allocating an extra word.
+const LIVE_BIT: u32 = EPISODE_BIT << 1;
+const PREVIOUSLY_SHOWN_BIT: u32 = LIVE_BIT << 1;
 
 /// One program's extras while building.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,6 +35,7 @@ pub(crate) struct Extra {
     /// One-based; 0 = unknown.
     pub season: u16,
     pub episode: u16,
+    pub broadcast: Broadcast,
 }
 
 impl Extra {
@@ -41,7 +46,11 @@ impl Extra {
 
 /// Appends `e` to `words`; returns its offset, or [`NO_EXTRA`] when empty.
 pub(crate) fn push(words: &mut Vec<u32>, e: &Extra) -> u32 {
-    let mut mask = 0;
+    let mut mask = match e.broadcast {
+        Broadcast::Unknown => 0,
+        Broadcast::Live => LIVE_BIT,
+        Broadcast::PreviouslyShown => PREVIOUSLY_SHOWN_BIT,
+    };
     for (bit, &sym) in e.text.iter().enumerate() {
         if sym != NONE {
             mask |= 1 << bit;
@@ -80,6 +89,17 @@ pub(crate) fn text(words: &[u32], at: u32, field: Field) -> Sym {
 /// One-based season and episode (0 = unknown).
 pub(crate) fn episode(words: &[u32], at: u32) -> (u16, u16) {
     word(words, at, EPISODE_BIT).map_or((0, 0), |w| ((w >> 16) as u16, w as u16))
+}
+
+pub(crate) fn broadcast(words: &[u32], at: u32) -> Broadcast {
+    let mask = words.get(at as usize).copied().unwrap_or(0);
+    if mask & PREVIOUSLY_SHOWN_BIT != 0 {
+        Broadcast::PreviouslyShown
+    } else if mask & LIVE_BIT != 0 {
+        Broadcast::Live
+    } else {
+        Broadcast::Unknown
+    }
 }
 
 #[cfg(test)]
