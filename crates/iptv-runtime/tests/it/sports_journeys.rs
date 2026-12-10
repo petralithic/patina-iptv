@@ -651,10 +651,21 @@ fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
     );
     assert_eq!(joined.search("overseas")[0].key, local_key);
     assert_eq!(joined.search("lake city")[0].key, local_key);
-    block_on(app.owner.dismiss_sports_option(&joined.options[0])).unwrap();
+    let reviewed_choice = joined
+        .options
+        .iter()
+        .find(|candidate| candidate.option.channel == choice.option.channel)
+        .unwrap();
+    block_on(app.owner.dismiss_sports_option(reviewed_choice)).unwrap();
+    let status = |snapshot: &SportsSnapshot, option: &SportsOption| {
+        snapshot.options.iter().find_map(|candidate| {
+            (candidate.option.channel == option.option.channel).then_some(candidate.option.status)
+        })
+    };
     let dismissed = app.query(now);
     assert_eq!(dismissed.links.canonical(&remote_key), Some(&local_key));
-    assert_eq!(dismissed.options[0].option.status, WatchStatus::Restricted);
+    assert_eq!(status(&dismissed, &choice), Some(WatchStatus::Restricted));
+    assert_eq!(status(&dismissed, &alternate), Some(WatchStatus::Confirmed));
 
     let archive = app
         .directory
@@ -673,7 +684,8 @@ fn reviewed_fixture_link_is_reversible_and_never_transfers_a_local_dismissal() {
     assert_eq!(offline.events.len(), 1);
     assert_eq!(offline.links.canonical(&remote_key), None);
     assert!(offline.artwork_team_links().is_empty());
-    assert_eq!(offline.options[0].option.status, WatchStatus::Restricted);
+    assert_eq!(status(&offline, &choice), Some(WatchStatus::Restricted));
+    assert_eq!(status(&offline, &alternate), Some(WatchStatus::Confirmed));
     app.owner
         .set_sports_fixture_consent(FixtureConsent::OptedIn);
     executor
