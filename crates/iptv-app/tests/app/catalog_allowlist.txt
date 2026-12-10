@@ -16,25 +16,48 @@ iptv-core/src/sports/leagues.rs	association football
 iptv-core/src/sports/leagues.rs	atp tennis
 iptv-core/src/sports/leagues.rs	atp tour
 iptv-core/src/sports/leagues.rs	college football
+iptv-core/src/sports/leagues.rs	conference league
 iptv-core/src/sports/leagues.rs	english premier league
+iptv-core/src/sports/leagues.rs	europa league
 iptv-core/src/sports/leagues.rs	fifa world cup
 iptv-core/src/sports/leagues.rs	formula 1
 iptv-core/src/sports/leagues.rs	formula one
 iptv-core/src/sports/leagues.rs	major league baseball
+iptv-core/src/sports/leagues.rs	men s college basketball
+iptv-core/src/sports/leagues.rs	mens college basketball
 iptv-core/src/sports/leagues.rs	national basketball association
 iptv-core/src/sports/leagues.rs	national football league
 iptv-core/src/sports/leagues.rs	national hockey league
 iptv-core/src/sports/leagues.rs	nba basketball
 iptv-core/src/sports/leagues.rs	ncaa college football
 iptv-core/src/sports/leagues.rs	ncaa football
+iptv-core/src/sports/leagues.rs	ncaa men s basketball
+iptv-core/src/sports/leagues.rs	ncaa women s basketball
 iptv-core/src/sports/leagues.rs	nfl football
 iptv-core/src/sports/leagues.rs	olympic games
 iptv-core/src/sports/leagues.rs	pga golf
 iptv-core/src/sports/leagues.rs	pga tour
 iptv-core/src/sports/leagues.rs	premier league
 iptv-core/src/sports/leagues.rs	uefa champions league
+iptv-core/src/sports/leagues.rs	uefa conference league
+iptv-core/src/sports/leagues.rs	uefa europa conference league
+iptv-core/src/sports/leagues.rs	uefa europa league
+iptv-core/src/sports/leagues.rs	women s college basketball
+iptv-core/src/sports/leagues.rs	womens college basketball
 iptv-core/src/sports/leagues.rs	wta tennis
 iptv-core/src/sports/leagues.rs	wta tour
+# Folded guide prefixes used to abstain on placeholders.
+iptv-runtime/src/sports/directory.rs	next event
+iptv-runtime/src/sports/directory.rs	next game
+iptv-runtime/src/sports/directory.rs	no event
+iptv-runtime/src/sports/directory.rs	no game
+iptv-runtime/src/sports/directory.rs	no information
+iptv-runtime/src/sports/directory.rs	no program
+iptv-runtime/src/sports/directory.rs	off air
+iptv-runtime/src/sports/directory.rs	signing off
+iptv-runtime/src/sports/directory.rs	to be announced
+iptv-runtime/src/sports/directory.rs	today s event has ended
+iptv-runtime/src/sports/directory.rs	todays event has ended
 # Internal runtime classifier/debug labels and fixed diagnostics. Startup UI
 # uses only cataloged reasons and generic text; these labels stay in logs.
 iptv-runtime/src/error.rs	SettingsLocked
