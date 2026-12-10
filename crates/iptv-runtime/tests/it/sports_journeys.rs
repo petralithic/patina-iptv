@@ -360,7 +360,7 @@ fn frozen_guide_does_not_renew_watch_and_follow_survives_backup() {
     let backup = Store::open(backup).unwrap();
     assert_eq!(
         backup.sports_follows().unwrap(),
-        vec![iptv_store_sqlite::SportsPreference::Team(team.0)]
+        vec![iptv_library::inspection::SportsPreference::Team(team.0)]
     );
     let loaded = backup
         .load_epg(app.source, &EpgWindow::from(NOW, 4))
