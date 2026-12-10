@@ -153,7 +153,19 @@ fn league_and_body<'a>(title: &'a str, category: &str) -> Option<(&'static str, 
 pub(super) fn parse(title: &str, category: &str, broadcast: Broadcast) -> Option<Listing> {
     let title = iptv_search::fold(title);
     let category = iptv_search::fold(category);
-    let (league, body) = league_and_body(&title, &category)?;
+    let (league, body) = match league_and_body(&title, &category) {
+        Some(listing) => listing,
+        None if category.is_empty() => {
+            // Some XMLTV lineups leave category blank. An exact roster pair
+            // makes the listing discoverable, but supplies no Watch authority.
+            return Some(Listing {
+                league: LeagueKey(NBA.to_owned()),
+                teams: Vec::from(matchup(NBA, without_live_marker(&title))?),
+                kind: AiringKind::Unknown,
+            });
+        }
+        None => return None,
+    };
     let explicitly_live = body.starts_with("live ") || body.ends_with(" live");
     let kind = if broadcast == Broadcast::PreviouslyShown
         || has_word(
@@ -183,17 +195,7 @@ pub(super) fn parse(title: &str, category: &str, broadcast: Broadcast) -> Option
     } else {
         AiringKind::Unknown
     };
-    let body = body.strip_prefix("live ").unwrap_or(body);
-    let body = body.strip_suffix(" live").unwrap_or(body);
-    let pair = [" at ", " versus ", " vs ", " v "]
-        .into_iter()
-        .find_map(|separator| {
-            let (left, right) = body.split_once(separator)?;
-            let away = team(league, left)?;
-            let home = team(league, right)?;
-            (away.key != home.key).then_some([away, home])
-        });
-    let teams = pair.map_or_else(Vec::new, Vec::from);
+    let teams = matchup(league, without_live_marker(body)).map_or_else(Vec::new, Vec::from);
     Some(Listing {
         league: LeagueKey(league.to_owned()),
         kind: if teams.len() != 2 && kind == AiringKind::FirstRun {
@@ -205,6 +207,37 @@ pub(super) fn parse(title: &str, category: &str, broadcast: Broadcast) -> Option
     })
 }
 
+fn without_live_marker(title: &str) -> &str {
+    let title = title.strip_prefix("live ").unwrap_or(title);
+    title.strip_suffix(" live").unwrap_or(title)
+}
+
+fn matchup(league: &str, title: &str) -> Option<[Team; 2]> {
+    [" at ", " versus ", " vs ", " v "]
+        .into_iter()
+        .find_map(|separator| {
+            let (left, right) = title.split_once(separator)?;
+            let away = team(league, left)?;
+            let home = team(league, right)?;
+            (away.key != home.key).then_some([away, home])
+        })
+}
+
 fn has_word(title: &str, words: &[&str]) -> bool {
     title.split_whitespace().any(|word| words.contains(&word))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn untitled_league_metadata_yields_discovery_without_first_run_authority() {
+        let event = parse("Northport vs Lake City", "", Broadcast::Live).unwrap();
+        assert_eq!(event.league.0, NBA);
+        assert_eq!(event.teams.len(), 2);
+        assert_eq!(event.kind, AiringKind::Unknown);
+        assert!(parse("Northport vs Unrecognized", "", Broadcast::Live).is_none());
+        assert!(parse("Northport vs Lake City", "News", Broadcast::Live).is_none());
+    }
 }
