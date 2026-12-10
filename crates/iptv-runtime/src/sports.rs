@@ -9,6 +9,7 @@ mod local;
 #[cfg(test)]
 mod matching_corpus_tests;
 pub(crate) mod reminders;
+mod retrieval;
 
 use crate::inspection::{
     ChannelRef, InspectionControl, InspectionError, InspectionResult, Query, SourceScope,
@@ -181,13 +182,35 @@ impl SportsSnapshot {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+struct FixtureProof {
+    identity: iptv_core::sports::FixtureRef,
+    event: EventKey,
+    kickoff: Interval,
+    teams: [TeamKey; 2],
+    names: retrieval::NameEvidence,
+    direct: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct LocalProof {
     dismissal: SportsDismissal,
+    prior_dismissal: Option<SportsDismissal>,
     title: String,
+    category: String,
+    description: Option<String>,
+    station: String,
+    window: Interval,
     airing: Interval,
     event: Event,
+    fixture: Option<FixtureProof>,
     fresh_until: Option<i64>,
     initially_confirmed: bool,
+}
+
+impl LocalProof {
+    fn dismissals(&self) -> impl Iterator<Item = &SportsDismissal> {
+        std::iter::once(&self.dismissal).chain(&self.prior_dismissal)
+    }
 }
 
 /// A source-specific local option with its original evidence envelope.
@@ -246,7 +269,7 @@ pub struct SportsAdmission {
     publication: u64,
     guide_edit: u64,
     import: crate::library::ImportRevision,
-    dismissal: fence::Admission,
+    dismissals: Vec<fence::Admission>,
 }
 
 impl std::fmt::Debug for SportsAdmission {
@@ -264,6 +287,73 @@ impl SportsAdmission {
     pub fn option(&self) -> &WatchOption {
         &self.choice.option
     }
+}
+
+fn observe_fixtures(cache: &fixtures::Cache, window: Interval, now: i64) -> fixtures::Observations {
+    let mut fresh = BTreeSet::new();
+    let mut observed =
+        fixtures::Observations::collect(cache.windows(window).into_iter().map(|scope| {
+            cache.visit_fresh(&scope, now, |record| {
+                fresh.insert(record.identity.clone());
+            });
+            let snapshot = cache.get(&scope, now);
+            (scope.league().clone(), snapshot)
+        }));
+    observed.fresh_authority = Some(fresh);
+    observed
+}
+
+fn fixture_current(proof: &LocalProof, retrieval: &retrieval::Retrieval<'_>) -> bool {
+    let matching = retrieval.find(
+        &proof.title,
+        &proof.category,
+        &proof.station,
+        proof.description.as_deref(),
+        proof.airing.start(),
+    );
+    match (&proof.fixture, matching) {
+        (None, retrieval::Match::Unknown) => true,
+        (None, retrieval::Match::Unique(record, retrieval::NameEvidence::Title)) => {
+            // A choice originally authorized by the guide alone remains
+            // valid only if fresh fixture evidence agrees with that choice.
+            record.event.league == proof.event.league
+                && fixture_links::automatic::same_pair(&proof.event, record)
+                && record.event.interval.is_some_and(|kickoff| {
+                    fixture_links::automatic::kickoff_matches(proof.airing.start(), kickoff.start())
+                        && kickoff.overlaps(proof.airing)
+                })
+        }
+        (Some(fixture), retrieval::Match::Unique(record, names)) => {
+            fixture.names == names
+                && record.identity == fixture.identity
+                && record.event.key == fixture.event
+                && record.event.interval == Some(fixture.kickoff)
+                && record
+                    .event
+                    .participants
+                    .iter()
+                    .map(|team| &team.key)
+                    .eq(fixture.teams.iter())
+        }
+        _ => false,
+    }
+}
+
+fn recheck_fixture(cache: &fixtures::Cache, proof: &LocalProof, now: i64) -> bool {
+    let mut nearby = Vec::new();
+    for window in cache.windows(proof.window) {
+        cache.visit_fresh(&window, now, |record| {
+            if record.event.interval.is_some_and(|interval| {
+                interval.start().abs_diff(proof.airing.start()) <= 90 * 60
+                    || proof.fixture.is_none()
+                        && record.event.league == proof.event.league
+                        && fixture_links::automatic::same_pair(&proof.event, record)
+            }) {
+                nearby.push(record.clone());
+            }
+        });
+    }
+    fixture_current(proof, &retrieval::Retrieval::new(&nearby))
 }
 
 fn source_query() -> Query {
@@ -291,17 +381,8 @@ impl Runtime {
         let deadline =
             crate::time::Instant::now() + control.timeout.min(crate::inspection::QUERY_DEADLINE);
         let fixtures = self.sports_state().fixtures.clone();
-        let fixture_data = move || {
-            fixtures::Observations::collect(fixtures.windows(window).into_iter().map(|scope| {
-                let snapshot = fixtures.get(&scope, now);
-                (scope.league().clone(), snapshot)
-            }))
-        };
-        let broadcasts = if include_fixtures {
-            broadcasters::games(&fixture_data(), now)
-        } else {
-            Vec::new()
-        };
+        let initial = observe_fixtures(&fixtures, window, now);
+        let broadcasts = broadcasters::games(&initial, now);
         let guide = authorized_query(
             self,
             control,
@@ -311,18 +392,23 @@ impl Runtime {
                     from: window.start(),
                     to: window.end(),
                 };
-                let evidence = match store.sports_evidence(
+                let retrieval = retrieval::Retrieval::new(initial.fresh_records());
+                let evidence = match store.sports_evidence_with_descriptions(
                     &source_query(),
                     window_bounds,
                     now,
                     None,
-                    directory::is_sports_listing,
+                    |title, category, start| retrieval.needs_description(title, category, start),
+                    |title, category, description, start| {
+                        directory::is_sports_listing(title, category)
+                            || retrieval.may_retain(title, category, description, start)
+                    },
                 )? {
                     Ok(evidence) => evidence,
                     Err(error) => return Ok(Err(error)),
                 };
                 let (mut snapshot, channels) =
-                    local::project(evidence, window, now, |dismissal| {
+                    local::project_with_fixtures(evidence, window, now, &retrieval, |dismissal| {
                         store.sports_dismissed(dismissal)
                     })?;
                 let hints = broadcasters::collect(broadcasts, &channels, &snapshot.options);
@@ -359,7 +445,7 @@ impl Runtime {
             if !services.is_current() {
                 return Err(InspectionError::OwnerClosed);
             }
-            let mut observed = fixture_data();
+            let mut observed = observe_fixtures(&fixtures, window, now);
             let (mut snapshot, hints) = match guide {
                 Ok(value) => value,
                 Err(
@@ -401,7 +487,7 @@ impl Runtime {
                     Err(_) => {}
                 }
                 // Consent or observations can change during the owner write.
-                observed = fixture_data();
+                observed = observe_fixtures(&fixtures, window, now);
                 if !ledger_authorization.policy_current()
                     || ledger_authorization
                         .epoch
@@ -411,6 +497,13 @@ impl Runtime {
                     return Err(InspectionError::PermissionDenied);
                 }
             }
+            let retrieval = retrieval::Retrieval::new(observed.fresh_records());
+            snapshot.options.retain(|choice| {
+                choice.proof.as_ref().is_none_or(|proof| {
+                    (proof.fixture.is_none() && !proof.initially_confirmed)
+                        || fixture_current(proof, &retrieval)
+                })
+            });
             let broadcast_hints = broadcasters::current(hints, &observed, now);
             fixture_links::project(&mut snapshot, observed, now);
             broadcasters::attach(&mut snapshot, broadcast_hints);
@@ -459,7 +552,13 @@ impl Runtime {
             if !services.is_current() {
                 return Err(InspectionError::OwnerClosed);
             }
-            let dismissal = proof.dismissal.clone();
+            // Prefer the guide's exact airing identity when the fixture
+            // projection supplied a different event key.
+            let dismissal = proof
+                .prior_dismissal
+                .as_ref()
+                .unwrap_or(&proof.dismissal)
+                .clone();
             let write = self.sports_state().dismissals.begin_write(&dismissal);
             Ok(services.call(move |store| {
                 let _write = write;
@@ -538,35 +637,48 @@ impl Runtime {
             if !proof.initially_confirmed || choice.option.status != WatchStatus::Confirmed {
                 return Err(InspectionError::StaleEvidence);
             }
-            let fence = self
-                .sports_state()
-                .dismissals
-                .admit(&proof.dismissal)
+            let dismissals = &self.sports_state().dismissals;
+            let fences = proof
+                .dismissals()
+                .map(|dismissal| dismissals.admit(dismissal))
+                .collect::<Option<Vec<_>>>()
                 .ok_or(InspectionError::StaleEvidence)?;
-            Ok((proof.clone(), fence))
+            Ok((proof.clone(), fences))
         });
-        let pending = request.map(|(proof, fence)| {
+        let fixtures = self.sports_state().fixtures.clone();
+        let pending = request.map(|(proof, fences)| {
             let window = TimeWindow {
                 from: proof.airing.start(),
                 to: proof.airing.end(),
             };
+            let description_at = proof
+                .fixture
+                .as_ref()
+                .filter(|fixture| fixture.names == retrieval::NameEvidence::Description)
+                .map(|_| window.from);
             let read = recheck_sports_airing(
                 self,
                 control,
-                proof.dismissal.clone(),
+                (proof.dismissal.clone(), proof.prior_dismissal.clone()),
                 window,
                 now,
+                description_at,
                 move |evidence, dismissed| local::recheck(evidence, &proof, now, dismissed),
             );
-            (read, fence)
+            (read, fences)
         });
         async move {
-            let (read, dismissal) = pending?;
+            let (read, dismissals) = pending?;
             let fresh_until = read.await?;
             if !services.is_current() {
                 return Err(InspectionError::OwnerClosed);
             }
-            if !dismissal.current() {
+            if !dismissals.iter().all(fence::Admission::current)
+                || choice
+                    .proof
+                    .as_ref()
+                    .is_some_and(|proof| !recheck_fixture(&fixtures, proof, now))
+            {
                 return Err(InspectionError::StaleEvidence);
             }
             let mut choice = choice;
@@ -581,7 +693,7 @@ impl Runtime {
                 publication,
                 guide_edit,
                 import,
-                dismissal,
+                dismissals,
             })
         }
     }
@@ -643,8 +755,9 @@ impl Runtime {
             || !std::rc::Weak::ptr_eq(&Rc::downgrade(&schedule), &approval.schedule)
             || crate::stored::guide_edit_revision(self, source) != approval.guide_edit
             || !crate::library::import_revision_is_current(self, source, &approval.import)
-            || !approval.dismissal.current()
+            || !approval.dismissals.iter().all(fence::Admission::current)
             || proof.fresh_until.is_none_or(|until| now >= until)
+            || !recheck_fixture(&self.sports_state().fixtures, proof, now)
         {
             return Err(InspectionError::StaleEvidence);
         }

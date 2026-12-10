@@ -93,6 +93,21 @@ pub struct Evidence {
 /// The caller supplies station and timing authority from the same coherent publication and
 /// marks participant evidence conflicting if several fixtures can occupy that interval.
 pub fn classify(event: &Event, evidence: &Evidence, now: i64) -> WatchStatus {
+    classify_aligned(event, evidence, now, 0)
+}
+
+/// Largest permitted difference between an exact guide start and fixture kickoff.
+pub const FIXTURE_AIRING_TOLERANCE_SECONDS: u64 = 15 * 60;
+
+/// Classifies schedule-backed evidence with a small guide-to-kickoff time allowance.
+///
+/// Supply a current fixture with independently established, unique participant identity.
+/// The option retains the original guide interval for playback and archive checks.
+pub fn classify_fixture_airing(event: &Event, evidence: &Evidence, now: i64) -> WatchStatus {
+    classify_aligned(event, evidence, now, FIXTURE_AIRING_TOLERANCE_SECONDS)
+}
+
+fn classify_aligned(event: &Event, evidence: &Evidence, now: i64, tolerance: u64) -> WatchStatus {
     let option = &evidence.option;
     if evidence.access == Access::Restricted
         || matches!(
@@ -124,7 +139,8 @@ pub fn classify(event: &Event, evidence: &Evidence, now: i64) -> WatchStatus {
         AiringIdentity::Unknown | AiringIdentity::Conflicting => false,
     };
     let aligned = event.interval.is_some_and(|scheduled| {
-        scheduled.start() == option.airing.start() && scheduled.overlaps(option.airing)
+        scheduled.start().abs_diff(option.airing.start()) <= tolerance
+            && scheduled.overlaps(option.airing)
     });
     if !identity_matches
         || !aligned

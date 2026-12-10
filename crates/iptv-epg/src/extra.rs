@@ -27,6 +27,7 @@ const EPISODE_BIT: u32 = 1 << TEXT_FIELDS;
 /// Airing markers use mask bits without allocating an extra word.
 const LIVE_BIT: u32 = EPISODE_BIT << 1;
 const PREVIOUSLY_SHOWN_BIT: u32 = LIVE_BIT << 1;
+const NEW_BIT: u32 = PREVIOUSLY_SHOWN_BIT << 1;
 
 /// One program's extras while building.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,6 +51,7 @@ pub(crate) fn push(words: &mut Vec<u32>, e: &Extra) -> u32 {
         Broadcast::Unknown => 0,
         Broadcast::Live => LIVE_BIT,
         Broadcast::PreviouslyShown => PREVIOUSLY_SHOWN_BIT,
+        Broadcast::New => NEW_BIT,
     };
     for (bit, &sym) in e.text.iter().enumerate() {
         if sym != NONE {
@@ -97,6 +99,8 @@ pub(crate) fn broadcast(words: &[u32], at: u32) -> Broadcast {
         Broadcast::PreviouslyShown
     } else if mask & LIVE_BIT != 0 {
         Broadcast::Live
+    } else if mask & NEW_BIT != 0 {
+        Broadcast::New
     } else {
         Broadcast::Unknown
     }

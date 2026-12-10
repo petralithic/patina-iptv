@@ -66,6 +66,8 @@ pub struct Program {
 pub enum Listing {
     /// The provider's title, including a title that is empty.
     Title(String),
+    /// The provider title of a live broadcast.
+    Live(String),
     /// No listing covers this slot.
     Gap,
     /// The guide's page is being loaded.

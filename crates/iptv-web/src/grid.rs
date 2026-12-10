@@ -83,8 +83,8 @@ fn pane_name(p: Pane) -> &'static str {
 /// The legacy bridge leaves placeholders and empty titles blank.
 pub(crate) fn stored_title(listing: Option<Listing>) -> Option<String> {
     match listing? {
-        Listing::Title(title) if !title.is_empty() => Some(title),
-        Listing::Title(_) | Listing::Gap | Listing::Loading => None,
+        Listing::Title(title) | Listing::Live(title) if !title.is_empty() => Some(title),
+        Listing::Title(_) | Listing::Live(_) | Listing::Gap | Listing::Loading => None,
     }
 }
 

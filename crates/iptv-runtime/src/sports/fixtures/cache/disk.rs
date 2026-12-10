@@ -186,6 +186,7 @@ impl Schedule {
             coverage: FixtureCoverage::Partial,
             fetched_at: data.fetched_at,
             degraded: data.interval != window.interval(),
+            live_grace: false,
         })
     }
 }

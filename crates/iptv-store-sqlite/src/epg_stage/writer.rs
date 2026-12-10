@@ -12,7 +12,7 @@ use iptv_epg::{Broadcast, IngestReport, ProgramData, ScheduleRules, Settled, Uni
 use rusqlite::{Connection, params};
 
 use super::StagedChannel;
-use crate::epg::{PROGRAM_EXPLICIT_END, PROGRAM_LIVE, PROGRAM_PREVIOUSLY_SHOWN};
+use crate::epg::{PROGRAM_EXPLICIT_END, PROGRAM_LIVE, PROGRAM_NEW, PROGRAM_PREVIOUSLY_SHOWN};
 use crate::error::{Result, StoreError};
 
 /// A missing stop, as stored (sorts below every real stop).
@@ -213,6 +213,7 @@ fn write(conn: &Connection, batch: &Batch) -> Result<()> {
                 Broadcast::Unknown => 0,
                 Broadcast::Live => PROGRAM_LIVE,
                 Broadcast::PreviouslyShown => PROGRAM_PREVIOUSLY_SHOWN,
+                Broadcast::New => PROGRAM_NEW,
             };
             let explicit_end = if r.stop == NO_STOP {
                 0

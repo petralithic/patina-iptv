@@ -21,7 +21,7 @@ use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::guide_appearance::{self as appearance, CELL_GAP, CELL_H, Look};
 use crate::kit::scale::Scale;
 use crate::stores::guide::{GuideCommand, GuideStore};
-use iptv_core::guide::{Program, floor_of};
+use iptv_core::guide::{Listing, Program, floor_of};
 
 /// What a row's cells read of the focus: the focused program's start
 /// when the row has it (`None` otherwise), and whether the row has it.
@@ -78,16 +78,43 @@ pub(super) fn cell(
         let (g, window) = kit.with_theme(|t| (t.guide(), t.background.window));
         appearance::colors(look.get(), dim.get(), &g, window, overlay)
     });
-    let title_text = move || {
+    let title = computed(move || {
         // Equal program minutes on new data still re-read the title.
         (store.hooks().guide_data)();
         match (channel.get(), program()) {
-            (Some(ch), Some(p)) => format!(
-                "{}{}",
-                (store.hooks().recording_badge)(ch, p),
-                crate::kit::listing_labels::listing((store.hooks().catalog)().listing(ch, p))
-            ),
-            _ => String::new(),
+            (Some(ch), Some(p)) => (store.hooks().catalog)().listing(ch, p),
+            _ => None,
+        }
+    });
+    let live = move || {
+        title.with(|title| matches!(title, Some(Listing::Live(_))))
+            && program().is_some_and(|p| {
+                let now = now.get();
+                p.start <= now && now < p.end
+            })
+    };
+    let program_text = move || match (channel.get(), program()) {
+        (Some(ch), Some(p)) => format!(
+            "{}{}",
+            (store.hooks().recording_badge)(ch, p),
+            crate::kit::listing_labels::listing(title.get())
+        ),
+        _ => String::new(),
+    };
+    let title_text = move || {
+        let title = program_text();
+        if live() {
+            format!("● {title}")
+        } else {
+            title
+        }
+    };
+    let label = move || {
+        let title = program_text();
+        if live() {
+            format!("{} · {title}", crate::kit::i18n::tr("Live"))
+        } else {
+            title
         }
     };
     let is_selected = move || match program() {
@@ -125,7 +152,7 @@ pub(super) fn cell(
             selected: is_selected(),
             ..Default::default()
         })
-        .label(title_text)
+        .label(label)
         .on_long_press(open_actions)
         .on_context_menu(move |_: &nsh_core::ContextMenuEvent| open_actions())
         .absolute()

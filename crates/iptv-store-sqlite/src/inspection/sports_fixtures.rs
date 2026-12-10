@@ -238,6 +238,14 @@ mod tests {
 
         approval.fixture.league = "nhl".into();
         approval.fixture.sport = "hockey".into();
+        store
+            .upsert_automatic_sports_fixture_approvals(&[approval.clone()])
+            .unwrap();
+
+        // Discovery without a canonical team directory cannot persist an
+        // automatic link independently of the fixture's airing proof.
+        approval.fixture.league = "ncaaf".into();
+        approval.fixture.sport = "football".into();
         assert!(
             store
                 .upsert_automatic_sports_fixture_approvals(&[approval])

@@ -507,6 +507,11 @@ impl<'a> ProgramRef<'a> {
         (nz(s), nz(e))
     }
 
+    /// Airing metadata kept alongside the guide listing.
+    pub fn broadcast(&self) -> Broadcast {
+        extra::broadcast(&self.src.extras, self.slot.extra)
+    }
+
     /// Every field as plain values (to store the guide).
     pub fn data(&self) -> ProgramData<'a> {
         let (season, episode) = self.season_episode();
@@ -522,7 +527,7 @@ impl<'a> ProgramRef<'a> {
             catchup_id: self.catchup_id(),
             season,
             episode,
-            broadcast: extra::broadcast(&self.src.extras, self.slot.extra),
+            broadcast: self.broadcast(),
         }
     }
 
