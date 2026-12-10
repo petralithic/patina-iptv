@@ -3,8 +3,12 @@
 use std::io;
 use std::path::Path;
 
+#[path = "../../../../crates/iptv-app/tests/app/architecture/counts.rs"]
+mod counts;
 #[path = "../../../../crates/iptv-app/tests/app/architecture/files.rs"]
 mod files;
+#[path = "../../../../crates/iptv-app/tests/app/architecture/lex.rs"]
+mod lex;
 #[path = "../../../../crates/iptv-app/tests/app/architecture/round_two/mod.rs"]
 mod round_two;
 

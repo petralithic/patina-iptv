@@ -1,8 +1,112 @@
 //! Source counters shared by the application checks and coupling reporter.
 
-use std::collections::{BTreeMap, BTreeSet};
+//!
+//! The per-tree and per-root-file counts are reported, not limited: the
+//! coupling scanner writes them to `architecture-counts.tsv` for a PR's head
+//! and merge base, and the coupling report shows the change. The architecture
+//! tests only keep the trees where a count must stay at zero.
 
-use super::lex::{is_word, paths_from, rust_tokens, skip_balanced, tokens};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use super::files::{file_name, shipped};
+use super::lex::{is_word, paths_from, rust_tokens, skip_balanced, tokens, without_line_comments};
+
+/// Shipped functions taking an `Owner`, per tree.
+pub(super) const OWNER_PARAMETERS: &str = "owner-parameters";
+/// Shipped `root::` call sites, per tree. The `root` tree counts calls into
+/// another root module.
+pub(super) const ROOT_CALL_SITES: &str = "root-call-sites";
+/// Shipped ambient `runtime()`, `schedule()` and `settings::` calls, per tree.
+pub(super) const AMBIENT_SERVICE_CALLS: &str = "ambient-service-calls";
+/// Runtime and settings references in drawing files of the feature trees and
+/// the shell, per tree.
+pub(super) const VIEW_RUNTIME_SETTINGS_REFS: &str = "view-runtime-settings-refs";
+/// Public functions, per file under `root/`.
+pub(super) const ROOT_PUBLIC_FUNCTIONS: &str = "root-public-functions";
+/// Public functions that only forward to a store, per file under `root/`.
+pub(super) const ROOT_FORWARDERS: &str = "root-forwarders";
+
+/// The reported counts for one app source file, as `(measure, scope, count)`.
+/// The scope is the file's tree, or the file itself for the root measures.
+/// Test modules and `tests.rs` files count nothing.
+pub(super) fn file_counts(file: &str, raw: &str) -> Vec<(&'static str, String, usize)> {
+    if file.ends_with("/tests.rs") {
+        return Vec::new();
+    }
+    let tree = top_level_tree(file);
+    let source = shipped(&without_line_comments(raw));
+    let root_calls = if tree == "root" {
+        root_call_sites_excluding(&source, root_module_stem(file))
+    } else {
+        root_call_sites(&source)
+    };
+    let mut counts = vec![
+        (
+            OWNER_PARAMETERS,
+            tree.to_owned(),
+            owner_parameter_functions(&source),
+        ),
+        (ROOT_CALL_SITES, tree.to_owned(), root_calls),
+        (
+            AMBIENT_SERVICE_CALLS,
+            tree.to_owned(),
+            ambient_runtime_schedule_settings_calls(&source),
+        ),
+    ];
+    if is_view_tree_file(file) && is_drawing_file(&source) {
+        counts.push((
+            VIEW_RUNTIME_SETTINGS_REFS,
+            tree.to_owned(),
+            page_runtime_or_settings_refs(&source, file).len(),
+        ));
+    }
+    if file.starts_with("root/") {
+        let raw = shipped(raw);
+        counts.push((
+            ROOT_PUBLIC_FUNCTIONS,
+            file.to_owned(),
+            store_public_functions(&raw),
+        ));
+        counts.push((
+            ROOT_FORWARDERS,
+            file.to_owned(),
+            root_forwarder_functions(&raw),
+        ));
+    }
+    counts
+}
+
+/// A file inside a feature tree's directory or the shell's.
+fn is_view_tree_file(file: &str) -> bool {
+    file.split_once('/')
+        .is_some_and(|(dir, _)| FEATURE_TREES.contains(&dir) || dir == "shell")
+}
+
+/// `measure\tscope\tcount` rows for every app source file. Each tree has a
+/// row for its measures, zero included, so a change shows against any base.
+pub(super) fn count_rows(app_root: &Path, files: &[PathBuf]) -> std::io::Result<Vec<String>> {
+    let mut totals = BTreeMap::<(&str, String), usize>::new();
+    for &tree in ALL_TREES {
+        for measure in [OWNER_PARAMETERS, ROOT_CALL_SITES, AMBIENT_SERVICE_CALLS] {
+            totals.insert((measure, tree.to_owned()), 0);
+        }
+    }
+    for tree in FEATURE_TREES.into_iter().chain(["shell"]) {
+        totals.insert((VIEW_RUNTIME_SETTINGS_REFS, tree.to_owned()), 0);
+    }
+    for path in files {
+        let file = file_name(app_root, path);
+        let raw = std::fs::read_to_string(path)?;
+        for (measure, scope, count) in file_counts(&file, &raw) {
+            *totals.entry((measure, scope)).or_default() += count;
+        }
+    }
+    Ok(totals
+        .into_iter()
+        .map(|((measure, scope), count)| format!("{measure}\t{scope}\t{count}"))
+        .collect())
+}
 
 pub(super) const ALL_TREES: &[&str] = &[
     "crate",

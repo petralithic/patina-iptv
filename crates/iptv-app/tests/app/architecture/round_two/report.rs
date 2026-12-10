@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use super::super::counts::count_rows;
 use super::super::files::{app_sources_at, file_name, shipped, sources, store_file_sets};
 use super::measure;
 use super::scan::{RootEntryEvidence, Scan};
@@ -45,6 +46,7 @@ pub(crate) fn write_report(root: &Path, round_one: &Path, output: &Path) -> std:
         })
         .collect();
 
+    let counts = count_rows(&app_root, &files)?;
     let mut app = Vec::new();
     let mut size = BTreeMap::<String, usize>::new();
     for path in files {
@@ -84,6 +86,7 @@ pub(crate) fn write_report(root: &Path, round_one: &Path, output: &Path) -> std:
         ("test-tiers", measure::test_rows(&app, &tests)),
         ("absent-stores", measure::absent_rows(&scan)),
         ("app-size", size),
+        ("architecture-counts", counts),
     ] {
         records.sort_unstable();
         records.dedup();

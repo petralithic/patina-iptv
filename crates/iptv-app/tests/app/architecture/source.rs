@@ -1,26 +1,7 @@
 use super::*;
 
-pub(super) fn assert_tree_limits(
-    actual: BTreeMap<&'static str, usize>,
-    expected: &[(&'static str, usize)],
-    data_file: &str,
-    label: &str,
-) {
-    assert!(
-        expected.windows(2).all(|pair| pair[0].0 < pair[1].0),
-        "{label} tree list must be strictly sorted by tree name"
-    );
-    let expected_map: BTreeMap<&'static str, usize> = expected.iter().copied().collect();
-    if bless_counts(data_file, &expected_map, &actual, false) {
-        return;
-    }
-    let actual_total: usize = actual.values().sum();
-    let expected_total: usize = expected_map.values().sum();
-    assert_eq!(
-        actual, expected_map,
-        "{label} changed per tree (actual total={actual_total}, limit total={expected_total}); \
-         lower only the converted tree's entry as it shrinks"
-    );
+pub(super) fn code(path: &Path) -> String {
+    without_line_comments(&std::fs::read_to_string(path).unwrap())
 }
 
 pub(super) fn app_sources() -> (PathBuf, Vec<PathBuf>) {

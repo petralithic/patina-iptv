@@ -95,92 +95,96 @@ pub(super) fn ui_parameter_functions(source: &str) -> usize {
     parameter_type_functions(source, "Ui", false)
 }
 
+/// Trees where a reported count must stay at zero. The other trees' counts
+/// are reported by the coupling report and not limited.
+const ABSENT: &[(&str, &[&str])] = &[
+    (
+        AMBIENT_SERVICE_CALLS,
+        &["host", "library_ui", "screens", "stores"],
+    ),
+    (
+        OWNER_PARAMETERS,
+        &["crate", "host", "kit", "library_ui", "screens"],
+    ),
+    (
+        ROOT_CALL_SITES,
+        &["crate", "host", "kit", "library_ui", "screens", "stores"],
+    ),
+    (VIEW_RUNTIME_SETTINGS_REFS, &["library_ui", "screens"]),
+];
+
 #[test]
-fn ui_parameter_count_only_shrinks() {
+fn reported_counts_stay_absent_from_their_zero_trees() {
     let (root, files) = app_sources();
-    let mut actual: BTreeMap<&'static str, usize> =
-        ALL_TREES.iter().map(|&tree| (tree, 0usize)).collect();
+    let mut found = Vec::new();
     for file in &files {
         let name = file_name(&root, file);
-        if name.ends_with("/tests.rs") {
-            continue;
+        let raw = std::fs::read_to_string(file).unwrap();
+        for (measure, scope, count) in file_counts(&name, &raw) {
+            if count > 0
+                && ABSENT
+                    .iter()
+                    .any(|(absent, trees)| *absent == measure && trees.contains(&scope.as_str()))
+            {
+                found.push(format!("{name}: {count} {measure}"));
+            }
         }
-        *actual.entry(top_level_tree(&name)).or_default() +=
-            ui_parameter_functions(&shipped(&code(file)));
     }
-    assert_tree_limits(
-        actual,
-        &UI_PARAMETER_LIMITS,
-        "ui-parameter-limits",
-        "shipped functions taking whole `Ui` (UI_PARAMETER_LIMITS)",
+    assert!(
+        found.is_empty(),
+        "these trees stay free of the counted construct: {found:#?}"
     );
 }
 
 #[test]
-fn owner_parameter_count_only_shrinks() {
-    let (root, files) = app_sources();
-    let mut actual: BTreeMap<&'static str, usize> =
-        ALL_TREES.iter().map(|&tree| (tree, 0usize)).collect();
-    for file in &files {
-        let name = file_name(&root, file);
-        if name.ends_with("/tests.rs") {
-            continue;
+fn file_counts_scope_by_tree_and_by_root_file() {
+    let view = "
+        fn draw(owner: Owner) -> impl IntoElement {
+            let _ = crate::root::player::playing(owner);
+            let _ = runtime();
+            let _ = Settings::default();
         }
-        *actual.entry(top_level_tree(&name)).or_default() +=
-            owner_parameter_functions(&shipped(&code(file)));
-    }
-    assert_tree_limits(
-        actual,
-        &OWNER_PARAMETER_LIMITS,
-        "owner-parameter-limits",
-        "shipped functions taking `Owner` (OWNER_PARAMETER_LIMITS)",
+    ";
+    assert_eq!(
+        file_counts("guide/rail.rs", view),
+        [
+            (OWNER_PARAMETERS, "guide".to_owned(), 1),
+            (ROOT_CALL_SITES, "guide".to_owned(), 1),
+            (AMBIENT_SERVICE_CALLS, "guide".to_owned(), 1),
+            (VIEW_RUNTIME_SETTINGS_REFS, "guide".to_owned(), 2),
+        ]
     );
+    let root = "
+        pub(crate) fn pause(owner: Owner) { crate::root::live_tune::stop(owner); }
+        pub(crate) fn resume(owner: Owner) { crate::root::player::play(owner); }
+    ";
+    assert_eq!(
+        file_counts("root/player.rs", root),
+        [
+            (OWNER_PARAMETERS, "root".to_owned(), 2),
+            (ROOT_CALL_SITES, "root".to_owned(), 1),
+            (AMBIENT_SERVICE_CALLS, "root".to_owned(), 0),
+            (ROOT_PUBLIC_FUNCTIONS, "root/player.rs".to_owned(), 2),
+            (ROOT_FORWARDERS, "root/player.rs".to_owned(), 0),
+        ]
+    );
+    assert!(file_counts("guide/tests.rs", view).is_empty());
 }
 
 #[test]
-fn root_call_site_count_only_shrinks() {
+fn no_shipped_function_takes_the_whole_ui() {
     let (root, files) = app_sources();
-    let mut actual: BTreeMap<&'static str, usize> =
-        ALL_TREES.iter().map(|&tree| (tree, 0usize)).collect();
-    for file in &files {
-        let name = file_name(&root, file);
-        if name.ends_with("/tests.rs") {
-            continue;
-        }
-        let source = shipped(&code(file));
-        let calls = if top_level_tree(&name) == "root" {
-            root_call_sites_excluding(&source, root_module_stem(&name))
-        } else {
-            root_call_sites(&source)
-        };
-        *actual.entry(top_level_tree(&name)).or_default() += calls;
-    }
-    assert_tree_limits(
-        actual,
-        &ROOT_CALL_SITE_LIMITS,
-        "root-call-site-limits",
-        "shipped `root::` call sites including root-to-root (ROOT_CALL_SITE_LIMITS)",
-    );
-}
-
-#[test]
-fn ambient_service_call_count_only_shrinks() {
-    let (root, files) = app_sources();
-    let mut actual: BTreeMap<&'static str, usize> =
-        ALL_TREES.iter().map(|&tree| (tree, 0usize)).collect();
-    for file in &files {
-        let name = file_name(&root, file);
-        if name.ends_with("/tests.rs") {
-            continue;
-        }
-        *actual.entry(top_level_tree(&name)).or_default() +=
-            ambient_runtime_schedule_settings_calls(&shipped(&code(file)));
-    }
-    assert_tree_limits(
-        actual,
-        &AMBIENT_SERVICE_CALL_LIMITS,
-        "ambient-service-call-limits",
-        "shipped ambient `runtime()`, `schedule()`, and `settings::` calls across all trees (AMBIENT_SERVICE_CALL_LIMITS)",
+    let found: Vec<_> = files
+        .iter()
+        .map(|file| file_name(&root, file))
+        .zip(&files)
+        .filter(|(name, _)| !name.ends_with("/tests.rs"))
+        .filter(|(_, file)| ui_parameter_functions(&shipped(&code(file))) > 0)
+        .map(|(name, _)| name)
+        .collect();
+    assert!(
+        found.is_empty(),
+        "shipped functions take the whole `Ui` in {found:?}; take an `Owner` or a feature store"
     );
 }
 

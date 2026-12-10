@@ -1,7 +1,6 @@
 //! Token and path helpers shared by the application checks and coupling reporter.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 
 pub(super) fn is_word(character: char) -> bool {
     character.is_ascii_alphanumeric() || character == '_'
@@ -96,9 +95,9 @@ fn expand_path<'a>(
     }
 }
 
-pub(super) fn code(path: &Path) -> String {
-    std::fs::read_to_string(path)
-        .unwrap()
+/// Drop everything after `//` on each line, as the source counters expect.
+pub(super) fn without_line_comments(source: &str) -> String {
+    source
         .lines()
         .map(|line| line.split("//").next().unwrap_or(""))
         .collect::<Vec<_>>()

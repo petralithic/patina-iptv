@@ -508,76 +508,18 @@ fn converted_stores_stay_at_zero() {
 }
 
 #[test]
-fn root_file_budgets_match_checked_in_list() {
-    assert!(
-        ROOT_FILE_LIMITS
-            .windows(2)
-            .all(|pair| pair[0].0 < pair[1].0),
-        "ROOT_FILE_LIMITS must be strictly sorted by file path"
-    );
-    let (root, files) = app_sources();
-    let mut found = BTreeMap::new();
-    for file in files {
-        let name = file_name(&root, &file);
-        if name == "root.rs" {
-            let raw = shipped(&std::fs::read_to_string(&file).unwrap());
-            let source = shipped(&code(&file));
-            assert_eq!(
-                (
-                    store_public_functions(&raw),
-                    ui_parameter_functions(&source),
-                    root_forwarder_functions(&raw),
-                ),
-                (0, 0, 0),
-                "root.rs should only declare submodules; put coordinator functions in src/root/<feature>.rs"
-            );
-            continue;
-        }
-        if !name.starts_with("root/") || name.ends_with("/tests.rs") {
-            continue;
-        }
-        let raw = shipped(&std::fs::read_to_string(&file).unwrap());
-        let source = shipped(&code(&file));
-        found.insert(
-            name,
-            (
-                store_public_functions(&raw),
-                ui_parameter_functions(&source),
-                root_forwarder_functions(&raw),
-            ),
-        );
-    }
-    let expected: BTreeMap<String, (usize, usize, usize)> = ROOT_FILE_LIMITS
-        .iter()
-        .map(|&(file, pub_fns, ui_fns, fwd_fns)| (file.to_owned(), (pub_fns, ui_fns, fwd_fns)))
-        .collect();
-    if is_blessing() && found != expected {
-        for (file, &(public, ui, forwarders)) in &found {
-            if let Some(&(old_public, old_ui, old_forwarders)) = expected.get(file) {
-                assert!(
-                    public <= old_public && ui <= old_ui && forwarders <= old_forwarders,
-                    "root-file-limits cannot bless an increase for {file}"
-                );
-            } else {
-                assert_eq!(
-                    ui, 0,
-                    "a new root module must take Owner, not whole Ui: {file}"
-                );
-            }
-        }
-        let row = |(file, (public, ui, forwarders)): (&String, &(usize, usize, usize))| {
-            format!("{file}\t{public}\t{ui}\t{forwarders}")
-        };
-        write_rows(
-            "root-file-limits",
-            expected.iter().map(row),
-            found.iter().map(row),
-        );
-        return;
-    }
+fn root_rs_only_declares_submodules() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/root.rs");
+    let raw = shipped(&std::fs::read_to_string(&file).unwrap());
+    let source = shipped(&code(&file));
     assert_eq!(
-        found, expected,
-        "root file counts changed; run IPTV_ARCHITECTURE_BLESS=1 with architecture:: and review the diff"
+        (
+            store_public_functions(&raw),
+            ui_parameter_functions(&source),
+            root_forwarder_functions(&raw),
+        ),
+        (0, 0, 0),
+        "root.rs should only declare submodules; put coordinator functions in src/root/<feature>.rs"
     );
 }
 
@@ -652,57 +594,19 @@ fn store_and_root_operation_edges_match_checked_in_list() {
 }
 
 #[test]
-fn external_signal_writes_only_shrink() {
+fn no_external_signal_writes() {
     let (root, files) = app_sources();
-    let mut actual: BTreeMap<&'static str, usize> =
-        ALL_TREES.iter().map(|&tree| (tree, 0usize)).collect();
-    for file in &files {
-        let name = file_name(&root, file);
-        if name.ends_with("/tests.rs") {
-            continue;
-        }
-        *actual.entry(top_level_tree(&name)).or_default() +=
-            external_signal_writes(&shipped(&code(file)));
-    }
-    assert_tree_limits(
-        actual,
-        &EXTERNAL_SIGNAL_WRITE_LIMITS,
-        "external-signal-write-limits",
-        "external signal writes (EXTERNAL_SIGNAL_WRITE_LIMITS)",
-    );
-}
-
-#[test]
-fn view_runtime_and_settings_refs_only_shrink() {
-    let (root, files) = app_sources();
-    let mut actual: BTreeMap<&'static str, usize> = FEATURE_TREES
-        .into_iter()
-        .chain(["shell"])
-        .map(|tree| (tree, 0usize))
+    let found: Vec<_> = files
+        .iter()
+        .map(|file| file_name(&root, file))
+        .zip(&files)
+        .filter(|(name, _)| !name.ends_with("/tests.rs"))
+        .filter(|(_, file)| external_signal_writes(&shipped(&code(file))) > 0)
+        .map(|(name, _)| name)
         .collect();
-    for file in &files {
-        let name = file_name(&root, file);
-        if name.ends_with("/tests.rs") {
-            continue;
-        }
-        if !(FEATURE_TREES
-            .iter()
-            .any(|t| name.starts_with(&format!("{t}/")))
-            || name.starts_with("shell/"))
-        {
-            continue;
-        }
-        let source = shipped(&code(file));
-        if is_drawing_file(&source) {
-            *actual.entry(top_level_tree(&name)).or_default() +=
-                page_runtime_or_settings_refs(&source, &name).len();
-        }
-    }
-    assert_tree_limits(
-        actual,
-        &VIEW_RUNTIME_SETTINGS_REF_LIMITS,
-        "view-runtime-settings-ref-limits",
-        "view runtime/settings refs (VIEW_RUNTIME_SETTINGS_REF_LIMITS)",
+    assert!(
+        found.is_empty(),
+        "{found:?} write a signal through a UI handle; call the owning store instead"
     );
 }
 
