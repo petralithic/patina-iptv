@@ -35,10 +35,13 @@ impl Overlay {
                 .run(crate::stores::window::WindowSet::lookup)
                 .main(|main| main.backup)
                 .is_some_and(|store| store.is_open()),
-            Overlay::Wizard => owner
-                .run(WindowSet::lookup)
-                .main(|main| main.wizard)
-                .is_some_and(|store| store.is_open()),
+            Overlay::Wizard => {
+                !crate::root::sports::exploring(owner)
+                    && owner
+                        .run(WindowSet::lookup)
+                        .main(|main| main.wizard)
+                        .is_some_and(|store| store.is_open())
+            }
             Overlay::Vod => owner
                 .run(crate::stores::window::WindowSet::lookup)
                 .main(|main| main.vod)
@@ -93,6 +96,7 @@ impl Overlay {
                 crate::root::menu::is_menu_open(owner)
                     && !crate::root::menu::is_playlist_popup_open(owner)
             }
+            Overlay::Sports => crate::root::sports::visible(owner),
             Overlay::Search => crate::root::search::is_open(owner),
             Overlay::ChannelPicker => crate::root::multiview::picker_is_open(owner),
             Overlay::ChannelList => crate::root::channels_list::is_open(owner),

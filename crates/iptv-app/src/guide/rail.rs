@@ -60,6 +60,7 @@ fn label(item: RailItem) -> &'static str {
     match item {
         RailItem::Search => tr("Search"),
         RailItem::Tv => tr("Live TV"),
+        RailItem::Sports => tr("Sports"),
         RailItem::Continue => tr("Continue watching"),
         RailItem::Recent => tr("Recently added"),
         RailItem::Movies => tr("Movies"),
@@ -72,6 +73,11 @@ fn label(item: RailItem) -> &'static str {
 /// A 24-unit line drawing in the text color.
 pub(crate) fn icon(item: RailItem) -> ImageSrc {
     crate::kit::ui_kit::icons::rail(item)
+}
+
+pub(super) fn sports_focused(store: GuideStore) -> bool {
+    let focus = store.focus();
+    focus.pane == Pane::Rail && focus.rail == RailItem::Sports
 }
 
 fn item_view(
@@ -87,7 +93,7 @@ fn item_view(
     let focused = move || {
         let focus = store.focus();
         open()
-            && kit.keys_shown()
+            && (kit.keys_shown() || item == RailItem::Sports)
             && index().is_some()
             && focus.pane == Pane::Rail
             && focus.rail == item
@@ -95,7 +101,7 @@ fn item_view(
     let color = move || {
         if focused() {
             rgb(FOCUSED_TEXT)
-        } else if item == RailItem::Tv {
+        } else if item == RailItem::Tv && !sports_focused(store) {
             rgb(kit.with_theme(|t| t.accent.light))
         } else {
             tint(WHITE, TEXT_SECONDARY_ALPHA)
@@ -105,7 +111,11 @@ fn item_view(
         .role(AccessibilityRole::Tab)
         .accessibility_elements_hidden(move || index().is_none())
         .accessibility_state(move || AccessibilityState {
-            selected: item == RailItem::Tv,
+            selected: if sports_focused(store) {
+                item == RailItem::Sports
+            } else {
+                item == RailItem::Tv
+            },
             ..Default::default()
         })
         .h(move || {
@@ -174,11 +184,14 @@ pub(crate) fn column(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
     });
     let part = move |bottom: bool| {
         view().children(
-            iptv_presentation::browse::rail_items(iptv_presentation::browse::VodAvailability {
-                shown: true,
-                any: true,
-                live_only: false,
-            })
+            iptv_presentation::browse::rail_items_with_sports(
+                iptv_presentation::browse::VodAvailability {
+                    shown: true,
+                    any: true,
+                    live_only: false,
+                },
+                true,
+            )
             .into_iter()
             .filter(move |i| i.at_bottom() == bottom)
             .map(move |item| item_view(store, kit, touch, size, item)),

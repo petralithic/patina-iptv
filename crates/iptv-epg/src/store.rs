@@ -13,7 +13,7 @@ use crate::intern::{Interner, NONE, Sym};
 use crate::matching::{ChannelKey, EpgRef, FeedId};
 use crate::settle::{ScheduleRules, Settled};
 use crate::time::{DAY, UnixTime};
-use crate::xmltv::{XmltvChannel, XmltvItem, XmltvProgram};
+use crate::xmltv::{Broadcast, XmltvChannel, XmltvItem, XmltvProgram};
 
 /// Storage settings (the reference UX's "store descriptions" and "past days
 /// to keep").
@@ -85,6 +85,8 @@ pub struct ProgramData<'a> {
     /// One-based.
     pub season: Option<u16>,
     pub episode: Option<u16>,
+    /// Explicit XMLTV airing metadata.
+    pub broadcast: Broadcast,
 }
 
 impl<'a> ProgramData<'a> {
@@ -109,6 +111,7 @@ impl<'a> ProgramData<'a> {
             catchup_id: p.catchup_id.as_deref(),
             season: narrow(season),
             episode: narrow(episode),
+            broadcast: p.broadcast,
         }
     }
 
@@ -255,6 +258,7 @@ pub(crate) fn intern_program(
     let mut e = Extra {
         season: p.season.unwrap_or(0),
         episode: p.episode.unwrap_or(0),
+        broadcast: p.broadcast,
         ..Extra::default()
     };
     let desc = p.desc.filter(|_| descriptions);
@@ -518,6 +522,7 @@ impl<'a> ProgramRef<'a> {
             catchup_id: self.catchup_id(),
             season,
             episode,
+            broadcast: extra::broadcast(&self.src.extras, self.slot.extra),
         }
     }
 

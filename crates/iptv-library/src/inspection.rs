@@ -1,7 +1,7 @@
 //! Portable values for source-explicit catalog and guide inspection.
 //! No view, database, network connection or player is part of this contract.
 use crate::{Choice, SourceId};
-use iptv_epg::{FeedId, MatchKind};
+use iptv_epg::{Broadcast, FeedId, MatchKind};
 use iptv_providers::ContentId;
 
 pub const MAX_PAGE: u32 = 200;
@@ -20,6 +20,67 @@ pub enum SourceScope {
 pub struct ChannelRef {
     pub source: SourceId,
     pub content: ContentId,
+}
+
+/// One admitted guide observation. Times include the effective group offset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SportsAiring {
+    pub channel: ChannelRef,
+    pub source_incarnation: String,
+    pub source_name: String,
+    pub channel_name: String,
+    /// Bounded playlist station name before applying the viewer’s display label.
+    pub station_name: Option<String>,
+    pub station: Option<CandidateRef>,
+    pub station_verified: bool,
+    pub from: i64,
+    pub to: i64,
+    pub title: String,
+    pub category: String,
+    pub explicit_end: bool,
+    pub broadcast: Broadcast,
+    pub fresh_until: Option<i64>,
+    pub revision: String,
+}
+
+/// An explicit, exact rejection of one local option.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SportsDismissal {
+    pub channel: ChannelRef,
+    pub source_incarnation: String,
+    pub event: String,
+    pub revision: String,
+}
+
+/// Canonical profile follow, independent of the currently enabled sources.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SportsPreference {
+    League(String),
+    Team(String),
+}
+
+/// An eligible local lineup entry for Sports discovery.
+#[derive(Debug)]
+pub struct SportsChannel {
+    pub key: ChannelRef,
+    pub source_incarnation: String,
+    pub source_name: String,
+    pub name: String,
+    pub station_name: Option<String>,
+    pub epg_id: Option<String>,
+    pub epg_name: Option<String>,
+    /// The read found no guide listing for this channel in the requested window.
+    pub unlisted: bool,
+}
+
+/// A coherent bounded read. A partial or truncated read cannot prove absence.
+#[derive(Debug)]
+pub struct SportsEvidence {
+    pub airings: Vec<SportsAiring>,
+    pub channels: Vec<SportsChannel>,
+    pub complete: bool,
+    pub stale: bool,
+    pub follows: Vec<SportsPreference>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -282,4 +343,26 @@ mod tests {
             );
         }
     }
+}
+
+/// A reviewed association between one explicit fixture and one local airing.
+/// Every field is evidence scope and must be checked on publication.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SportsFixtureApproval {
+    pub fixture: SportsFixtureRef,
+    pub airing: SportsDismissal,
+    /// Provider team keys in the local airing's participant order.
+    pub fixture_teams: [String; 2],
+    pub review_revision: String,
+    /// Earliest durable local anchor known for the pairing.
+    pub persisted_at: i64,
+}
+
+/// Provider-scoped identification of an explicitly reviewed fixture record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SportsFixtureRef {
+    pub provider: String,
+    pub sport: String,
+    pub league: String,
+    pub event: String,
 }

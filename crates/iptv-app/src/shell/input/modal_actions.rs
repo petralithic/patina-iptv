@@ -10,6 +10,11 @@ pub(super) fn apply(ui: nsh_core::prelude::Owner, action: Action) -> bool {
             crate::shell::startup_view::store_failure_key(ui, action)
         }
         Some(Overlay::KeepPictureMode) => crate::root::rate_match::key(ui, action),
+        Some(Overlay::Sports) => {
+            if let Some(store) = crate::root::sports::store(ui) {
+                store.key(action);
+            }
+        }
         Some(Overlay::Vod) => {
             if let Some(store) = ui
                 .run(crate::stores::window::WindowSet::lookup)

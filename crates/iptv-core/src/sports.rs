@@ -1,0 +1,196 @@
+//! Sports fixtures and local airing evidence. Hosts own provider requests and playback admission.
+
+pub mod editions;
+mod evidence;
+pub mod identity;
+pub mod leagues;
+pub mod reminders;
+
+pub use evidence::{
+    Access, AiringIdentity, AiringKind, Evidence, StationTrust, TimingTrust, classify,
+};
+
+/// Patina's identity for one fixture, stable across verified corrections.
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub struct EventKey(pub String);
+
+/// Canonical identity for a league, independent of fixture provider.
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub struct LeagueKey(pub String);
+
+/// Canonical identity for a team, independent of the viewer's lineup.
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub struct TeamKey(pub String);
+
+/// A team's display data and its stable canonical key.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Team {
+    /// Canonical identity used for grouping, focus and preferences.
+    pub key: TeamKey,
+    /// Display name from the selected directory or fixture.
+    pub name: String,
+    /// Text mark used when approved artwork is unavailable.
+    pub initials: String,
+}
+
+/// A valid, non-empty half-open interval of Unix seconds.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(try_from = "(i64, i64)", into = "(i64, i64)")]
+pub struct Interval {
+    start: i64,
+    end: i64,
+}
+
+impl TryFrom<(i64, i64)> for Interval {
+    type Error = &'static str;
+
+    fn try_from((start, end): (i64, i64)) -> Result<Self, Self::Error> {
+        Self::new(start, end).ok_or("invalid time interval")
+    }
+}
+
+impl From<Interval> for (i64, i64) {
+    fn from(interval: Interval) -> Self {
+        (interval.start, interval.end)
+    }
+}
+
+impl Interval {
+    /// Rejects empty, inverted or unrepresentable ranges.
+    pub fn new(start: i64, end: i64) -> Option<Self> {
+        (end.checked_sub(start)? > 0).then_some(Self { start, end })
+    }
+
+    /// First instant in the interval.
+    pub fn start(self) -> i64 {
+        self.start
+    }
+
+    /// First instant past the interval.
+    pub fn end(self) -> i64 {
+        self.end
+    }
+
+    /// Duration in seconds.
+    pub fn duration(self) -> i64 {
+        self.end - self.start
+    }
+
+    /// Whether the instant is inside the interval.
+    pub fn contains(self, now: i64) -> bool {
+        self.start <= now && now < self.end
+    }
+
+    /// Whether the intervals share any instants.
+    pub fn overlaps(self, other: Self) -> bool {
+        self.start < other.end && other.start < self.end
+    }
+}
+
+/// Normalized coarse game status across sports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum EventStatus {
+    /// Expected to start as scheduled.
+    Scheduled,
+    /// In progress.
+    Live,
+    /// Finished.
+    Final,
+    /// Moved to a later time or awaiting a replacement schedule.
+    Postponed,
+    /// Will not take place.
+    Canceled,
+    /// The source has not supplied a recognized state.
+    Unknown,
+}
+
+/// Discovered sports fixture, regardless of whether a local feed carries it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Event {
+    /// Stable fixture identity.
+    pub key: EventKey,
+    /// Canonical league, or a designated catch-all league for unresolved sports.
+    pub league: LeagueKey,
+    /// Participating teams in source-independent display order.
+    pub participants: Vec<Team>,
+    /// Scheduled or nominal grid interval. Unscheduled games have no interval.
+    pub interval: Option<Interval>,
+    /// Coarse state, independent of scores.
+    pub status: EventStatus,
+    /// Complete score pair in participant order. Zero is a known score.
+    pub scores: Option<[u16; 2]>,
+}
+
+/// Provider-local event identity, including sport and league namespaces.
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub struct FixtureRef {
+    /// Configured provider identity.
+    pub provider: String,
+    /// Sport identifier within the provider's catalog.
+    pub sport: String,
+    /// League identifier within the sport.
+    pub league: String,
+    /// Provider competition or event ID.
+    pub event: String,
+}
+
+/// Scheduled broadcaster information that may help locate a local airing.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BroadcastOffer {
+    /// Network or service brand.
+    pub network: String,
+    /// Specific local affiliate or feed edition, when supplied.
+    pub affiliate: Option<String>,
+    /// Language of the feed, when known.
+    pub language: Option<String>,
+    /// Market of the offer, when supplied.
+    pub region: Option<String>,
+}
+
+/// Strength of the current evidence and access decision for a local option.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WatchStatus {
+    /// Verified airing on a permitted channel.
+    Confirmed,
+    /// A candidate that requires explicit manual selection or stronger evidence.
+    Possible,
+    /// Previously observed evidence that can no longer verify playback.
+    Stale,
+    /// Local policy or a conflicting/dismissed airing excludes the option.
+    Restricted,
+}
+
+/// Evidence for an individual fixture and local airing. A host revalidates
+/// this value before handing over playback or promoting an active preview.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WatchOption {
+    /// Exact event covered by this decision.
+    pub event: EventKey,
+    /// Source, source incarnation and channel identity.
+    pub channel: crate::live::Identity,
+    /// Exact local guide or verified slot interval.
+    pub airing: Interval,
+    /// Opaque revision of the source and airing evidence.
+    pub revision: String,
+    /// Display name of the local channel.
+    pub name: String,
+    /// Latest local classification of the option.
+    pub status: WatchStatus,
+}
+
+impl WatchOption {
+    /// Whether this evidence confirms the selected event at the instant of live playback.
+    pub fn confirms_live(&self, event: &EventKey, now: i64) -> bool {
+        self.status == WatchStatus::Confirmed && &self.event == event && self.airing.contains(now)
+    }
+}

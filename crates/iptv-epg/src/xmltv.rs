@@ -35,6 +35,21 @@ pub struct XmltvProgram {
     pub rating: Option<Rating>,
     /// The `catchup-id` attribute, used by some catch-up URL schemes.
     pub catchup_id: Option<String>,
+    /// Explicit XMLTV airing metadata.
+    pub broadcast: Broadcast,
+}
+
+/// A programme's explicit airing type. Previously shown takes precedence
+/// when a feed supplies both markers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Broadcast {
+    /// No explicit airing type.
+    #[default]
+    Unknown,
+    /// A `<live>` marker.
+    Live,
+    /// A `<previously-shown>` marker.
+    PreviouslyShown,
 }
 
 /// An `<episode-num>` element.

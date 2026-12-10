@@ -10,7 +10,7 @@ use quick_xml::events::{BytesRef, BytesStart, Event};
 
 use crate::decode::{Compression, DecodeError, GZIP_SLICE, InputDecoder};
 use crate::time::{TimePolicy, parse_xmltv_time};
-use crate::xmltv::{EpisodeNum, Rating, XmltvChannel, XmltvItem, XmltvProgram};
+use crate::xmltv::{Broadcast, EpisodeNum, Rating, XmltvChannel, XmltvItem, XmltvProgram};
 
 /// Parser settings, usually one per EPG source.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -501,11 +501,7 @@ enum Field {
 
 enum Body {
     Channel(XmltvChannel),
-    Program {
-        p: XmltvProgram,
-        start_ok: bool,
-        bad_stop: bool,
-    },
+    Program(XmltvProgram),
 }
 
 /// One `<channel>` or `<programme>` being assembled.
@@ -516,6 +512,8 @@ struct Element {
     field_depth: u32,
     text: String,
     system: Option<String>,
+    bad_start: bool,
+    bad_stop: bool,
     body: Body,
 }
 
@@ -526,28 +524,32 @@ impl Element {
             Event::Start(e) | Event::Empty(e) => e,
             _ => return None,
         };
-        let body = match e.name().as_ref() {
-            "channel" => Body::Channel(XmltvChannel {
-                id: attr(e, "id").unwrap_or_default().trim().to_string(),
-                ..XmltvChannel::default()
-            }),
+        let (body, bad_start, bad_stop) = match e.name().as_ref() {
+            "channel" => (
+                Body::Channel(XmltvChannel {
+                    id: attr(e, "id").unwrap_or_default().trim().to_string(),
+                    ..XmltvChannel::default()
+                }),
+                false,
+                false,
+            ),
             "programme" => {
                 let start_t = attr(e, "start").and_then(|s| parse_xmltv_time(&s, opts.time));
                 let stop_raw = attr(e, "stop").filter(|s| !s.trim().is_empty());
                 let stop = stop_raw
                     .as_deref()
                     .and_then(|s| parse_xmltv_time(s, opts.time));
-                Body::Program {
-                    p: XmltvProgram {
+                (
+                    Body::Program(XmltvProgram {
                         channel: attr(e, "channel").unwrap_or_default().trim().to_string(),
                         start: start_t.unwrap_or_default(),
                         stop,
                         catchup_id: attr(e, "catchup-id").filter(|s| !s.is_empty()),
                         ..XmltvProgram::default()
-                    },
-                    start_ok: start_t.is_some(),
-                    bad_stop: stop_raw.is_some() && stop.is_none(),
-                }
+                    }),
+                    start_t.is_none(),
+                    stop_raw.is_some() && stop.is_none(),
+                )
             }
             _ => return None,
         };
@@ -558,6 +560,8 @@ impl Element {
             field_depth: 0,
             text: String::new(),
             system: None,
+            bad_start,
+            bad_stop,
             body,
         })
     }
@@ -570,8 +574,8 @@ impl Element {
                 self.depth += 1;
             }
             Event::Empty(e) => {
-                if self.depth == 0 && e.name().as_ref() == "icon" {
-                    self.icon(&e);
+                if self.depth == 0 {
+                    self.marker(&e);
                 }
             }
             Event::End(_) => {
@@ -616,11 +620,10 @@ impl Element {
             "category" if !channel => Field::Category,
             "episode-num" if !channel => Field::EpisodeNum,
             "rating" if !channel => Field::Rating,
-            "icon" => {
-                self.icon(e);
+            _ => {
+                self.marker(e);
                 Field::None
             }
-            _ => Field::None,
         };
         self.field_depth = 1;
         self.text.clear();
@@ -629,10 +632,22 @@ impl Element {
         }
     }
 
+    fn marker(&mut self, e: &BytesStart) {
+        if e.name().as_ref() == "icon" {
+            self.icon(e);
+        } else if let Body::Program(p) = &mut self.body {
+            match e.name().as_ref() {
+                "previously-shown" => p.broadcast = Broadcast::PreviouslyShown,
+                "live" if p.broadcast == Broadcast::Unknown => p.broadcast = Broadcast::Live,
+                _ => {}
+            }
+        }
+    }
+
     fn icon(&mut self, e: &BytesStart) {
         let slot = match &mut self.body {
             Body::Channel(c) => &mut c.icon,
-            Body::Program { p, .. } => &mut p.icon,
+            Body::Program(p) => &mut p.icon,
         };
         if slot.is_none() {
             *slot = attr(e, "src")
@@ -659,7 +674,7 @@ impl Element {
                     c.display_names.push(value);
                 }
             }
-            Body::Program { p, .. } => match field {
+            Body::Program(p) => match field {
                 // Superscript badges ("ᴸᶦᵛᵉ") read as words: `fold_superscripts`.
                 Field::Title if p.title.is_empty() => p.title = folded(value),
                 Field::SubTitle if p.sub_title.is_none() => p.sub_title = Some(folded(value)),
@@ -691,19 +706,15 @@ impl Element {
                     sink(XmltvItem::Channel(c));
                 }
             }
-            Body::Program {
-                p,
-                start_ok,
-                bad_stop,
-            } => {
+            Body::Program(p) => {
                 if p.channel.is_empty() {
                     w.program_without_channel += 1;
-                } else if !start_ok {
+                } else if self.bad_start {
                     w.bad_start += 1;
                 } else if p.title.is_empty() {
                     w.program_without_title += 1;
                 } else {
-                    w.bad_stop += u64::from(bad_stop);
+                    w.bad_stop += u64::from(self.bad_stop);
                     stats.programs += 1;
                     sink(XmltvItem::Program(p));
                 }

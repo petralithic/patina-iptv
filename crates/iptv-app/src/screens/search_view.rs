@@ -40,6 +40,7 @@ fn tab_label(tab: Tab, count: usize, programs: ProgramSearch) -> String {
         count.to_string()
     };
     match (tab, programs) {
+        (Tab::Sports, _) => trf("Sports · {count}", &[("count", count.as_str().into())]),
         (Tab::Channels, _) => trf("Channels · {count}", &[("count", (&count).into())]),
         (Tab::Programs, ProgramSearch::Unavailable) => tr("Programs · no guide data").to_owned(),
         (Tab::Programs, ProgramSearch::Building) => tr("Programs · …").to_owned(),
@@ -117,6 +118,11 @@ fn hint(store: SearchStore, kit: Kit) -> &'static str {
             (false, false) => tr("Tap the search field to edit, or choose Clear"),
         };
     }
+    if store.sports_only()
+        || store.read_screen(|screen| screen.state.tab() == Tab::Sports) == Some(true)
+    {
+        return tr("Open a fixture for game details and local watch options");
+    }
     let idle = phase == Phase::Idle;
     let add = store.picking();
     match (kit.keys_shown(), idle) {
@@ -151,6 +157,13 @@ fn header(store: SearchStore, kit: Kit, touch: TouchHook, size: Scale) -> impl I
             .unwrap_or(false)
     };
     let compact = move || compact_header(size);
+    let query_label = move || {
+        if store.sports_only() {
+            tr("Team or league")
+        } else {
+            tr("Channel, number or program")
+        }
+    };
     view()
         .grid()
         .grid_template_columns(move || {
@@ -181,13 +194,13 @@ fn header(store: SearchStore, kit: Kit, touch: TouchHook, size: Scale) -> impl I
                 .col_start(move || if compact() { 1_i16 } else { 2 })
                 .col_end(move || if compact() { -1_i16 } else { 3 })
                 .min_w(px(0.0))
-                .label(move || tr("Channel, number or program"))
+                .label(query_label)
                 .value(move || {
                     store
                         .read_screen(|s| s.state.query().to_owned())
                         .unwrap_or_default()
                 })
-                .placeholder(move || tr("Channel, number or program"))
+                .placeholder(query_label)
                 .auto_focus(want_keyboard.get_untracked())
                 .auto_capitalize(AutoCapitalize::None)
                 .auto_correct(false)
@@ -402,8 +415,18 @@ fn results(store: SearchStore, kit: Kit, touch: TouchHook, size: Scale) -> impl 
                         .flex_row()
                         .flex_wrap()
                         .gap(move || size.px(8.0))
-                        .child(tab_button(store, kit, touch, Tab::Channels, size))
-                        .child(tab_button(store, kit, touch, Tab::Programs, size)),
+                        .child(when(
+                            move || !store.sports_only(),
+                            move || tab_button(store, kit, touch, Tab::Channels, size),
+                        ))
+                        .child(when(
+                            move || !store.sports_only(),
+                            move || tab_button(store, kit, touch, Tab::Programs, size),
+                        ))
+                        .child(when(
+                            move || store.sports_offered(),
+                            move || tab_button(store, kit, touch, Tab::Sports, size),
+                        )),
                 )
                 .child(when(
                     move || !status(store).is_empty(),
@@ -446,6 +469,7 @@ fn result_row(
     size: Scale,
 ) -> impl IntoElement {
     let item = move || store.result_at(at.index());
+    let sports = move || store.sports_result_at(at.index());
     let family = move || match item() {
         Some((_, Some(_))) => CONDENSED,
         _ => SANS,
@@ -453,6 +477,13 @@ fn result_row(
     let focused = move || focused_index.get() == Some(at.index());
     let mark = move || mark(kit, focused());
     let line1 = move || match item() {
+        Some((ResultId::Sports(_), _)) => sports()
+            .map(|hit| {
+                hit.event_label
+                    .clone()
+                    .unwrap_or_else(|| crate::kit::sports_words::sport_title(&hit.event))
+            })
+            .unwrap_or_default(),
         Some((ResultId::Channel(id), _)) => store
             .channel_row_info(&id)
             .map(|(line, _, _)| line)
@@ -461,6 +492,18 @@ fn result_row(
         _ => String::new(),
     };
     let line2 = move || match item() {
+        Some((ResultId::Sports(_), _)) => sports()
+            .map(|hit| {
+                format!(
+                    "{} · {}",
+                    crate::kit::sports_words::league_name(&hit.event.league),
+                    crate::kit::sports_words::event_time(
+                        &hit.event,
+                        iptv_presentation::sports::Scores::Hidden
+                    )
+                )
+            })
+            .unwrap_or_default(),
         Some((ResultId::Channel(id), _))
             if store
                 .channel_row_info(&id)
@@ -472,6 +515,14 @@ fn result_row(
         _ => String::new(),
     };
     let marker = move || match item() {
+        Some((ResultId::Sports(_), _)) => sports().map_or_else(String::new, |hit| {
+            hit.watch
+                .map_or_else(
+                    || tr("No verified local channel"),
+                    crate::kit::sports_words::watch_label,
+                )
+                .to_owned()
+        }),
         Some((_, Some(h))) => badge(&h),
         _ => String::new(),
     };

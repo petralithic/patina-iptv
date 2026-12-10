@@ -88,7 +88,7 @@ mod guide_sources;
 pub use guide_revisions::GuideRevisions;
 mod history;
 mod inspection;
-pub use inspection::InspectionAccess;
+pub use inspection::{InspectionAccess, digest as inspection_digest};
 mod inspection_stage;
 pub use inspection_stage::{INSPECTION_STAGE_BYTES, InspectionStage};
 mod library_preferences;
@@ -105,6 +105,7 @@ mod search;
 mod search_history;
 mod source_settings;
 mod sources;
+mod sports_reminders;
 mod sync;
 mod vod;
 

@@ -20,6 +20,7 @@ pub mod parental;
 pub mod playback;
 pub mod recording;
 pub mod reorder;
+pub mod sports;
 pub mod tracks;
 
 pub mod on_demand;
