@@ -63,6 +63,45 @@ fn beside_player_windows_tiles_take_only_the_free_surfaces() {
 }
 
 #[test]
+fn verified_add_keeps_active_heard_and_existing_surfaces_with_focus_sound_enabled() {
+    let mut mv = Multiview::open(10, DESKTOP).beside([1]);
+    add(&mut mv, 20);
+    mv.set_paused(1, true);
+    mv.set_sound_follows_focus(true);
+    let existing = mv.tiles().to_vec();
+    let active = mv.active().id();
+    let heard_surface = mv.audible_surface();
+
+    assert_eq!(mv.verified_surface(&30), Some(3));
+    assert_eq!(mv.add_verified(30), Some(3));
+    assert_eq!(mv.assignments(), [Some(10), None, Some(20), Some(30)]);
+    assert_eq!(&mv.tiles()[..2], existing.as_slice());
+    assert_eq!(mv.active().id(), active);
+    assert_eq!(mv.audible_surface(), heard_surface);
+    assert!(!mv.tiles()[2].paused);
+
+    let full = mv.clone();
+    assert_eq!(mv.add_verified(40), None);
+    assert_eq!(mv, full);
+}
+
+#[test]
+fn verified_add_leaves_duplicates_and_pending_picker_untouched() {
+    let mut mv = Multiview::open(10, DESKTOP);
+    let before = mv.clone();
+    assert_eq!(mv.add_verified(10), None);
+    assert_eq!(mv, before);
+
+    assert_eq!(mv.add(), Outcome::PickChannel);
+    let pending = mv.clone();
+    assert_eq!(mv.verified_surface(&20), None);
+    assert_eq!(mv.add_verified(20), None);
+    assert_eq!(mv, pending);
+    mv.cancel_pick();
+    assert_eq!(mv.add_verified(20), Some(1));
+}
+
+#[test]
 fn the_grid_holds_just_the_tiles() {
     let grid = |n: usize, i: usize| Layout::Grid { tiles: n }.rect(i, TABLET);
     let (w, h) = (2560.0, 1600.0);
