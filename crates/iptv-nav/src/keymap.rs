@@ -73,6 +73,11 @@ pub enum Action {
     ShowControls,
     /// The recently played channels.
     ShowHistory,
+    /// The playing program's details (the play bar's Program details).
+    ShowDetails,
+    /// The recently watched strip over full-screen live video: TV Guide,
+    /// the channels watched before, Clear (a TV's Long OK).
+    ShowRecent,
     ChannelUp,
     ChannelDown,
     /// Back to the channel played before the current one (again: return).
@@ -200,9 +205,18 @@ impl Keymap {
         Keymap::defaults()
     }
 
-    /// The TV's default map opens the shared play bar on either OK press.
+    /// The TV's default map: OK over the video opens the shared play bar,
+    /// Long OK the recently watched strip (#770).
     pub fn tv() -> Self {
-        Self::with_player_ok(Action::ShowControls)
+        let mut map = Self::with_player_ok(Action::ShowControls);
+        for binding in &mut map.defaults {
+            if (binding.context, binding.key, binding.press)
+                == (Some(Context::Player), RemoteKey::Ok, Press::Long)
+            {
+                binding.action = Action::ShowRecent;
+            }
+        }
+        map
     }
 
     /// The shared default bindings, without user overrides.
@@ -624,17 +638,36 @@ mod tests {
     }
 
     #[test]
-    fn the_tv_opens_the_play_bar_for_both_ok_presses() {
+    fn the_tv_opens_the_play_bar_on_ok_and_the_recent_strip_on_long_ok() {
         let mut map = Keymap::tv();
-        for press in [Press::Short, Press::Long] {
-            assert_eq!(
-                map.resolve(Player, RemoteKey::Ok, press),
-                Some(Action::ShowControls)
-            );
-        }
+        assert_eq!(
+            map.resolve(Player, RemoteKey::Ok, Press::Short),
+            Some(Action::ShowControls)
+        );
+        assert_eq!(
+            map.resolve(Player, RemoteKey::Ok, Press::Long),
+            Some(Action::ShowRecent)
+        );
+        // Over the play bar or the strip, OK presses and Long OK opens the
+        // play bar, as before; elsewhere Long OK keeps its meaning.
         assert_eq!(
             map.resolve(Controls, RemoteKey::Ok, Press::Short),
             Some(Action::Select)
+        );
+        assert_eq!(
+            map.resolve(Controls, RemoteKey::Ok, Press::Long),
+            Some(Action::ShowControls)
+        );
+        for ctx in [Guide, Groups, ChannelList] {
+            assert_eq!(
+                map.resolve(ctx, RemoteKey::Ok, Press::Long),
+                Some(Action::ShowMenu)
+            );
+        }
+        assert_eq!(
+            Keymap::defaults().resolve(Player, RemoteKey::Ok, Press::Long),
+            Some(Action::ShowControls),
+            "only the TV's map has the strip"
         );
         map.set_override(b(
             Some(Player),

@@ -7,6 +7,7 @@
 
 mod info;
 mod progress;
+mod strip;
 
 use iptv_presentation::play_bar::Control;
 use iptv_presentation::play_bar::layout::{self as order, Arrangement as Layout, Measures};
@@ -267,8 +268,14 @@ fn back(
 /// tablet's or back (a foldable phone, unfolded): its buttons' side and
 /// margins are read as it is made.
 fn bar(store: PlayBarStore, kit: Kit, touch: TouchHook) -> impl IntoElement {
-    when(crate::kit::scale::phone, move || bar_now(store, kit, touch))
-        .otherwise(move || bar_now(store, kit, touch))
+    when(
+        move || store.strip_open(),
+        move || strip::strip(store, kit, touch),
+    )
+    .otherwise(move || {
+        when(crate::kit::scale::phone, move || bar_now(store, kit, touch))
+            .otherwise(move || bar_now(store, kit, touch))
+    })
 }
 
 fn bar_now(store: PlayBarStore, kit: Kit, touch: TouchHook) -> impl IntoElement {

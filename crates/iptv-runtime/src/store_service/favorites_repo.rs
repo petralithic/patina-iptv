@@ -32,6 +32,8 @@ impl Drop for Counted {
 #[derive(Clone)]
 pub(crate) enum FavoriteWrite {
     ClearHistory,
+    /// The recently watched channels of these playlists (#770).
+    ClearRecent(Vec<SourceId>),
     Watched {
         source: SourceId,
         key: String,
@@ -204,6 +206,7 @@ fn any_enabled_vod(store: &Store) -> Result<bool, StoreError> {
 fn persist(store: &mut Store, write: FavoriteWrite) -> Result<(), StoreError> {
     match write {
         FavoriteWrite::ClearHistory => store.clear_history(None).map(|_| ()),
+        FavoriteWrite::ClearRecent(sources) => store.clear_live_history(&sources).map(|_| ()),
         FavoriteWrite::WatchTime {
             source,
             key,

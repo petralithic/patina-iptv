@@ -231,6 +231,67 @@ fn epg_override_survives_refresh_and_clears() {
     assert!(s.orphaned_overlays(Some(src)).unwrap().is_empty());
 }
 
+/// A TV's recently watched strip clears only what it shows (#770): the live
+/// plays of the playlists it lists. Their watch time (the Most and Least
+/// watched sorts), their on-demand history and progress (Continue watching)
+/// and other playlists' plays stay.
+#[test]
+fn clearing_recent_channels_keeps_watch_time_other_playlists_and_on_demand_progress() {
+    use iptv_core::organization::Sort;
+    use iptv_library::OrganizationScope;
+
+    let (mut s, src, cat) = setup(3, 1);
+    let other = s.add_source(&xtream_source("Xt")).unwrap();
+    let c = |i: usize| cat.channels[i].id.clone();
+    s.record_watch(src, &c(0), ContentKind::Live, 100, None)
+        .unwrap();
+    s.record_watch(src, &c(1), ContentKind::Live, 200, None)
+        .unwrap();
+    s.add_channel_watch_time(src, &c(2), 60_000).unwrap();
+    s.add_channel_watch_time(src, &c(0), 10_000).unwrap();
+    let movie = ContentId::from_stored("xt:movie:9");
+    s.record_watch(src, &movie, ContentKind::Movie, 300, Some(37))
+        .unwrap();
+    s.record_watch(other, &c(1), ContentKind::Live, 400, None)
+        .unwrap();
+    let key = iptv_core::vod::Key {
+        source: src.0,
+        kind: iptv_core::vod::Kind::Movie,
+        id: "xt:movie:9".into(),
+    };
+    let progress = iptv_core::vod::Progress::observed(37_000, Some(120_000), false);
+    s.save_vod_progress(&key, None, progress).unwrap();
+    let scope = OrganizationScope::GroupChannels(cat.groups[0].id.clone());
+    s.set_guide_sort(src, &scope, Sort::MostWatched).unwrap();
+    let most_watched = |s: &Store| -> Vec<ContentId> {
+        s.ordered_guide_channels(src, &scope)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.channel.id)
+            .collect()
+    };
+    let before = most_watched(&s);
+    assert_eq!(before[..2], [c(2), c(0)]);
+
+    assert_eq!(s.clear_live_history(&[src]).unwrap(), 2);
+    assert!(
+        s.recent(Some(src), Some(ContentKind::Live), 10)
+            .unwrap()
+            .is_empty(),
+        "the strip's playlist has no recent channel left"
+    );
+    let kept = s.recent(None, None, 10).unwrap();
+    assert_eq!(
+        kept.iter()
+            .map(|e| (e.source_id, e.kind))
+            .collect::<Vec<_>>(),
+        [(other, ContentKind::Live), (src, ContentKind::Movie)],
+        "another playlist's plays and on-demand history stay"
+    );
+    assert_eq!(most_watched(&s), before, "watch time stays");
+    assert_eq!(s.vod_progress(&key).unwrap(), progress);
+}
+
 #[test]
 fn history_lists_recent_items_once_and_survives_refresh() {
     let (mut s, src, cat) = setup(3, 1);

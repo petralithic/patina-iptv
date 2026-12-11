@@ -13,12 +13,20 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 source "$root/tools/ci/locked-build-env.sh"
 nsh=${NSH:-$root/../nsh-patina/target/release/nsh}
+nsh_spec=$nsh
+case "$nsh" in
+  */*) ;;
+  *)
+    # Resolve bare command overrides (e.g. NSH=nsh) through PATH before -x.
+    nsh=$(type -P "$nsh" 2>/dev/null || true)
+    ;;
+esac
 
 # Check packaging prerequisites up front so missing tools fail immediately
 # instead of after building the release runner (~5 minutes).
 # notices.sh runs cargo-about, and audit-runners.sh runs cargo-deny.
-if [ ! -x "$nsh" ]; then
-  echo "error: nsh-cli not found at $nsh (run tools/bootstrap.sh or set NSH=...)" >&2
+if [ -z "$nsh" ] || [ ! -f "$nsh" ] || [ ! -x "$nsh" ]; then
+  echo "error: nsh-cli not found at $nsh_spec (run tools/bootstrap.sh or set NSH=...)" >&2
   exit 1
 fi
 

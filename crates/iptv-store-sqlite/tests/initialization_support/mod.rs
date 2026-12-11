@@ -73,6 +73,10 @@ pub fn child(test: &str, marker: &str, timeout: Duration) -> io::Result<Output> 
 /// them. If that overlaps `OPENSSL_cleanup` at exit (registered with
 /// `atexit`), both free the thread's handler list: a double free. `join`
 /// waits for the thread to terminate, destructors included.
+/// `iptv_sqlcipher_init::initialize` keeps OpenSSL from registering that
+/// handler (#741), but these children race SQLite's first initialization
+/// on purpose, so a worker that opens a connection directly can initialize
+/// OpenSSL first.
 pub fn join_terminated<T>(workers: Vec<std::thread::ScopedJoinHandle<'_, T>>) {
     for worker in workers {
         if let Err(panic) = worker.join() {
