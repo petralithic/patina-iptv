@@ -125,7 +125,7 @@ pub(super) fn layer(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale)
             Route::Options(target) => {
                 let heading = match &target {
                     OptionsTarget::Group(group) => group_label(group),
-                    OptionsTarget::Team(team) => store.team_name(team),
+                    OptionsTarget::Team { key, .. } => store.team_name(key),
                     OptionsTarget::Hidden => tr("Manage hidden items").to_owned(),
                 };
                 let choices = store.menu_choices();
@@ -239,7 +239,7 @@ fn option_label(store: SportsStore, target: &OptionsTarget, action: &OptionActio
     match action {
         OptionAction::Favorite(follow, state) => favorite_label(store, follow, *state),
         OptionAction::Hide => match target {
-            OptionsTarget::Team(_) => tr("Hide team"),
+            OptionsTarget::Team { .. } => tr("Hide team"),
             _ => tr("Hide group"),
         }
         .to_owned(),

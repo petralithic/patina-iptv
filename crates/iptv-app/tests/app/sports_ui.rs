@@ -257,6 +257,64 @@ fn group_and_team_menus_reorder_hide_and_restore_entries_by_identity() {
 }
 
 #[test]
+fn the_compact_rail_reveals_remote_focus_and_team_options_preserve_game_details() {
+    let Some(_home) = isolated!() else { return };
+    let mut app = open(Idiom::Desktop);
+    step(app.set_viewport(Size::new(px(390.0), px(740.0))));
+    let options = "role:button[More options for Northport – Summit]";
+    step(app.wait_for(options));
+    let settings = "id:sports-navigation-rail >> role:tab[Settings]";
+    assert!(
+        app.screen()
+            .layout(settings)
+            .unwrap()
+            .is_some_and(|tab| tab.clipped)
+    );
+    step(app.press_key("left"));
+    step(app.press_key("left"));
+    for _ in 0..6 {
+        step(app.press_key("down"));
+    }
+    step(app.wait_until(
+        "focused destination is visible",
+        Duration::from_secs(3),
+        |screen| {
+            screen
+                .layout(settings)
+                .unwrap()
+                .is_some_and(|tab| !tab.hidden && !tab.clipped)
+        },
+    ));
+    // Return through the Sports tab and to the upcoming game's own actions.
+    for _ in 0..6 {
+        step(app.press_key("up"));
+    }
+    step(app.press_key("right"));
+    step(app.press(options));
+    wait_text(&mut app, "sports-details-title", "Northport – Summit");
+    let team = "id:sports-details >> role:button[More options for Northport]";
+    step(app.press(team));
+    let hide = "id:sports-options >> role:menuitem[Hide team]";
+    step(app.wait_for(hide));
+    assert!(
+        !app.screen()
+            .matches("id:sports-options >> role:menuitem[Move up]")
+            .unwrap()
+    );
+    step(app.press("id:sports-options >> role:button[Back]"));
+    wait_text(&mut app, "sports-details-title", "Northport – Summit");
+    step(app.press(team));
+    step(app.press(hide));
+    step(app.wait_for_gone("id:sports-options", Duration::from_secs(3)));
+    step(app.wait_for_gone(options, Duration::from_secs(3)));
+    assert!(
+        app.screen()
+            .matches("role:button[Bayview – Red Valley]")
+            .unwrap()
+    );
+}
+
+#[test]
 fn espn_is_named_at_the_native_fixture_consent_prompt() {
     fn here() {}
     let Some(home) = crate::isolated::run_with_env(

@@ -19,6 +19,7 @@ pub(crate) const RAIL_OPEN_W: f32 = 248.0;
 pub(crate) const ITEM_H: f32 = 44.0;
 const ICON: f32 = 22.0;
 pub(crate) const ITEM_MARGIN: f32 = 2.0;
+pub(crate) const ITEM_SIDE_MARGIN: f32 = 6.0;
 
 pub(crate) fn item_height_for(available: f32, count: usize) -> f32 {
     let count = count.max(1) as f32;
@@ -90,7 +91,7 @@ pub(crate) fn item_button(
             ..Default::default()
         })
         .h(move || px(if visible() { height() } else { 0.0 }))
-        .mx(px(6.0))
+        .mx(px(ITEM_SIDE_MARGIN))
         .my(move || px(if visible() { ITEM_MARGIN } else { 0.0 }))
         .px(px(11.0))
         .flex_row()

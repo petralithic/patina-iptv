@@ -267,6 +267,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     let reminder_runtime = Rc::clone(&runtime);
     let delivery_runtime = Rc::clone(&runtime);
     let hooks = Hooks {
+        agenda: crate::kit::layout::sports_agenda,
         espn_fixtures,
         team_image: artwork.clone().map(|artwork| {
             Rc::new(move |team, dark| artwork.source(SearchIndex(index), team, dark)) as Rc<_>

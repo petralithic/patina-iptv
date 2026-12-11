@@ -34,6 +34,17 @@ pub(super) fn mount(kit: Kit, touch: TouchHook, state: super::State) -> impl Int
     let today = interval(NOW - HOUR, NOW + 6 * HOUR);
     let owner = Owner::current();
     let hooks = Hooks {
+        agenda: crate::kit::layout::sports_agenda,
+        rail_items: Rc::new(|| {
+            iptv_presentation::browse::rail_items_with_sports(
+                iptv_presentation::browse::VodAvailability {
+                    shown: true,
+                    any: true,
+                    live_only: false,
+                },
+                true,
+            )
+        }),
         spawn: Rc::new(move |task| owner.run(|| drop(spawn(task)))),
         team_image: matches!(state, State::SportsLogos)
             .then(|| Rc::new(|team, _| signal(generated_logo(&team))) as Rc<_>),
