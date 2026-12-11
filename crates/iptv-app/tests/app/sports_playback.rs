@@ -177,7 +177,7 @@ fn library_search_returns_to_live_tv_after_opening_a_sports_result() {
     open_rail_item(app, "Search");
     step(app.type_text("id:search-field", "Northport"));
     step(app.run_for(DELAY));
-    let sports_tab = "id:search-screen >> role:tab[/Sports/]";
+    let sports_tab = "id:search-screen >> role:tab[Sports · 2]";
     step(app.wait_for(sports_tab));
     step(app.press(sports_tab));
     let result = "id:search-screen >> role:button[Northport – Lake City]";

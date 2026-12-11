@@ -18,7 +18,7 @@ use nsh_core::prelude::*;
 use crate::{
     kit::facts::{Kit, TouchHook},
     screens::sports_view::{self, Preview},
-    stores::sports::{Choice, Hooks, Snapshot, SportsStore},
+    stores::sports::{Choice, Hooks, Snapshot, SportsControl, SportsStore},
 };
 
 const HOUR: i64 = 3600;
@@ -26,7 +26,9 @@ const DAY: i64 = 24 * HOUR;
 // Wednesday, December 9, 2026 at 23:00 UTC (18:00 EST).
 const NOW: i64 = 1_796_857_200;
 
-pub(super) fn mount(kit: Kit, touch: TouchHook, logos: bool, details: bool) -> impl IntoElement {
+pub(super) fn mount(kit: Kit, touch: TouchHook, state: super::State) -> impl IntoElement {
+    use super::State;
+
     let league = LeagueKey("nba".to_owned());
     let window = interval(NOW - 90 * 60, NOW + 3 * DAY + 4 * HOUR);
     let today = interval(NOW - HOUR, NOW + 6 * HOUR);
@@ -44,7 +46,8 @@ pub(super) fn mount(kit: Kit, touch: TouchHook, logos: bool, details: bool) -> i
             )
         }),
         spawn: Rc::new(move |task| owner.run(|| drop(spawn(task)))),
-        team_image: logos.then(|| Rc::new(|team, _| signal(generated_logo(&team))) as Rc<_>),
+        team_image: matches!(state, State::SportsLogos)
+            .then(|| Rc::new(|team, _| signal(generated_logo(&team))) as Rc<_>),
         ..Hooks::default()
     };
     let store = SportsStore::new(hooks, NOW, today, window);
@@ -89,12 +92,17 @@ pub(super) fn mount(kit: Kit, touch: TouchHook, logos: bool, details: bool) -> i
     };
     for (id, home, away, start, status, channel) in fixture {
         let key = EventKey(id.to_owned());
-        let airing = interval(start, start + 135 * 60);
+        let extent = interval(start, start + 135 * 60);
+        let airing = if id == "northport-lake" {
+            interval(start, start + 105 * 60)
+        } else {
+            extent
+        };
         snapshot.events.push(Event {
             key: key.clone(),
             league: league.clone(),
             participants: vec![team(home), team(away)],
-            interval: Some(airing),
+            interval: Some(extent),
             scores: (status == EventStatus::Live).then_some([68, 64]),
             status,
         });
@@ -117,7 +125,7 @@ pub(super) fn mount(kit: Kit, touch: TouchHook, logos: bool, details: bool) -> i
             dismissible: true,
         });
     }
-    if logos {
+    if matches!(state, State::SportsLogos) {
         snapshot.events.extend((0..2).map(|index| Event {
             key: EventKey(format!("unmatched-{index}")),
             league: league.clone(),
@@ -129,12 +137,15 @@ pub(super) fn mount(kit: Kit, touch: TouchHook, logos: bool, details: bool) -> i
     }
     store.publish(Some(snapshot));
     store.show();
+    if matches!(state, State::SportsScores) {
+        store.control(SportsControl::Scores);
+    }
     store.select_group(GroupKey::League(league));
     store.focus_event(
         &RowKey::Team(TeamKey("nba/northport".to_owned())),
         &EventKey("northport-lake".to_owned()),
     );
-    if details {
+    if matches!(state, State::SportsDetails) {
         store.key(Action::ShowMenu);
     }
     for (key, action) in [
