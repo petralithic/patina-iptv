@@ -153,8 +153,8 @@ where
                     window,
                     now,
                     Some(subject),
-                    |_, _, start| description_at == Some(start),
-                    |_, _, _, _| true,
+                    |_, _, _, start| description_at == Some(start),
+                    |_, _, _, _, _| true,
                 )? {
                     Ok(value) => value,
                     Err(error) => return Ok(Err(error)),

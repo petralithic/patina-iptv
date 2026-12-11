@@ -46,6 +46,7 @@ pub(super) fn project_with_fixtures<E>(
         let local_event = local.as_ref().map(|(event, _)| event.key.clone());
         let found = retrieval.find(
             &airing.title,
+            airing.sub_title.as_deref(),
             &airing.category,
             airing.station_name.as_deref().unwrap_or_default(),
             airing.description.as_deref(),
@@ -122,6 +123,7 @@ pub(super) fn project_with_fixtures<E>(
             dismissal,
             prior_dismissal,
             title: airing.title.clone(),
+            sub_title: airing.sub_title.clone(),
             category: airing.category.clone(),
             description: airing.description.clone(),
             station: airing.station_name.clone().unwrap_or_default(),
@@ -244,8 +246,12 @@ fn fixture_airing_kind(airing: &SportsAiring, names: NameEvidence) -> AiringKind
     let kind = directory::listing_kind(&title, &category, airing.broadcast);
     if is_placeholder(airing) {
         AiringKind::Placeholder
+    } else if let Some(excluded) = excluded_subtitle_kind(airing) {
+        excluded
     } else if matches!(kind, AiringKind::Unknown | AiringKind::FirstRun) {
-        if airing.title.contains(['•', '∙', '·'])
+        let multiple_games = |text: &str| text.contains(['•', '∙', '·']);
+        if multiple_games(&airing.title)
+            || airing.sub_title.as_deref().is_some_and(multiple_games)
             || names == NameEvidence::Description && airing.broadcast != iptv_epg::Broadcast::Live
         {
             AiringKind::Unknown
@@ -257,7 +263,20 @@ fn fixture_airing_kind(airing: &SportsAiring, names: NameEvidence) -> AiringKind
     }
 }
 
+fn excluded_subtitle_kind(airing: &SportsAiring) -> Option<AiringKind> {
+    let subtitle = directory::fold_matchup(airing.sub_title.as_deref()?);
+    let kind = directory::listing_kind(&subtitle, "", iptv_epg::Broadcast::Unknown);
+    matches!(
+        kind,
+        AiringKind::Replay | AiringKind::Studio | AiringKind::Placeholder
+    )
+    .then_some(kind)
+}
+
 fn from_guide(airing: &SportsAiring, interval: Interval, now: i64) -> Option<(Event, AiringKind)> {
+    if excluded_subtitle_kind(airing).is_some() {
+        return None;
+    }
     let listing = directory::parse(&airing.title, &airing.category, airing.broadcast)?;
     if matches!(
         listing.kind,
@@ -440,6 +459,7 @@ pub(super) fn recheck(
             && airing.from == proof.airing.start()
             && airing.to == proof.airing.end()
             && airing.title == proof.title
+            && airing.sub_title == proof.sub_title
             && proof.fixture.as_ref().is_none_or(|fixture| {
                 fixture.names != NameEvidence::Description
                     || airing.description == proof.description
@@ -508,6 +528,7 @@ mod tests {
             station_verified: true,
             from: START,
             to: START + 240 * 60,
+            sub_title: None,
             title: "NFL: Ridgefield at High Plains".into(),
             description: None,
             category: "NFL".into(),

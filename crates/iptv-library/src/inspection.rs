@@ -36,6 +36,8 @@ pub struct SportsAiring {
     pub from: i64,
     pub to: i64,
     pub title: String,
+    /// Bounded XMLTV programme subtitle, when retained by the guide.
+    pub sub_title: Option<String>,
     pub category: String,
     /// Bounded guide description, when retained by the user's guide settings.
     pub description: Option<String>,
