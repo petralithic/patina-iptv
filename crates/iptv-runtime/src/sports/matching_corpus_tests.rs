@@ -12,6 +12,8 @@ use std::collections::BTreeSet;
 use std::convert::Infallible;
 
 const CORPUS: &str = include_str!("fixture_links/matching-corpus.tsv");
+const COLLISIONS: &str = include_str!("fixture_links/matching-collisions.tsv");
+const GRAMMAR: &str = include_str!("fixture_links/matching-grammar.tsv");
 const KICKOFF: i64 = 1_900_000_020;
 const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 60 * MINUTE;
@@ -34,6 +36,7 @@ struct Case<'a> {
     description: &'a str,
     offset: i64,
     xmltv_mark: &'a str,
+    known_failure: &'a str,
 }
 
 impl<'a> Case<'a> {
@@ -52,6 +55,7 @@ impl<'a> Case<'a> {
             offset,
             mark,
         ] = std::array::from_fn(|_| fields.next().expect("complete corpus row"));
+        let known_failure = fields.next().filter(|field| *field != "-").unwrap_or("");
         assert!(fields.next().is_none(), "extra fields in {id}");
         let eligible = match target {
             "confirmed" => true,
@@ -70,6 +74,7 @@ impl<'a> Case<'a> {
             description,
             offset: offset.parse().expect("kickoff offset in minutes"),
             xmltv_mark: mark,
+            known_failure,
         }
     }
 
@@ -204,6 +209,13 @@ impl<'a> Case<'a> {
                 Some((self.league, KICKOFF, alternate_away.as_str(), self.home))
             }
             "doubleheader" => Some((self.league, KICKOFF + 7 * MINUTE, self.away, self.home)),
+            "reverse-fixture" => Some((self.league, KICKOFF, self.home, self.away)),
+            scenario if let Some(other_league) = scenario.strip_prefix("other-league:") => {
+                Some((other_league, KICKOFF, self.away, self.home))
+            }
+            scenario if let Some(other_session) = scenario.strip_prefix("other-session:") => {
+                Some((self.league, KICKOFF + 45 * MINUTE, other_session, ""))
+            }
             "reused-slot" => Some((self.league, KICKOFF - DAY, "Oldbridge", "Sands Reach")),
             "ordinary"
             | "conflicting-station"
@@ -246,7 +258,8 @@ fn competitor(spec: &str, role: &str) -> Value {
             "displayName": display,
             "shortDisplayName": names.next(),
             "location": names.next(),
-            "name": names.next()
+            "name": names.next(),
+            "abbreviation": names.next()
         }
     })
 }
@@ -272,7 +285,15 @@ fn fixture_record(
             "status": {"type": {"state": "in"}},
             "competitions": [{
                 "id": id,
-                "competitors": [competitor(away, "away"), competitor(home, "home")]
+                "name": if home.is_empty() { Some(away) } else { None },
+                "competitors": match (league_key, home.is_empty()) {
+                    (_, true) => Vec::new(),
+                    ("atp" | "wta", false) => vec![
+                        json!({"athlete": {"displayName": away}}),
+                        json!({"athlete": {"displayName": home}}),
+                    ],
+                    _ => vec![competitor(away, "away"), competitor(home, "home")],
+                }
             }]
         }]
     });
@@ -313,100 +334,138 @@ struct Score {
     missed: Vec<String>,
 }
 
+fn score_case(case: &Case<'_>, score: &mut Score) -> &'static str {
+    if case.eligible {
+        score.eligible += 1;
+    } else {
+        score.abstentions += 1;
+    }
+    let window = Interval::new(KICKOFF - 2 * DAY, KICKOFF + 2 * DAY).unwrap();
+    let now = KICKOFF.max(case.start()) + MINUTE;
+    let (target, observed) = case.fixtures(window);
+    let expected_fixtures: BTreeSet<_> = observed
+        .records
+        .iter()
+        .map(|record| record.event.key.clone())
+        .collect();
+    assert_eq!(
+        observed.fresh_records().count(),
+        expected_fixtures.len(),
+        "{}: every scheduled fixture must be fresh",
+        case.id
+    );
+    let retrieval = super::retrieval::Retrieval::new(observed.fresh_records());
+    let (mut snapshot, channels) =
+        local::project_with_fixtures(case.evidence(now), window, now, &retrieval, |_| {
+            Ok::<_, Infallible>(false)
+        })
+        .unwrap();
+    let games = fixture_links::broadcasters::games(&observed, now);
+    let hints = fixture_links::broadcasters::collect(games, &channels, &snapshot.options);
+    // Mirror a successful owner ledger write before publishing the fixture links.
+    snapshot.fixture_approvals =
+        fixture_links::pending_automatic_approvals(&snapshot, &observed, now);
+    let hints = fixture_links::broadcasters::current(hints, &observed, now);
+    fixture_links::project(&mut snapshot, observed, now);
+    fixture_links::broadcasters::attach(&mut snapshot, hints);
+
+    let mut published_fixtures = BTreeSet::new();
+    for event in &expected_fixtures {
+        let canonical = snapshot.links.canonical(event).unwrap_or(event);
+        assert!(
+            published_fixtures.insert(canonical),
+            "{}: different fixtures must retain distinct identities",
+            case.id
+        );
+        assert!(
+            snapshot.events.iter().any(|event| &event.key == canonical),
+            "{}: every fixture must remain discoverable for Details",
+            case.id
+        );
+    }
+    let target = snapshot.links.canonical(&target).unwrap_or(&target);
+    let wrong_before = score.wrong_confirmed.len();
+    let mut confirmed_game = false;
+    let mut exact_possible = false;
+    let mut target_has_option = false;
+    let channel = case.channel_ref();
+    for choice in &snapshot.options {
+        let option = &choice.option;
+        let correct = case.eligible
+            && &option.event == target
+            && option.channel.source == channel.source.0
+            && option.channel.channel == channel.content.as_str()
+            && option.channel.incarnation == INCARNATION
+            && option.airing.start() == case.start();
+        match option.status {
+            WatchStatus::Confirmed => {
+                target_has_option |= &option.event == target;
+                score.confirmed += 1;
+                if correct {
+                    assert!(option.confirms_live(target, now), "{}", case.id);
+                    assert!(choice.proof().is_ok(), "{}", case.id);
+                    confirmed_game = true;
+                } else {
+                    let league = snapshot
+                        .events
+                        .iter()
+                        .find(|event| event.key == option.event)
+                        .expect("confirmed event exists")
+                        .league
+                        .0
+                        .as_str();
+                    score.wrong_confirmed.push(format!(
+                        "{}: {league}, {} @ {}",
+                        case.id,
+                        option.name,
+                        option.airing.start()
+                    ));
+                }
+            }
+            WatchStatus::Possible => {
+                score.possible += 1;
+                exact_possible |= correct;
+                target_has_option |= &option.event == target;
+            }
+            WatchStatus::Stale | WatchStatus::Restricted => {}
+        }
+    }
+    if confirmed_game {
+        score.confirmed_games += 1;
+    } else if case.eligible {
+        score.missed.push(case.id.to_owned());
+    }
+    score.eligible_games_with_exact_option += usize::from(confirmed_game || exact_possible);
+    score.target_games_with_an_option += usize::from(target_has_option);
+    match (
+        case.eligible && !confirmed_game,
+        score.wrong_confirmed.len() > wrong_before,
+    ) {
+        (false, false) => "",
+        (false, true) => "wrong",
+        (true, false) => "missed",
+        (true, true) => "missed+wrong",
+    }
+}
+
+fn cases(corpus: &'static str) -> impl Iterator<Item = Case<'static>> {
+    let mut ids = BTreeSet::new();
+    corpus
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .skip(1)
+        .map(move |line| {
+            let case = Case::parse(line);
+            assert!(ids.insert(case.id), "duplicate case {}", case.id);
+            case
+        })
+}
+
 #[test]
 fn frozen_corpus_reports_matching_quality() {
     let mut score = Score::default();
-    let mut ids = BTreeSet::new();
-    for case in CORPUS.lines().filter(|line| !line.starts_with('#')).skip(1) {
-        let case = Case::parse(case);
-        assert!(ids.insert(case.id), "duplicate case {}", case.id);
-        if case.eligible {
-            score.eligible += 1;
-        } else {
-            score.abstentions += 1;
-        }
-        let window = Interval::new(KICKOFF - 2 * DAY, KICKOFF + 2 * DAY).unwrap();
-        let now = KICKOFF.max(case.start()) + MINUTE;
-        let (target, observed) = case.fixtures(window);
-        let expected_fixtures: BTreeSet<_> = observed
-            .records
-            .iter()
-            .map(|record| record.event.key.clone())
-            .collect();
-        let retrieval = super::retrieval::Retrieval::new(observed.fresh_records());
-        let (mut snapshot, channels) =
-            local::project_with_fixtures(case.evidence(now), window, now, &retrieval, |_| {
-                Ok::<_, Infallible>(false)
-            })
-            .unwrap();
-        let games = fixture_links::broadcasters::games(&observed, now);
-        let hints = fixture_links::broadcasters::collect(games, &channels, &snapshot.options);
-        // Mirror a successful owner ledger write before publishing the fixture links.
-        snapshot.fixture_approvals =
-            fixture_links::pending_automatic_approvals(&snapshot, &observed, now);
-        let hints = fixture_links::broadcasters::current(hints, &observed, now);
-        fixture_links::project(&mut snapshot, observed, now);
-        fixture_links::broadcasters::attach(&mut snapshot, hints);
-
-        let mut published_fixtures = BTreeSet::new();
-        for event in &expected_fixtures {
-            let canonical = snapshot.links.canonical(event).unwrap_or(event);
-            assert!(
-                published_fixtures.insert(canonical),
-                "{}: different fixtures must retain distinct identities",
-                case.id
-            );
-            assert!(
-                snapshot.events.iter().any(|event| &event.key == canonical),
-                "{}: every fixture must remain discoverable for Details",
-                case.id
-            );
-        }
-        let target = snapshot.links.canonical(&target).unwrap_or(&target);
-        let mut confirmed_game = false;
-        let mut exact_possible = false;
-        let mut target_has_option = false;
-        let channel = case.channel_ref();
-        for choice in &snapshot.options {
-            let option = &choice.option;
-            let correct = case.eligible
-                && &option.event == target
-                && option.channel.source == channel.source.0
-                && option.channel.channel == channel.content.as_str()
-                && option.channel.incarnation == INCARNATION
-                && option.airing.start() == case.start();
-            match option.status {
-                WatchStatus::Confirmed => {
-                    target_has_option |= &option.event == target;
-                    score.confirmed += 1;
-                    if correct {
-                        assert!(option.confirms_live(target, now), "{}", case.id);
-                        assert!(choice.proof().is_ok(), "{}", case.id);
-                        confirmed_game = true;
-                    } else {
-                        score.wrong_confirmed.push(format!(
-                            "{}: {} @ {}",
-                            case.id,
-                            option.name,
-                            option.airing.start()
-                        ));
-                    }
-                }
-                WatchStatus::Possible => {
-                    score.possible += 1;
-                    exact_possible |= correct;
-                    target_has_option |= &option.event == target;
-                }
-                WatchStatus::Stale | WatchStatus::Restricted => {}
-            }
-        }
-        if confirmed_game {
-            score.confirmed_games += 1;
-        } else if case.eligible {
-            score.missed.push(case.id.to_owned());
-        }
-        score.eligible_games_with_exact_option += usize::from(confirmed_game || exact_possible);
-        score.target_games_with_an_option += usize::from(target_has_option);
+    for case in cases(CORPUS) {
+        score_case(&case, &mut score);
     }
     assert!(score.eligible >= MIN_EXAMPLES_PER_LABEL);
     assert!(score.abstentions >= MIN_EXAMPLES_PER_LABEL);
@@ -430,6 +489,44 @@ fn frozen_corpus_reports_matching_quality() {
 }
 
 #[test]
+fn generated_cross_league_collisions_never_confirm() {
+    let mut score = Score::default();
+    for case in cases(COLLISIONS) {
+        assert!(
+            !case.eligible && case.known_failure.is_empty(),
+            "{}",
+            case.id
+        );
+        score_case(&case, &mut score);
+    }
+    println!("Cross-league collisions: {score:#?}");
+    assert!(score.abstentions > 0);
+    assert!(
+        score.wrong_confirmed.is_empty(),
+        "wrong Confirmed options: {:?}",
+        score.wrong_confirmed
+    );
+}
+
+#[test]
+fn title_grammar_matches_labels_or_documents_gaps() {
+    let mut score = Score::default();
+    let mut wrong_outcomes = Vec::new();
+    for case in cases(GRAMMAR) {
+        let outcome = score_case(&case, &mut score);
+        if outcome != case.known_failure {
+            wrong_outcomes.push(format!(
+                "{}: expected {:?}, got {outcome:?}",
+                case.id, case.known_failure
+            ));
+        }
+    }
+    println!("Title grammar: {score:#?}");
+    assert!(score.eligible > 0 && score.abstentions > 0);
+    assert!(wrong_outcomes.is_empty(), "{}", wrong_outcomes.join("\n"));
+}
+
+#[test]
 fn xmltv_category_refines_fixture_scope_without_overriding_a_conflict() {
     let now = KICKOFF + MINUTE;
     let window = Interval::new(now - DAY, now + DAY).unwrap();
@@ -445,6 +542,7 @@ fn xmltv_category_refines_fixture_scope_without_overriding_a_conflict() {
         description: "",
         offset: 0,
         xmltv_mark: "live",
+        known_failure: "",
     };
     let (target, observed) = case.fixtures(window);
     let retrieval = super::retrieval::Retrieval::new(observed.fresh_records());
