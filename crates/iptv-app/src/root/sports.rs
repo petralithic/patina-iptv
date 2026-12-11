@@ -9,7 +9,7 @@ use iptv_core::sports::reminders::Reminder;
 use iptv_core::sports::{EventKey, Interval, WatchOption, WatchStatus};
 use iptv_import::CancelToken;
 use iptv_presentation::search::SportsHit;
-use iptv_presentation::sports::GroupKey;
+use iptv_presentation::sports::{GroupKey, Scores};
 use iptv_runtime::inspection::InspectionControl;
 use iptv_runtime::sports::fixtures::FixtureConsent;
 use iptv_runtime::sports::{SportsOption, SportsSnapshot};
@@ -498,6 +498,15 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     let foreground = computed(|| lifecycle() != nsh_core::platform::Lifecycle::Background);
     let fixture_visible = computed(move || visible(ui) && foreground.get());
     let fixture_group = computed(move || store.focus().group);
+    // Overview groups only fetch their normal fixture scope while scores are hidden.
+    // Score opt-in can also refresh the focused game's league.
+    let score_league = computed(move || {
+        if store.scores() != Scores::Visible || matches!(fixture_group.get(), GroupKey::League(_)) {
+            return None;
+        }
+        let event = store.focus().event?;
+        store.event(&event).map(|event| event.league)
+    });
     let search_open = computed(move || crate::root::search::is_open(ui));
     effect({
         let runtime = Rc::clone(&runtime);
@@ -578,6 +587,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
         let runtime = Rc::clone(&runtime);
         let fetch_fixtures = fixture_visible.get() && store.fixture_enabled();
         let group = fixture_group.get();
+        let score_league = fetch_fixtures.then(|| score_league.get()).flatten();
         let follows = untracked(|| store.snapshot().follows.clone());
         crate::wiring::tasks::spawn_in_app(async move {
             let control = || InspectionControl {
@@ -636,6 +646,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                             GroupKey::League(selected) => league == selected,
                             _ => {
                                 matches!(league.0.as_str(), "nba" | "nfl")
+                                    || score_league.as_ref() == Some(league)
                                     || follows.leagues.contains(league)
                                     || follows.teams.iter().any(|team| {
                                         let key = team.0.as_str();
