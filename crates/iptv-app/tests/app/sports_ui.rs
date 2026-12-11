@@ -291,6 +291,37 @@ fn the_compact_rail_reveals_remote_focus_and_team_options_preserve_game_details(
 }
 
 #[test]
+fn rotating_to_the_agenda_moves_focus_off_a_game_hidden_on_that_layout() {
+    let Some(_home) = isolated!() else { return };
+    let mut app = open(Idiom::Desktop);
+    let team = "role:button[Lake City]";
+    step(app.wait_for(team));
+    step(app.right_click(team));
+    step(app.press("id:sports-options >> role:menuitem[Hide team]"));
+    step(app.wait_for_gone(team, Duration::from_secs(3)));
+    wait_text(&mut app, "sports-focused-event", "Northport – Lake City");
+
+    step(app.set_viewport(Size::new(px(390.0), px(740.0))));
+    let remaining = "id:sports-agenda-events >> role:button[Northport – Summit]";
+    step(app.wait_until(
+        "the visible game on Northport’s row receives focus",
+        Duration::from_secs(3),
+        |screen| {
+            screen
+                .accessibility_state(remaining)
+                .is_ok_and(|state| state.selected)
+        },
+    ));
+    assert!(
+        !app.screen()
+            .matches("id:sports-agenda-events >> role:button[Northport – Lake City]")
+            .unwrap()
+    );
+    step(app.press_key("enter"));
+    wait_text(&mut app, "sports-details-title", "Northport – Summit");
+}
+
+#[test]
 fn espn_is_named_at_the_native_fixture_consent_prompt() {
     fn here() {}
     let Some(home) = crate::isolated::run_with_env(
