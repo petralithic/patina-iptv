@@ -74,6 +74,18 @@ fn a_probe_failure_retains_the_extended_sqlite_status() {
     assert_eq!(ready.get(), None);
 }
 
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn an_openssl_initialization_failure_stops_initialization() {
+    openssl_status(1).expect("OpenSSL reports success");
+    let error = openssl_status(0).expect_err("OpenSSL reports failure");
+    let rusqlite::Error::SqliteFailure(code, Some(message)) = error else {
+        panic!("expected a SQLite failure with a message, got {error:?}");
+    };
+    assert_eq!(code.extended_code, ffi::SQLITE_ERROR);
+    assert_eq!(message, "OpenSSL initialization failed");
+}
+
 /// OpenSSL's exit cleanup assumes no other thread is running, so a thread
 /// still ending at exit double-frees its thread-stop list (#741). After
 /// `initialize`, process exit must not run that cleanup. The child process

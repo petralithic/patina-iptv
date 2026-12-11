@@ -68,7 +68,13 @@ unsafe extern "C" {
 fn skip_openssl_exit_cleanup() -> Result<()> {
     // SAFETY: OpenSSL documents OPENSSL_init_crypto as thread-safe with a null
     // settings pointer; repeated calls return at once.
-    match unsafe { OPENSSL_init_crypto(OPENSSL_INIT_NO_ATEXIT, std::ptr::null()) } {
+    openssl_status(unsafe { OPENSSL_init_crypto(OPENSSL_INIT_NO_ATEXIT, std::ptr::null()) })
+}
+
+/// `OPENSSL_init_crypto` returns 1 on success and 0 on failure.
+#[cfg(not(target_vendor = "apple"))]
+fn openssl_status(code: std::ffi::c_int) -> Result<()> {
+    match code {
         1 => Ok(()),
         _ => Err(rusqlite::Error::SqliteFailure(
             ffi::Error::new(ffi::SQLITE_ERROR),
