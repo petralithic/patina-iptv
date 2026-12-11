@@ -19,6 +19,7 @@ use nsh_engine::EngineConfig;
 use tokio::sync::oneshot;
 
 use crate::Headless;
+use crate::headless::{FROZEN_CLOCK_ADVICE, add_frozen_clock_note, format_frozen_clock_note};
 
 type GateSlot = Arc<Mutex<Option<oneshot::Receiver<&'static str>>>>;
 
@@ -159,6 +160,51 @@ fn SplashApp() -> impl IntoElement {
             move || splash.get(),
             || view().test_id("startup-splash").child(text("Loading")),
         ))
+}
+
+/// How long [`DebouncedApp`] waits, in app time, before it publishes.
+const DEBOUNCE: Duration = Duration::from_millis(300);
+
+/// Publishes its result only after [`DEBOUNCE`] of app time, from a task
+/// waiting on an app timer: what an import's progress loop, a debounce or a
+/// refresh publication does (`owner.delay`, NSH's `timer`).
+#[component]
+fn DebouncedApp() -> impl IntoElement {
+    let published = signal(false);
+    let _task = spawn(async move {
+        timer(DEBOUNCE).await;
+        published.set(true);
+    });
+    view().child(text(move || {
+        if published.get() {
+            "Published"
+        } else {
+            "Pending"
+        }
+    }))
+}
+
+/// [`RealTimeWorkApp`]'s worker, released by its test alone (tests sharing
+/// [`WORKER_GATE`] would take each other's).
+static REAL_TIME_GATE: Mutex<Option<oneshot::Receiver<()>>> = Mutex::new(None);
+
+/// Shows `Done` once a worker outside app time answers (a socket, SQLite, a
+/// Tokio task): what a real-time wait is for.
+#[component]
+fn RealTimeWorkApp() -> impl IntoElement {
+    let done = signal(false);
+    let rx = REAL_TIME_GATE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    if let Some(rx) = rx {
+        let _task = spawn(async move {
+            if rx.await.is_ok() {
+                done.set(true);
+            }
+        });
+    }
+    view().child(text(move || if done.get() { "Done" } else { "Working" }))
 }
 
 #[test]
@@ -571,4 +617,136 @@ fn an_observer_set_up_after_the_start_sees_the_batches_the_start_applied() {
         0,
         "an observer set after later batches sees none from before"
     );
+}
+
+/// What awaits app-time work on a paused clock can never see it: the wait
+/// passes real time only. Its timeout says the clock is paused, when the
+/// next app timer is due and what to use instead (PR #797's guide refresh;
+/// `docs/test-stability.md` category 3), ahead of the screen it lists, and
+/// the clock stays where it was.
+#[test]
+fn a_paused_clock_wait_for_app_time_work_names_the_pending_timer() {
+    let mut app =
+        Headless::start_controlled(EngineConfig::new(Root::of::<DebouncedApp>())).unwrap();
+    app.wait_for("text:Pending").unwrap();
+    let app_start = app.clock().now();
+    let timeout = Duration::from_millis(80);
+    let scaled = crate::isolated::scaled_duration(timeout);
+    let note = format!(
+        "never happened in {} ms; the app clock is paused and the next app timer is due in {} \
+         ms of app time: {}",
+        scaled.as_millis(),
+        DEBOUNCE.as_millis(),
+        FROZEN_CLOCK_ADVICE
+    );
+
+    let err = app
+        .wait_for_within("text:Published", timeout)
+        .expect_err("a paused clock never reaches the debounce");
+    assert!(err.contains(&note), "wait_for_within: {err}");
+    assert!(
+        err.find(&note) < err.find("(clock=manual"),
+        "the note leads the diagnostics: {err}"
+    );
+    let err = app
+        .wait_until("published", timeout, |screen| screen.shows("Published"))
+        .expect_err("a paused clock never reaches the debounce");
+    assert!(err.contains(&note), "wait_until: {err}");
+    let err = app
+        .wait_for_gone("text:Pending", timeout)
+        .expect_err("a paused clock never reaches the debounce");
+    assert!(err.contains(&note), "wait_for_gone: {err}");
+    let err = app
+        .wait_outside("published outside", timeout, || false)
+        .expect_err("a paused clock never reaches the debounce");
+    assert!(err.contains(&note), "wait_outside: {err}");
+    assert_eq!(app.clock().now(), app_start, "the waits held the clock");
+
+    // What the note advises: a wait that moves app time sees it.
+    app.run_until("published", DEBOUNCE * 2, |screen| {
+        screen.shows("Published")
+    })
+    .unwrap();
+    assert_eq!(
+        app.clock().now().saturating_duration_since(app_start),
+        DEBOUNCE
+    );
+}
+
+/// The note changes nothing else: an ordinary wait for real-time work on a
+/// paused clock still passes, a timeout with no app timer pending gets no
+/// note, and run_until's own (app-time) timeout keeps its wording.
+#[test]
+fn a_paused_clock_wait_for_real_time_work_still_passes_without_a_note() {
+    let (release, rx) = oneshot::channel();
+    *REAL_TIME_GATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(rx);
+    let mut app =
+        Headless::start_controlled(EngineConfig::new(Root::of::<RealTimeWorkApp>())).unwrap();
+    app.wait_for("text:Working").unwrap();
+    let app_start = app.clock().now();
+    release.send(()).unwrap();
+    app.wait_for("text:Done").unwrap();
+    assert_eq!(app.clock().now(), app_start);
+
+    let err = app
+        .wait_for_within("text:Missing", Duration::from_millis(40))
+        .expect_err("nothing shows `Missing`");
+    assert!(err.contains("never happened in "), "{err}");
+    assert!(
+        !err.contains(FROZEN_CLOCK_ADVICE),
+        "no app timer pending, no note: {err}"
+    );
+
+    let mut timed =
+        Headless::start_controlled(EngineConfig::new(Root::of::<DebouncedApp>())).unwrap();
+    timed.wait_for("text:Pending").unwrap();
+    let err = timed
+        .run_until("published", Duration::from_millis(100), |screen| {
+            screen.shows("Published")
+        })
+        .expect_err("100 ms of app time ends before the debounce");
+    assert!(
+        !err.contains(FROZEN_CLOCK_ADVICE),
+        "run_until moves the clock: {err}"
+    );
+}
+
+/// The note goes right after a real-time timeout, and nowhere else.
+#[test]
+fn the_frozen_clock_note_goes_after_a_real_time_timeout_only() {
+    assert_eq!(format_frozen_clock_note(None), None);
+    let note = format_frozen_clock_note(Some(Duration::from_millis(250))).unwrap();
+    assert!(
+        note.starts_with(
+            "the app clock is paused and the next app timer is due in 250 ms of app time: "
+        ),
+        "{note}"
+    );
+    assert!(
+        format_frozen_clock_note(Some(Duration::ZERO))
+            .unwrap()
+            .contains("next app timer is due now: ")
+    );
+
+    assert_eq!(
+        add_frozen_clock_note(
+            "`text:A` showing never happened in 5000 ms; on screen: [\"B\"] (clock=manual)".into(),
+            "NOTE"
+        ),
+        "`text:A` showing never happened in 5000 ms; NOTE; on screen: [\"B\"] (clock=manual)"
+    );
+    assert_eq!(
+        add_frozen_clock_note(
+            "alert dialog `T` never opened in 80 ms (clock=manual)".into(),
+            "NOTE"
+        ),
+        "alert dialog `T` never opened in 80 ms; NOTE (clock=manual)"
+    );
+    for untouched in [
+        "x never happened in 200 ms of app time (clock=manual)",
+        "x never happened: app exited",
+        "no view matches `text:A`",
+    ] {
+        assert_eq!(add_frozen_clock_note(untouched.into(), "NOTE"), untouched);
+    }
 }

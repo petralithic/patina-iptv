@@ -829,7 +829,12 @@ fn calls_and_unplugged_headphones_pause_by_policy_and_never_restart_a_stop() {
     // action meanwhile (Info, moving a highlight) leave it the call's.
     audio(app, surface, "focusLossTransient");
     assert!(paused(&seen), "a call pauses");
+    // Over the play bar the tap left, Info opens the program's details
+    // (#770); Back closes them.
     step(app.press_remote(nsh_tv::RemoteKey::Info));
+    step(app.wait_for("id:description-scroll >> text:/\\S/"));
+    step(app.back());
+    step(app.wait_for_gone("id:description-scroll >> text:/\\S/", WAIT));
     audio(app, surface, "focusGain");
     assert!(!paused(&seen), "its end resumes");
 

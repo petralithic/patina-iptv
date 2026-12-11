@@ -174,6 +174,8 @@ pub struct Panels {
     pub timeouts: Timeouts,
     /// The mouse showed (or last kept) them.
     by_pointer: bool,
+    /// The Info key showed the card alone ([`Self::info_by_key`]).
+    info_key: bool,
     hide_at_ms: Option<u64>,
     /// A held remote key decides tap or hold at this time, over the
     /// panels shown when it went down: apart from the idle deadline, so
@@ -193,6 +195,7 @@ impl Default for Panels {
             omitted: 0,
             timeouts: Timeouts::default(),
             by_pointer: false,
+            info_key: false,
             hide_at_ms: None,
             hold: None,
             assistive: false,
@@ -232,12 +235,26 @@ impl Panels {
         }
     }
 
-    /// The card alone (the Info key, a seek). Keeps open buttons.
+    /// The card alone (a seek, a replay paused). Keeps open buttons.
     pub fn show_info(&mut self, now_ms: u64) {
         if matches!(self.shown, Shown::Hidden | Shown::Banner) {
             self.shown = Shown::Info;
+            self.info_key = false;
         }
         self.touch(now_ms);
+    }
+
+    /// The Info key: the card alone, as [`Self::show_info`], marked as the
+    /// key's, so that Info again opens the program's details.
+    pub fn show_info_by_key(&mut self, now_ms: u64) {
+        self.show_info(now_ms);
+        self.info_key = self.shown == Shown::Info;
+    }
+
+    /// The card alone shows because the Info key showed it (not a seek,
+    /// a paused replay or a zap's banner turned card).
+    pub fn info_by_key(&self) -> bool {
+        self.shown == Shown::Info && self.info_key
     }
 
     /// A channel change: the banner, unless buttons are open (they stay,

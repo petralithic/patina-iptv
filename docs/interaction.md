@@ -414,14 +414,14 @@ Press Up from Search in the navigation rail to focus the playing video.
 
 | Key | Tap | Hold |
 |---|---|---|
-| OK | Opens the play bar with Play/pause focused. Over a failed stream, retries. | Same as tap |
+| OK | Opens the play bar with Play/pause focused. Over a failed stream, retries. | The [recently watched strip](#recently-watched-strip) (TV) |
 | Menu | The play bar (again: hide it) | – |
 | Up / Down | Channel up / down (`remote.player_up_down` can make them open the channel list) | Repeats |
 | Ch+ / Ch− and Page Up / Down | Channel up / down | Repeats |
 | Left | The channel list over the video | The channel list beside the video |
 | Right | The previous channel (again: back) | The recently watched channels |
 | 0 | Channel number entry | The previous channel |
-| Info | The info card alone | – |
+| Info | The info card alone; again (or over the play bar), the program's details, as the bar's Program details; again, closes them | – |
 | Guide | The guide over the video | – |
 | Rewind / Fast-forward | – (nothing to seek live) | – |
 | Record | Starts or stops recording the playing program | – |
@@ -429,6 +429,36 @@ Press Up from Search in the navigation rail to focus the playing video.
 
 Channel up and down show the next channel's banner at once and tune after
 `guide.switch_delay`, so quick presses skip channels.
+
+The program's details have no key of their own by default (#770). Info's first
+press already shows the info card, so the details are its second press rather
+than a new meaning for it; Guide (`KEYCODE_GUIDE`) opens the guide, and the
+colour keys belong to viewers' own bindings. Settings → Remote control offers
+**Program details** as an action for any key over the video (player and play
+bar contexts), for example Green, as a tap or a hold. Pressed again over the
+details over full-screen video, that key closes them, whatever it does
+elsewhere in them. Details the guide or search opened keep the key's own
+meaning there (bound Record still records). Bound as a hold, its press
+over the details waits to tell a tap from a hold too, so the hold closes
+them and its tap still does what it does there. A key held down when it
+opens or closes the details does nothing more until it is released.
+
+Info shows its details only over a card that Info itself showed, or over the
+play bar. The card a replay or a seek shows on its own takes one Info press
+first.
+
+Hold OK opens the recently watched strip on a TV (`Keymap::tv`), where it was
+the play bar, as a tap is. The strip is a second way to the channels Right
+held lists, not their only one. A tap still opens the play bar, and Menu does
+too. Hold OK keeps its meaning everywhere else: the compact menu in the guide
+and the channel list, the play bar over the info card or the play bar, the
+play bar in a replay or video on demand. Phones, tablets and desktops keep the
+shared map, where Hold OK opens the play bar. Settings → Remote control offers
+**Recently watched strip** as an action for any key over the video, on a TV
+only. Off a TV the strip never opens: the editor does not offer it, and a
+key bound to it on a TV keeps its own meaning there. A key held down when it
+opens the strip does nothing more until it is released (Ch+ bound to it
+does not zap under the strip).
 
 ### Info card and its action cards
 
@@ -474,6 +504,56 @@ captures the arrows and OK while it shows, so they never zap or seek behind it.
 
 The remote skips unavailable controls; the advanced strip names the reason where
 one applies (for example "Picture in picture · Play a channel first").
+
+### Recently watched strip
+
+On a TV, Hold OK over full-screen live video opens a strip where the play bar
+shows (#770). From left to right it holds **TV guide**, the live channels
+watched before, and **Clear**. The channels are the runtime's watch history
+(`guide::favorites::recent_channels`, the list Right held opens), newest
+first, at most 15. The channel playing and blocked channels are left out. Each
+channel shows its logo over its name. Without a logo it shows its number in
+the logo's place, also while **Channel numbers** is off
+(`guide.show_channel_numbers`); its name for screen readers carries the
+number only while numbers show. Clear is an icon whose
+accessible name is "Clear recently watched". There is no History item, because
+Right held is that list.
+
+| Key | Tap | Hold |
+|---|---|---|
+| Left / Right | The previous or next item, stopping at TV guide and at Clear | Repeats |
+| OK | On a channel, plays it live and closes the strip; on TV guide, the guide over the video; on Clear, empties the list | The play bar |
+| Up / Down | – (the strip stays) | – |
+| Ch+ / Ch− | Channel up / down; the strip stays and follows the new channel | Repeats |
+| Menu | Hides the strip | – |
+| Back | Hides the strip | Stops playback |
+
+Focus opens on the first channel, the one watched just before the channel
+playing. With no channel, it opens on TV guide. Focus follows the item, not
+the place: when the focused channel leaves the strip, because another window
+played it, focus moves to the first channel, and OK acts only on the item
+that is highlighted. A zap still waiting to tune does not change the strip.
+Once the list is cleared, the strip keeps TV guide and a dimmed Clear, which
+the remote passes by. Clear stays while that history holds channels the
+strip leaves out (only the channel playing, or blocked ones), and empties
+them. Info over the strip hides it and shows the info card, Info's first
+press: the strip is not the play bar, over which Info opens the program's
+details. The strip hides after the play bar's delay without
+input, and with the bar. A replay, a recording, a movie or an episode has no
+strip: there Hold OK opens the play bar.
+
+Clear empties exactly the list on screen, in one press and without a
+confirmation: the recently watched live channels (`watch_history`, live
+rows) of the playlists the strip lists, the playlist shown or, in a
+combined guide, every playlist it combines (`Runtime::clear_recent_channels`,
+`Store::clear_live_history`). Right held and the guide's Recently watched
+group show that same list, so they empty too. It keeps everything else: the
+watch time behind the Most and Least watched sorts (`channel_watch_time`),
+other playlists' history, on-demand history and progress (Continue
+watching), and this session's previous channel, which Right still returns
+to. Settings → History → Clear watch history still clears all of it. When
+**Require PIN for** is **Blocked content and settings**, Clear asks for the
+parental PIN first, as that Settings action does.
 
 ### Choosers, menus and dialogs
 

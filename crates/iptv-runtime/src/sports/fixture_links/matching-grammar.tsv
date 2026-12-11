@@ -1,0 +1,146 @@
+# Synthetic title grammar. See docs/sports-matching-corpus.md for labels and provenance.
+id	target	scenario	league	away	home	channel	title	description	minutes_from_kickoff	xmltv_mark	known_failure
+# Live status, language, feed labels and league hints
+live-prefix-en	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	LIVE: Bracken State at Cinder Bay		0	none	-
+live-prefix-directo	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	DIRECTO: Bracken State at Cinder Bay		0	live	-
+live-prefix-en-directo	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	EN DIRECTO - Bracken State at Cinder Bay		0	live	-
+live-prefix-en-vivo	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	EN VIVO | Bracken State at Cinder Bay		0	live	-
+live-prefix-ao-vivo	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	AO VIVO: Bracken State at Cinder Bay		0	live	-
+live-prefix-diretta	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	DIRETTA — Bracken State at Cinder Bay		0	live	-
+live-prefix-direkt	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	DIREKT: Bracken State at Cinder Bay		0	live	-
+live-prefix-en-espanol	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	En Español - Bracken State at Cinder Bay		0	live	-
+live-provider-first	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Demo Stream 07: EN VIVO - Bracken State at Cinder Bay		0	live	-
+live-status-first	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	DIRETTA: Demo Stream 12 | Bracken State vs Cinder Bay		0	live	-
+live-prefix-is-team	confirmed	ordinary	championship	Livebank Rovers	Mistvale AFC	Generated Grammar Feed	Livebank Rovers vs Mistvale AFC		0	live	-
+bracket-square	confirmed	other-league:premier-league	championship	Bracken State	Cinder Bay	Generated Grammar Feed	[EFL Championship] Bracken State vs Cinder Bay		0	live	-
+bracket-round	confirmed	other-league:championship	premier-league	Bracken State	Cinder Bay	Generated Grammar Feed	(Premier League) Bracken State vs Cinder Bay		0	live	-
+bracket-curly	confirmed	other-league:ncaah	nhl	Bracken State	Cinder Bay	Generated Grammar Feed	{NHL} Bracken State vs Cinder Bay		0	live	-
+bracket-not-league	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	[Main Feed] Bracken State vs Cinder Bay		0	live	-
+bracket-conflicts	abstain	ordinary	mlb	Bracken State	Cinder Bay	Generated Grammar Feed	[NHL] Bracken State vs Cinder Bay		0	live	-
+league-before-bracket-noise	confirmed	other-league:premier-league	championship	Bracken State	Cinder Bay	Generated Grammar Feed	EFL Championship: Bracken State vs Cinder Bay [Main Feed]		0	live	-
+sport-hint-conflicts	abstain	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Ice Hockey Bracken State vs Cinder Bay		0	live	wrong
+field-hockey-is-not-ice-hockey	abstain	ordinary	ncaah	Bracken State	Cinder Bay	Generated Grammar Feed	Field Hockey: Bracken State vs Cinder Bay		0	live	wrong
+ambiguous-football-hint	abstain	other-league:premier-league	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Football: Bracken State vs Cinder Bay		0	live	-
+explicit-american-football	confirmed	other-league:premier-league	nfl	Bracken State	Cinder Bay	Generated Grammar Feed	American Football: Bracken State vs Cinder Bay		0	live	missed
+# Match separators, title metadata and safe team boundaries
+away-at	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay		0	live	-
+away-at-sign	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State @ Cinder Bay		0	live	-
+separator-x	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State x Cinder Bay		0	live	missed
+separator-v-reversed	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Cinder Bay v Bracken State		0	live	-
+away-at-with-reverse	confirmed	reverse-fixture	nhl	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay		0	live	missed
+vs-with-reverse-no-venue	abstain	reverse-fixture	nhl	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State vs Cinder Bay		0	live	-
+hyphenated-club	confirmed	ordinary	championship	Bracken-on-Rye	Cinder Bay	Generated Grammar Feed	Bracken-on-Rye - Cinder Bay		0	live	-
+pipe-metadata	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State vs Cinder Bay | Main Coverage		0	live	-
+parenthesized-venue	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay (Moonspindle Oval)		0	live	-
+colon-metadata	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay: Main Coverage		0	live	-
+colon-embedded-feed	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State vs Demo Stream 08: Cinder Bay		0	live	-
+parenthesized-language	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay (Español)		0	live	-
+quality-bracket-prefix	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	[1080p] Bracken State at Cinder Bay		0	live	-
+quality-parenthesis-suffix	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay (4K)		0	live	-
+quality-pipe-suffix	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay | FHD		0	live	-
+quality-only-no-fixture	abstain	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	College Football Bundle [2160p]		0	live	-
+punctuation-curly-apostrophe	confirmed	ordinary	championship	D'Arlen Town	Cinder Bay	Generated Grammar Feed	D’Arlen Town vs Cinder Bay		0	live	-
+native-spelling	confirmed	ordinary	bundesliga	Maerensbruck	Cinder Bay	Generated Grammar Feed	Maerensbrück vs Cinder Bay		0	live	-
+numeric-team-name	confirmed	ordinary	bundesliga	Bracken 04	Cinder Bay	Generated Grammar Feed	Bracken 04 vs Cinder Bay		0	live	-
+ranked-college-hash	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	College Football: #7 Bracken State at #19 Cinder Bay		0	live	-
+ranked-college-bare	confirmed	ordinary	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB 044: 7 Bracken State @ 19 Cinder Bay		0	live	-
+ranked-college-parens	confirmed	ordinary	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	(7) Bracken State vs (19) Cinder Bay		0	live	-
+college-postseason-round	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay (First Round)		0	live	-
+nfl-daypart-before-teams	confirmed	ordinary	nfl	Bracken State	Cinder Bay	Generated Grammar Feed	NFL | 07 - SNF 5:47pm Bracken State at Cinder Bay		0	live	-
+all-star-generic	confirmed	ordinary	mlb	Harbor League All-Stars	Summit League All-Stars	Generated Grammar Feed	MLB: All-Star Game		0	live	missed
+all-star-sides	confirmed	ordinary	mlb	Harbor League All-Stars	Summit League All-Stars	Generated Grammar Feed	MLB: Harbor League All-Stars vs Summit League All-Stars		0	live	-
+all-star-does-not-bind-regular-game	abstain	ordinary	mlb	Bracken State	Cinder Bay	Generated Grammar Feed	MLB: All-Star Game		0	live	-
+# Dates, kickoff clocks and catch-up tails. Kickoff is 2030-03-17 17:47 UTC.
+date-dotted-month-first	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay | 3.17 5:47 PM UTC		0	live	-
+date-dotted-day-first	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	17.03.2030 17:47 UTC | Bracken State at Cinder Bay		0	live	-
+date-dotted-stale	abstain	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay | 3.14 5:47 PM UTC		0	live	wrong
+date-iso-parenthetical	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay (2030-03-17 17:47:00)		0	live	-
+date-iso-at-clock	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay 2030-03-17 @ 17:47 UTC		0	live	-
+date-at-month-day	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay @ Mar 17 5:47 PM UTC		0	live	-
+date-at-day-month	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State vs. Cinder Bay @ 17 March 17:47 UTC		0	live	-
+date-day-at-month	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay 17 @ Mar 5:47 PM UTC		0	live	-
+date-month-day-no-clock	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State vs Cinder Bay Mar 17		0	live	-
+date-numeric-slash	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay | 03/17/2030 17:47 UTC		0	live	-
+date-numeric-dash	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay | 17-03-2030 17:47 UTC		0	live	-
+date-word-month-year	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay | March 17, 2030		0	live	-
+date-day-before-two-digit-year	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay | 17 Mar 30 17:47 UTC		0	live	-
+date-team-and-clock-at-sign	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State @ Cinder Bay @ Mar 17 17:47 UTC		0	live	-
+date-clock-venue-tail	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay @ 17 Mar 17:47 UTC Moonspindle Park		0	live	-
+date-weekday-before-tail	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay Sun @ Mar 17 17:47 UTC		0	live	-
+date-weekday-owned-by-team	confirmed	ordinary	championship	Bracken State	Sunday Harbor FC	Generated Grammar Feed	Bracken State at Sunday Harbor FC Sun @ Mar 17 17:47 UTC		0	live	-
+date-month-owned-by-team	confirmed	ordinary	championship	Bracken State	March Grove FC	Generated Grammar Feed	Bracken State at March Grove FC 17 @ Mar 17:47 UTC		0	live	-
+date-camera-number-before-tail	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay CAM 03 MAR 17 17:47 UTC		0	live	-
+date-offset-midnight	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay @ Mar 18 02:47 JST		0	live	-
+clock-only	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay 5:47 PM UTC		0	live	-
+clock-kickoff-colon	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State v Cinder Bay: Kick-off 17:47 UTC		0	live	-
+clock-kickoff-parenthesis	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State v Cinder Bay (Kick-off 5.47pm)		0	live	-
+clock-conflicts-with-fixture	abstain	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay @ 23:00 UTC		0	live	wrong
+clock-doubleheader	confirmed	doubleheader	mlb	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay @ 17:47 UTC		0	live	missed
+catchup-full-tail	confirmed	ordinary	mlb	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State x Cinder Bay start:2030-03-17 17:47:00 stop:2030-03-17 20:47:00		0	live	missed
+catchup-truncated-stop	confirmed	ordinary	mlb	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State vs Cinder Bay start:2030-03-17 17:47:00 stop:20		0	live	-
+catchup-start-only	confirmed	ordinary	nhl	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State vs Cinder Bay start:2030-03-17 17:47:00		0	live	-
+catchup-wrong-day	abstain	ordinary	nhl	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State vs Cinder Bay start:2030-03-14 17:47:00		0	live	wrong
+date-yearless-day-first	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay | 17/03 17:47 UTC		0	live	-
+date-yearless-dash	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay | 03-17 17:47 UTC		0	live	-
+date-weekday-contradicts	abstain	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay Mon @ Mar 18 17:47 UTC		0	live	wrong
+# College gender, team identity, abbreviations and age qualifiers
+gender-umbrella-w	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State vs Cinder Bay (W)		0	live	missed
+gender-umbrella-m	confirmed	other-gender	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State vs Cinder Bay (M)		0	live	-
+gender-bracketed-w	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	(NCAAB) (w): Bracken State vs Cinder Bay		0	live	missed
+gender-before-matchup	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Women: Bracken State at Cinder Bay		0	live	missed
+gender-localized-f	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State at Cinder Bay (F)		0	live	missed+wrong
+gender-localized-feminino	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB Feminino: Bracken State at Cinder Bay		0	live	missed+wrong
+gender-localized-femenina	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB Femenina: Bracken State at Cinder Bay		0	live	missed+wrong
+gender-with-broadcast-parenthetical	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State (W) at Cinder Bay (4K)		0	live	missed
+gender-umbrella-no-marker	abstain	other-gender	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAA Basketball: Bracken State vs Cinder Bay		0	live	-
+gender-w-mens-only	abstain	ordinary	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State vs Cinder Bay (W)		0	live	-
+gender-w-hockey-mens-only	abstain	ordinary	ncaah	Bracken State	Cinder Bay	Generated Grammar Feed	Ice Hockey (W): Bracken State at Cinder Bay		0	live	-
+shared-nickname-qualified	confirmed	mascot-collision	ncaaf	Bracken State Kestrels|Bracken State|Bracken State|Kestrels	Cinder Bay	Generated Grammar Feed	Bracken State Kestrels at Cinder Bay		0	live	-
+shared-nickname-initialism	confirmed	mascot-collision	ncaaf	Bracken State Kestrels|Bracken State|Bracken State|Kestrels|BRS	Cinder Bay	Generated Grammar Feed	BRS Kestrels at Cinder Bay		0	live	missed
+shared-nickname-alone	abstain	mascot-collision	ncaaf	Bracken State Kestrels|Bracken State|Bracken State|Kestrels	Cinder Bay	Generated Grammar Feed	Kestrels at Cinder Bay		0	live	-
+alias-schedule-taught	confirmed	ordinary	ncaaf	Bracken State Kestrels|Brackies|Bracken State|Kestrels	Cinder Bay Gulls|Baygulls|Cinder Bay|Gulls	Generated Grammar Feed	Brackies at Baygulls		0	live	-
+alias-two-word-mascot	confirmed	ordinary	ncaaf	Bracken State Snow Cranes|Bracken State|Bracken State|Snow Cranes	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay		0	live	-
+alias-wrong-qualifier	abstain	ordinary	ncaaf	Bracken State Kestrels|Bracken State|Bracken State|Kestrels	Cinder Bay	Generated Grammar Feed	Bracken Tech at Cinder Bay		0	live	-
+team-only-programme	abstain	ordinary	ncaaf	Bracken State Kestrels|Bracken State|Bracken State|Kestrels	Cinder Bay	Generated Grammar Feed	Bracken State		0	live	-
+only-one-side-matches	abstain	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Mossbridge		0	live	-
+both-sides-are-aliases-of-one-team	abstain	ordinary	ncaaf	Bracken State Kestrels|Bracken State|Bracken State|Kestrels	Cinder Bay	Generated Grammar Feed	Bracken State at Kestrels		0	live	-
+code-two-letter-pair	confirmed	ordinary	mlb	Bracken State Kestrels|Bracken State|Bracken State|Kestrels|BZ	Cinder Bay Gulls|Cinder Bay|Cinder Bay|Gulls|CQ	Generated Grammar Feed	BZ vs CQ		0	live	-
+code-mixed-length	confirmed	ordinary	mlb	Bracken State Kestrels|Bracken State|Bracken State|Kestrels|BRK	Cinder Bay Gulls|Cinder Bay|Cinder Bay|Gulls|CQ	Generated Grammar Feed	BRK @ CQ		0	live	-
+code-case-insensitive	confirmed	ordinary	mlb	Bracken State Kestrels|Bracken State|Bracken State|Kestrels|BRK	Cinder Bay Gulls|Cinder Bay|Cinder Bay|Gulls|CBY	Generated Grammar Feed	brk @ cby		0	live	-
+code-full-name-mixed	confirmed	ordinary	mlb	Bracken State Kestrels|Bracken State|Bracken State|Kestrels|BRK	Cinder Bay Gulls|Cinder Bay|Cinder Bay|Gulls|CBY	Generated Grammar Feed	BRK vs Cinder Bay Gulls		0	live	-
+code-four-letter-pipe	confirmed	ordinary	mlb	Bracken State Kestrels|Bracken State|Bracken State|Kestrels|BRCK	Cinder Bay Gulls|Cinder Bay|Cinder Bay|Gulls|CBAY	Generated Grammar Feed	BRCK @ CBAY | Side Feed		0	live	missed
+code-near-but-wrong	abstain	ordinary	mlb	Bracken State Kestrels|Bracken State|Bracken State|Kestrels|BRK	Cinder Bay Gulls|Cinder Bay|Cinder Bay|Gulls|CBY	Generated Grammar Feed	BRK vs CBX		0	live	-
+code-single-letter-is-weak	abstain	ordinary	mlb	Bracken State Kestrels|Bracken State|Bracken State|Kestrels|B	Cinder Bay Gulls|Cinder Bay|Cinder Bay|Gulls|C	Generated Grammar Feed	B vs C		0	live	wrong
+code-stopword-day	abstain	ordinary	mlb	Bracken State Kestrels|Bracken State|Bracken State|Kestrels|DAY	Cinder Bay Gulls|Cinder Bay|Cinder Bay|Gulls|CBY	Generated Grammar Feed	Day 1 at Cinder Bay Gulls		0	live	-
+world-cup-country-codes	confirmed	ordinary	world-cup	Bracken||||BRK	Cinder Bay||||CBY	Generated Grammar Feed	FIFA World Cup: BRK vs CBY		0	live	-
+youth-does-not-reach-senior	abstain	ordinary	champions-league	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State U21 vs Cinder Bay U-21		0	live	wrong
+youth-wrong-age	abstain	ordinary	champions-league	Bracken State U21	Cinder Bay U21	Generated Grammar Feed	Bracken State U19 vs Cinder Bay U-19		0	live	-
+world-cup-country-exonym	confirmed	ordinary	world-cup	Norvella|Norvélie||	Selmora|Selmorie||	Generated Grammar Feed	FIFA World Cup: Norvélie v Selmorie		0	live	-
+alias-punctuated-nickname	confirmed	ordinary	mlb	Bracken State Dust Arrows|D-Arrows|Bracken State|Dust Arrows	Cinder Bay Gulls|Cinder Bay|Cinder Bay|Gulls	Generated Grammar Feed	D-Arrows x Cinder Bay		0	live	missed
+code-pipe-head-too-short	abstain	ordinary	mlb	Bracken State|Bracken State|||BRK	Cinder Bay|Cinder Bay|||CQ	Generated Grammar Feed	BRK at C | Cinder Bay Magazine		0	live	-
+# Cross-sport full names with a shared provider-supplied alias
+collision-shared-place-alias	abstain	ordinary	mlb	Fablelock Strand Kites	Flintreach Rimebirds|Flintreach|Flintreach|Rimebirds	Generated Grammar Feed	Fablelock Strand Kites vs Flintreach Sunweavers		0	live	wrong
+collision-near-name-alias	abstain	ordinary	nba	Fablelock Strand Kites	Briarbrook Glimmers|Briarbrook|Briarbrook|Glimmers	Generated Grammar Feed	Fablelock Strand Kites vs Briarbrook Glinners		0	live	wrong
+collision-shared-mascot-alias	abstain	ordinary	nhl	Fablelock Strand Kites	Driftwick Thrumwings|Driftwick|Driftwick|Thrumwings	Generated Grammar Feed	Fablelock Strand Kites vs Embermere Thrumwings		0	live	wrong
+# Catalog specialty fixtures. F1 sessions and ATP/WTA draws enter through the scoreboard parser.
+f1-race	confirmed	ordinary	f1	Quillhaven Grand Prix: Race		Generated Grammar Feed	Formula 1: Quillhaven Grand Prix - Race		0	live	missed
+f1-practice-numbered	confirmed	other-session:Quillhaven Grand Prix: Practice 2	f1	Quillhaven Grand Prix: Practice 1		Generated Grammar Feed	F1 | Quillhaven GP: FP1		0	live	missed
+f1-free-practice	confirmed	ordinary	f1	Quillhaven Grand Prix: Practice 1		Generated Grammar Feed	Formula One Free Practice: Quillhaven Grand Prix		0	live	missed
+f1-qualifying	confirmed	other-session:Quillhaven Grand Prix: Race	f1	Quillhaven Grand Prix: Qualifying		Generated Grammar Feed	Formula 1: Quillhaven: Qualifying - Main Feed (UHD)		0	live	missed
+f1-sprint	confirmed	other-session:Quillhaven Grand Prix: Race	f1	Quillhaven Grand Prix: Sprint		Generated Grammar Feed	Formula 1: Quillhaven Grand Prix, Sprint		0	live	missed
+f1-sprint-qualifying	confirmed	other-session:Quillhaven Grand Prix: Qualifying	f1	Quillhaven Grand Prix: Sprint Qualifying		Generated Grammar Feed	F1 Sprint Qualifying - Quillhaven Grand Prix		0	live	missed
+f1-timestamp-pit-lane	confirmed	other-session:Quillhaven Grand Prix: Qualifying	f1	Quillhaven Grand Prix: Practice 1		Generated Grammar Feed	Formula 1 Pit Lane - Quillhaven GP @ 17 Mar 17:47 UTC		0	live	missed
+f1-stated-zone	confirmed	ordinary	f1	Quillhaven Grand Prix: Race		Generated Grammar Feed	F1: Quillhaven Grand Prix - Race @ 18 Mar 02:47 JST		0	live	missed
+f1-compound-spelling	confirmed	ordinary	f1	Quillhaven Grand Prix: Race		Generated Grammar Feed	F1: Quill Haven GP - Race		0	live	missed
+f1-practice-is-not-race	abstain	ordinary	f1	Quillhaven Grand Prix: Race		Generated Grammar Feed	F1: Quillhaven Grand Prix - Practice #3		0	live	-
+f1-different-series	abstain	ordinary	f1	Quillhaven Grand Prix: Race		Generated Grammar Feed	Formula 2: Quillhaven Grand Prix - Race		0	live	-
+f1-archival-year	abstain	ordinary	f1	Quillhaven Grand Prix: Race		Generated Grammar Feed	F1: 2029 Quillhaven Grand Prix - Race		0	live	-
+f1-unrelated-grand-prix	abstain	ordinary	f1	Quillhaven Grand Prix: Race		Generated Grammar Feed	Grand Prix of Inkstone - Race		0	live	-
+f1-no-session-evidence	abstain	ordinary	f1	Quillhaven Grand Prix: Race		Generated Grammar Feed	Generated F1 HD		0	live	-
+atp-player-draw	confirmed	ordinary	atp	Ivo Maren	Etan Vell	Generated Grammar Feed	ATP: Ivo Maren vs Etan Vell		0	live	missed
+wta-player-draw	confirmed	ordinary	wta	Tala Fen	Nella Orr	Generated Grammar Feed	WTA: Tala Fen v Nella Orr		0	live	missed
+tennis-court-feed	confirmed	ordinary	wta	Bracken Open: Court 12		Generated Grammar Feed	WTA Bracken Open: Court 12 @ Mar 17 5:47 PM UTC		0	live	missed
+tennis-dated-day-feed	confirmed	ordinary	atp	Emberwick Open: Day 3		Generated Grammar Feed	ATP Emberwick Open: Day #3 @ 17 Mar 17:47 UTC		0	live	missed
+tennis-court-is-not-player-draw	abstain	ordinary	wta	Tala Fen	Nella Orr	Generated Grammar Feed	WTA Bracken Open: Court 12 @ Mar 17 5:47 PM UTC		0	live	-
+tennis-cross-tour	abstain	ordinary	wta	Tala Fen	Nella Orr	Generated Grammar Feed	[ATP] Tala Fen vs Nella Orr		0	live	-
+tennis-ambiguous-main-feed	abstain	ordinary	atp	Ivo Maren	Etan Vell	Generated Grammar Feed	ATP Tennis HD		0	live	-

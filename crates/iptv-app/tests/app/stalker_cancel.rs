@@ -529,8 +529,10 @@ fn start_portal_with_options(
     let groups = parse_genres(&HttpResponse::ok(GENRES), ContentKind::Live).unwrap();
     let channels = parse_channel_page(&HttpResponse::ok(CHANNELS)).unwrap();
     let quick = channels.items.items[1].id.as_str().to_owned();
+    // Only the slow channel is stored: the startup refresh adds the quick
+    // one, so its row shows that the portal's own catalog is on screen.
     store
-        .replace_catalog(source, &groups.items, &channels.items.items, &[], &[])
+        .replace_catalog(source, &groups.items, &channels.items.items[..1], &[], &[])
         .unwrap();
     store
         .set_source_policy(source, SourcePolicy::default())
@@ -604,6 +606,11 @@ fn closing_an_external_handoff_while_a_stalker_link_is_pending_cancels_the_porta
     let Some(home) = isolated!() else { return };
     iptv_app::set_external_player_handler(Some(true));
     let (mut app, state) = start_portal_with_options(&home, false, true);
+    // The stored channels show before the startup refresh, but a Stalker
+    // channel has no portal session to ask for its link until that refresh
+    // lands: wait for the channel only the refresh brings.
+    app.wait_for_within("text:Quick portal channel", WAIT)
+        .unwrap();
     app.wait_for_within("text:News", WAIT).unwrap();
     // Enter the News group (which has external_player enabled).
     app.press("text:News").unwrap();

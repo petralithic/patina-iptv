@@ -405,10 +405,14 @@ fn one_shot_action(
     context: Context,
     overlay: Option<Overlay>,
 ) -> bool {
-    matches!(action, Action::ShowMenu | Action::ToggleFavorite)
-        || (action == Action::Select
-            && (matches!(overlay, Some(Overlay::AppUpdate | Overlay::AppUpdateNotice))
-                || (mode == ViewMode::Guide && context == Context::Guide)))
+    // Info and Program details open and close the details: a held key
+    // must not do both.
+    matches!(
+        action,
+        Action::ShowMenu | Action::ToggleFavorite | Action::ShowInfo | Action::ShowDetails
+    ) || (action == Action::Select
+        && (matches!(overlay, Some(Overlay::AppUpdate | Overlay::AppUpdateNotice))
+            || (mode == ViewMode::Guide && context == Context::Guide)))
 }
 
 pub(crate) fn bind(ui: nsh_core::prelude::Owner) -> InputScope {
@@ -738,9 +742,12 @@ fn key_event(
         if long_press() && phase == Phase::Down && nav.presses.threshold_ms() != threshold {
             nav.presses = HeldPresses::new(threshold);
         }
-        // A seek key in a replay has no long press: held, it repeats.
+        // A seek key in a replay has no long press: held, it repeats. A
+        // hold that closes the details over the video waits as its press
+        // over the video did.
         let has_long = long_press()
-            && nav.keymap.has_long(ctx, key)
+            && (nav.keymap.has_long(ctx, key)
+                || closes_details(ui, &nav.keymap, ctx, key, Press::Long))
             && (crate::shell::keymap::overridden(ctx, key)
                 || !crate::playback::player_keys::seeks(ui, ctx, key));
         let decision = nav
@@ -763,6 +770,9 @@ fn key_event(
         None => release_controls(ui),
     }
     let action = decision.and_then(|d| resolve(ui, &nav.borrow().keymap, d));
+    let details =
+        || untracked(|| crate::wiring::navigation::top_overlay(ui)) == Some(Overlay::Description);
+    let details_before = details();
     if let Some((key, press, action)) = action {
         // A hold decided by an auto-repeat is the hold's one action, not a
         // repeat of it.
@@ -777,6 +787,18 @@ fn key_event(
     // Stop/Guide can dispose an auxiliary window before this handler returns.
     if !crate::root::chrome::is_alive(ui) {
         return;
+    }
+    // A key that opened the program's details (Info again over the video,
+    // a key bound to them), closed them, or opened the strip is theirs
+    // until it goes up: held, its repeats would act on what has the keys
+    // now, where the same key can mean something else (Record in the
+    // details, Ch+ under the strip). A hold's repeats are its own already.
+    let took = matches!(
+        action,
+        Some((_, Press::Short, Action::ShowDetails | Action::ShowRecent))
+    );
+    if phase != Phase::Up && ((!details_before && details()) || took) {
+        nav.borrow().consume(key);
     }
     // IR remotes never auto-repeat: decide long press on a timer too. A press
     // with source timestamps (Android) is decided by its first auto-repeat
@@ -904,6 +926,9 @@ fn resolve(
             } else {
                 crate::playback::player_keys::remap(&ui, ctx, key, action)
             };
+            if closes_details(ui, keymap, ctx, key, press) {
+                return Some((key, press, Action::ShowDetails));
+            }
             action.map(|a| (key, press, a))
         }
         Decision::Dropped {
@@ -928,6 +953,25 @@ fn resolve(
             None
         }
     }
+}
+
+/// A key bound to the program's details over the video closes them as it
+/// opened them, whatever it does in the details. Only over full-screen
+/// video: details the guide or search opened keep the key's meaning there
+/// (Record records).
+fn closes_details(
+    ui: nsh_core::prelude::Owner,
+    keymap: &Keymap,
+    ctx: Context,
+    key: RemoteKey,
+    press: Press,
+) -> bool {
+    ctx == Context::Menu
+        && untracked(|| crate::wiring::navigation::top_overlay(ui)) == Some(Overlay::Description)
+        && untracked(|| crate::root::chrome::mode(ui)) == ViewMode::Fullscreen
+        && [Context::Player, Context::Controls]
+            .into_iter()
+            .any(|over| keymap.resolve(over, key, press) == Some(Action::ShowDetails))
 }
 
 /// A key going down counts as use of the panels and the play bar on
@@ -997,6 +1041,10 @@ fn apply(ui: nsh_core::prelude::Owner, key: RemoteKey, press: Press, action: Act
         crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
     }
     crate::playback::browse_playback::activity(ui);
+    // Whether the play bar shows as the key comes: turning input to keys
+    // below hides one a pointer revealed on a desktop, and Info over it
+    // still opens the program's details.
+    let bar_shown = action == Action::ShowInfo && untracked(|| crate::root::play_bar::shows(ui));
     // The first key after touch or a pointer starts from a row on screen.
     if crate::root::chrome::input(ui) != Input::Keys {
         if let Some((first, last)) = crate::root::guide::visible_rows(ui) {
@@ -1040,7 +1088,7 @@ fn apply(ui: nsh_core::prelude::Owner, key: RemoteKey, press: Press, action: Act
     if action != Action::Back && crate::root::guide::focus(ui).hint {
         crate::root::guide::command(ui, crate::root::guide::GuideCommand::ClearHint);
     }
-    if !player_actions::controls(ui, key, press, action, repeat) {
+    if !player_actions::controls(ui, key, press, action, repeat, bar_shown) {
         guide_actions::apply(ui, key, action);
     }
 }
