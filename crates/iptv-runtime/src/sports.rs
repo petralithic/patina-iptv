@@ -155,6 +155,11 @@ impl SportsSnapshot {
         dark_background: bool,
     ) -> impl Iterator<Item = &'a fixtures::TeamLogo> + use<'a> {
         let logos = self.team_logos.get(team).map_or(&[][..], Vec::as_slice);
+        let current_assets: HashSet<_> = logos
+            .iter()
+            .filter(|logo| logo.has_current_metadata() && logo.priority(dark_background).is_some())
+            .map(fixtures::TeamLogo::cache_identity)
+            .collect();
         let mut seen = HashSet::new();
         (0..4)
             .flat_map(move |priority| {
@@ -162,7 +167,13 @@ impl SportsSnapshot {
                     .iter()
                     .filter(move |logo| logo.priority(dark_background) == Some(priority))
             })
-            .filter(move |logo| seen.insert(logo.location()))
+            .filter(move |logo| {
+                let asset = logo.cache_identity();
+                // The same asset can be observed in more than one fixture. A
+                // cache-only copy must not shadow one that can fill the cache.
+                (logo.has_current_metadata() || !current_assets.contains(&asset))
+                    && seen.insert(asset)
+            })
     }
 
     /// Finds canonical participant and league terms without matching score or guide detail strings.
@@ -293,15 +304,20 @@ impl SportsAdmission {
 
 fn observe_fixtures(cache: &fixtures::Cache, window: Interval, now: i64) -> fixtures::Observations {
     let mut fresh = BTreeSet::new();
+    let mut retained_artwork = BTreeSet::new();
     let mut observed =
         fixtures::Observations::collect(cache.windows(window).into_iter().map(|scope| {
             cache.visit_fresh(&scope, now, |record| {
                 fresh.insert(record.identity.clone());
             });
+            cache.visit_omitted(&scope, |identity| {
+                retained_artwork.insert(identity.clone());
+            });
             let snapshot = cache.get(&scope, now);
             (scope.league().clone(), snapshot)
         }));
     observed.fresh_authority = Some(fresh);
+    observed.retained_artwork = retained_artwork;
     observed
 }
 
