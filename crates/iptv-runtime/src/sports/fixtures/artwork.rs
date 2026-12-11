@@ -822,7 +822,10 @@ impl Runtime {
 }
 
 #[cfg(all(test, feature = "native"))]
-pub(super) mod tests {
+pub(in crate::sports) use tests::assert_retained_logo_cache_reuse;
+
+#[cfg(all(test, feature = "native"))]
+mod tests {
     use super::*;
     use crate::network::{Body, Chunks, NetFuture};
     use crate::{Ports, model::DatabaseKey};
