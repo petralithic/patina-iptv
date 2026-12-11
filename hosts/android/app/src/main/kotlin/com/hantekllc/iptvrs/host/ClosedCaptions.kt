@@ -6,6 +6,7 @@ import androidx.media3.common.C
 import androidx.media3.common.DataReader
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.CodecSpecificDataUtil
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.TimestampAdjuster
@@ -21,9 +22,11 @@ import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.TrackOutput
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
+import androidx.media3.extractor.ts.TsPayloadReader
 
 /**
  * North American closed captions (CEA-608, line 21) in a stream's video
@@ -83,8 +86,11 @@ internal object ClosedCaptions {
         val channel = offered(format)
         if (channel != null && channels?.carries(channel) != true) return null
         format.label?.let { return it }
-        if (format.sampleMimeType != MimeTypes.APPLICATION_CEA608) return ""
-        return "CC${format.accessibilityChannel.takeIf { it in 1..4 } ?: 1}"
+        return when (format.sampleMimeType) {
+            MimeTypes.APPLICATION_CEA608 -> "CC${format.accessibilityChannel.takeIf { it in 1..4 } ?: 1}"
+            MimeTypes.APPLICATION_CEA708 -> format.accessibilityChannel.takeIf { it in 1..63 }?.let { "CEA-708 $it" } ?: ""
+            else -> ""
+        }
     }
 }
 
@@ -262,21 +268,123 @@ private class CaptionExtractor(
     override fun getUnderlyingImplementation(): Extractor = extractor.underlyingImplementation
 }
 
+private const val CAPTION_SERVICE_DESCRIPTOR = 0x86
+private const val CAPTION_SERVICE_BYTES = 6
+
+@OptIn(UnstableApi::class)
+internal data class DigitalCaptionService(
+    val number: Int,
+    val language: String,
+    val wideAspectRatio: Boolean,
+) {
+    fun format(): Format =
+        Format
+            .Builder()
+            .setSampleMimeType(MimeTypes.APPLICATION_CEA708)
+            .setLanguage(language)
+            .setAccessibilityChannel(number)
+            .setInitializationData(CodecSpecificDataUtil.buildCea708InitializationData(wideAspectRatio))
+            .build()
+}
+
+internal data class TsCaptionServices(
+    val digital: List<DigitalCaptionService>,
+    val offerLegacy: Boolean,
+)
+
+/** Reads the ATSC caption service descriptors in a program map's video entry. */
+internal fun tsCaptionServices(descriptors: ByteArray): TsCaptionServices {
+    val digital = mutableMapOf<Int, DigitalCaptionService>()
+    var hasLegacy = false
+    var offset = 0
+    while (offset + 2 <= descriptors.size) {
+        val tag = descriptors[offset].toInt() and 0xff
+        val length = descriptors[offset + 1].toInt() and 0xff
+        val start = offset + 2
+        val end = start + length
+        if (end > descriptors.size) break
+        offset = end
+        if (tag != CAPTION_SERVICE_DESCRIPTOR || length == 0) continue
+        val count = descriptors[start].toInt() and 0x1f
+        if (count * CAPTION_SERVICE_BYTES > length - 1) continue
+        repeat(count) { index ->
+            val entry = start + 1 + index * CAPTION_SERVICE_BYTES
+            val type = descriptors[entry + 3].toInt()
+            if (type and 0x80 == 0) {
+                hasLegacy = true
+            } else {
+                val number = type and 0x3f
+                if (number != 0 && number !in digital) {
+                    digital[number] =
+                        DigitalCaptionService(
+                            number,
+                            String(descriptors, entry, 3, Charsets.US_ASCII),
+                            descriptors[entry + 4].toInt() and 0x40 != 0,
+                        )
+                }
+            }
+        }
+    }
+    return TsCaptionServices(digital.values.toList(), hasLegacy || digital.isEmpty())
+}
+
 /**
- * Media3's progressive extractors, with MPEG-TS offering CC1..CC4 in spite
- * of any caption service descriptor (Media3 maps every CEA-608 service of
- * one to CC1) and reporting which ones the video carries.
+ * Preserves declared CEA-708 services. Legacy declarations name a field
+ * rather than a CEA-608 channel, so keep detecting CC1–CC4 from the samples
+ * for legacy and undeclared streams.
  */
+@OptIn(UnstableApi::class)
+internal class CaptionTsPayloadReaderFactory : TsPayloadReader.Factory {
+    private val fallback = readers(ClosedCaptions.formats)
+
+    override fun createInitialPayloadReaders() = fallback.createInitialPayloadReaders()
+
+    override fun createPayloadReader(
+        streamType: Int,
+        esInfo: TsPayloadReader.EsInfo,
+    ): TsPayloadReader? {
+        val factory =
+            when (streamType) {
+                TsExtractor.TS_STREAM_TYPE_DC2_H262,
+                TsExtractor.TS_STREAM_TYPE_H262,
+                TsExtractor.TS_STREAM_TYPE_H263,
+                TsExtractor.TS_STREAM_TYPE_H264,
+                TsExtractor.TS_STREAM_TYPE_H265,
+                -> captionReaders(esInfo.descriptorBytes)
+                else -> fallback
+            }
+        return factory.createPayloadReader(streamType, esInfo)
+    }
+
+    private fun captionReaders(descriptors: ByteArray): DefaultTsPayloadReaderFactory {
+        val services = tsCaptionServices(descriptors)
+        if (services.digital.isEmpty()) return fallback
+        val digital = services.digital.map(DigitalCaptionService::format)
+        return readers(if (services.offerLegacy) digital + ClosedCaptions.formats else digital)
+    }
+
+    private companion object {
+        fun readers(formats: List<Format>) =
+            DefaultTsPayloadReaderFactory(
+                DefaultTsPayloadReaderFactory.FLAG_OVERRIDE_CAPTION_DESCRIPTORS,
+                formats,
+            )
+    }
+}
+
+/** Uses Media3's progressive extractor order with a caption-aware TS reader. */
 @OptIn(UnstableApi::class, ExperimentalApi::class)
 internal class CaptionExtractorsFactory(
     private val channels: CaptionChannels,
-    private val base: DefaultExtractorsFactory =
-        DefaultExtractorsFactory()
-            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_OVERRIDE_CAPTION_DESCRIPTORS)
-            .setTsSubtitleFormats(ClosedCaptions.formats),
 ) : ExtractorsFactory {
+    private val base = DefaultExtractorsFactory()
+    private var subtitleParserFactory: SubtitleParser.Factory = DefaultSubtitleParserFactory()
+    private var transcodeText = true
+
+    @Synchronized
     override fun createExtractors(): Array<Extractor> = wrap(base.createExtractors())
 
+    @Synchronized
     override fun createExtractors(
         uri: Uri,
         responseHeaders: Map<String, List<String>>,
@@ -285,17 +393,39 @@ internal class CaptionExtractorsFactory(
     private fun wrap(extractors: Array<Extractor>): Array<Extractor> {
         val reader = channels.reader()
         return Array(extractors.size) {
-            val e = extractors[it]
-            if (e.underlyingImplementation is TsExtractor) CaptionExtractor(e, reader) else e
+            val extractor = extractors[it]
+            if (extractor.underlyingImplementation is TsExtractor) {
+                val ts =
+                    TsExtractor(
+                        TsExtractor.MODE_SINGLE_PMT,
+                        if (transcodeText) 0 else TsExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA,
+                        subtitleParserFactory,
+                        TimestampAdjuster(0),
+                        CaptionTsPayloadReaderFactory(),
+                        TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES,
+                    )
+                CaptionExtractor(ts, reader)
+            } else {
+                extractor
+            }
         }
     }
 
     @Deprecated("Media3's own deprecation")
     @Suppress("DEPRECATION")
+    @Synchronized
     override fun experimentalSetTextTrackTranscodingEnabled(enabled: Boolean) =
-        apply { base.experimentalSetTextTrackTranscodingEnabled(enabled) }
+        apply {
+            transcodeText = enabled
+            base.experimentalSetTextTrackTranscodingEnabled(enabled)
+        }
 
-    override fun setSubtitleParserFactory(factory: SubtitleParser.Factory) = apply { base.setSubtitleParserFactory(factory) }
+    @Synchronized
+    override fun setSubtitleParserFactory(factory: SubtitleParser.Factory) =
+        apply {
+            subtitleParserFactory = factory
+            base.setSubtitleParserFactory(factory)
+        }
 
     override fun experimentalSetCodecsToParseWithinGopSampleDependencies(codecs: Int) =
         apply { base.experimentalSetCodecsToParseWithinGopSampleDependencies(codecs) }

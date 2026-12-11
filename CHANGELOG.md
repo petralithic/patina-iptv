@@ -38,9 +38,12 @@ is below 1.0, a minor release may change behavior.
   results.
 - Closed captions on North American channels (CC1 to CC4, carried in the
   video) now appear in the subtitle list and show on screen. On Android, a
-  stream lists only the caption services it carries. Updated desktop players
+  stream lists detected CEA-608 services and keeps declared digital CEA-708
+  captions in direct MPEG-TS streams. Updated desktop players
   list each detected CC1–CC4 service separately. Older desktop players label
   their caption track CC.
+- If Emby is temporarily unavailable when you stop or finish a title, Patina
+  can retry the update when you open details from Emby with playback idle.
 - Picture in picture from the main window now floats and stays above other
   windows on Hyprland, and restores the previous layout on exit.
 - On Linux, library recovery explains when the system keyring is missing or

@@ -108,12 +108,14 @@ under Settings.
   Patina starts: All channels (the default) or Favorites. Favorites needs a
   favorite in the playlist shown; without one the guide opens on All
   channels. All playlists load one at a time, so until a row is picked
-  each one that loads may bring the first favorites; a startup PIN picks no
-  row, and once a row is picked the guide stays put through later playlist
-  changes. A channel resumed at start still chooses its own list, as above:
-  one Favorites lacks takes the guide back to All channels, or to the
-  channel's own group when All channels is hidden (the combined guide
-  always offers All playlists) (#773).
+  each one that loads may bring the first favorites. A startup PIN leaves
+  the guide selection alone. Once a row is picked, later playlist changes
+  preserve the viewer's choice. A resumed channel returns to its saved
+  group if that group still shows it. Otherwise, when the guide opened on
+  Favorites and lacks the resumed channel, it falls back to All playlists
+  in the combined guide or All channels for a single playlist. If the
+  All channels category is hidden, the guide uses the channel's own group
+  when available (#773).
 - **Now:** with **Channel numbers** off (`guide.show_channel_numbers`) no
   channel's name carries its number: the guide's rows, the channel list,
   the banner and info card, the play bar, multiview's tiles and picker, the
