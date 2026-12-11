@@ -391,7 +391,7 @@ without reuse still do, and the cache pruner never removes a family's newest ent
 ### Planning a PR push from its last ready run
 
 A PR that already passed a ready run is often updated only to merge master,
-for example to resolve a `CHANGELOG.md` conflict. Planning from the whole PR
+for example to resolve a conflict in documentation. Planning from the whole PR
 diff (`base...head`) would then rerun every lane the PR's Rust changes selected,
 even though that code is unchanged. By default such a push plans only from
 what the PR's own patch changed since that run. Setting the repository variable
@@ -420,7 +420,7 @@ at merge-base and at head) with the change at the new head. A path counts when
 the two differ. This covers a path the PR changed again or reverted, a new
 path, and a path the PR changes that master also changed, because that merged
 combination was never tested. The existing selection then runs on those paths.
-A `CHANGELOG.md`-only resolution plans no heavy lanes, and a Rust fixup plans
+A documentation-only resolution plans no heavy lanes, and a Rust fixup plans
 that Rust change's lanes.
 
 Paths that only master changed are not counted. Master's own push Validation

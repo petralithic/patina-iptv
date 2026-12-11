@@ -289,6 +289,36 @@ class Records(unittest.TestCase):
         self.assertEqual(manifest.summary(changelog, "9.8.7"),
                          "Fixed\n\n• Playback starts sooner (#1).\n• Uses less memory.")
         self.assertEqual(manifest.summary(changelog, "9.9.9"), "")
+        # A beta never falls back to [Unreleased]; required makes that an error.
+        beta = "## [Unreleased]\n\n- Not yet.\n\n## [9.8.6]\n\n- Older.\n"
+        self.assertEqual(manifest.summary(beta, "9.8.7-beta.1"), "")
+        with self.assertRaisesRegex(ValueError, r"\[9\.8\.7-beta\.1\]"):
+            manifest.summary(beta, "9.8.7-beta.1", required=True)
+        # Citations and skip records are HTML comments: never in the summary.
+        cited = ("## [9.8.7-beta.1] - 2026-12-01\n\n### Fixed\n\n- Playback starts sooner. <!-- #12 #13 -->\n"
+                 "- Uses less\n  memory. <!-- #14 -->\n\n<!-- skipped:\n#15 tests only\n#16 CI only\n-->\n")
+        self.assertEqual(manifest.summary(cited, "9.8.7-beta.1", required=True),
+                         "Fixed\n\n• Playback starts sooner.\n• Uses less\n  memory.")
+        with self.assertRaises(ValueError):
+            manifest.summary("## [9.8.7-beta.1]\n\n<!-- skipped:\n#15 tests only\n-->\n", "9.8.7-beta.1", required=True)
+        # A heading inside a comment neither ends the section nor leaks a
+        # literal comment opener into the summary.
+        hidden = ("## [9.8.7]\n\n- First. <!-- #1 -->\n\n<!-- skipped:\n#2 tests only\n## [9.8.6]\n-->\n\n"
+                  "- Second. <!-- #3 -->\n\n## [9.8.6]\n\n- Older.\n")
+        self.assertEqual(manifest.summary(hidden, "9.8.7", required=True), "• First.\n\n• Second.")
+        with self.assertRaisesRegex(ValueError, "2 ## \\[9.8.7\\] sections"):
+            manifest.summary("## [9.8.7]\n\n- One.\n\n## [9.8.7]\n\n- Two.\n", "9.8.7")
+        with self.assertRaises(ValueError):
+            manifest.summary("## [9.8.7]\n\n### Fixed\n", "9.8.7", required=True)
+        # A fenced example is no release note.
+        fenced = ("## [9.8.7]\n\n- Real note. <!-- #4 -->\n\n```md\n## [Example]\n- Example output\n```\n\n"
+                  "- Later note. <!-- #5 -->\n\n## [9.8.6]\n\n- Older.\n")
+        self.assertEqual(manifest.summary(fenced, "9.8.7", required=True), "• Real note.\n\n• Later note.")
+        # A comment opened on the heading line still hides what it covers.
+        opened = "## [9.8.7] - 2026-12-01 <!-- draft\n- Hidden.\n-->\n- Shown. <!-- #4 -->\n\n## [9.8.6]\n\n- Older.\n"
+        self.assertEqual(manifest.summary(opened, "9.8.7", required=True), "• Shown.")
+        with self.assertRaises(ValueError):
+            manifest.summary("## [9.8.7] <!-- draft\n- Hidden.\n-->\n", "9.8.7", required=True)
         long = "## [9.8.7]\n\n" + "- word " * 200
         text = manifest.summary(long, "9.8.7")
         self.assertLessEqual(len(text), manifest.SUMMARY_LIMIT)
@@ -354,6 +384,12 @@ class Workflow(unittest.TestCase):
         # A signature without a committed key is a mistake, not a release.
         (self.work / "manifest/update.json.minisig").write_text("synthetic")
         self.assertNotEqual(self.adopt().returncode, 0)
+
+    def test_a_release_without_its_own_changelog_section_is_refused(self):
+        self.changelog.write_text("## [Unreleased]\n\n- Synthetic change.\n")
+        result = self.stage()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("[9.8.7]", result.stderr)
 
     def test_a_committed_key_or_a_rehearsal_signs(self):
         self.list_key()

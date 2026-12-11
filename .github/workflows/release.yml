@@ -39,7 +39,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: ${{ inputs.promote_tag && '0' || '1' }}
+          # A tag push or a promotion reads the history since the previous
+          # tag for the release-notes coverage check; a promotion also reads
+          # its tag's commit. Blobs are fetched only when read.
+          fetch-depth: ${{ (inputs.promote_tag || github.event_name == 'push') && '0' || '1' }}
+          filter: blob:none
       # Refuses, before anything is built: a manual run outside master that is
       # not a rehearsal, and a rehearsal of anything but Android and desktop
       # (iOS cannot be signed without release credentials).
@@ -52,6 +56,40 @@ jobs:
           PROMOTE_TAG: ${{ inputs.promote_tag }}
           VALIDATION_RUN: ${{ inputs.validation_run }}
         run: python3 tools/ci/release-plan.py
+      # The release notes this run checks are the ones update.json carries:
+      # the manifest job stages exactly this file (validated-changelog).
+      - name: Keep the release notes this run checks
+        run: |
+          mkdir -p "$RUNNER_TEMP/validated-changelog"
+          cp CHANGELOG.md "$RUNNER_TEMP/validated-changelog/CHANGELOG.md"
+      # Every PR merged since the previous tag has an entry or a skip record
+      # in this version's section (docs/release.md, Release notes).
+      - name: Require release notes covering every merged pull request
+        if: github.event_name == 'push'
+        run: python3 tools/ci/changelog-sources.py check --changelog "$RUNNER_TEMP/validated-changelog/CHANGELOG.md"
+      # A promotion covers the promoted tag's history. Its notes are the
+      # tagged commit's, or else master's, as for the plan's section check;
+      # whichever passes is the file kept for update.json.
+      - name: Require release notes covering every pull request of the promoted tag
+        if: github.event_name == 'workflow_dispatch' && inputs.promote_tag != ''
+        env:
+          PROMOTE_TAG: ${{ inputs.promote_tag }}
+        run: |
+          set -euo pipefail
+          tag="refs/tags/$PROMOTE_TAG"
+          version="${PROMOTE_TAG#v}"
+          notes="$RUNNER_TEMP/validated-changelog/CHANGELOG.md"
+          git show "$tag:CHANGELOG.md" > "$notes"
+          if ! python3 tools/ci/changelog-sources.py check --version "$version" --ref "$tag" --changelog "$notes"; then
+            echo "::notice::The tagged CHANGELOG.md does not cover $PROMOTE_TAG; checking master's."
+            cp CHANGELOG.md "$notes"
+            python3 tools/ci/changelog-sources.py check --version "$version" --ref "$tag" --changelog "$notes"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: validated-changelog
+          path: ${{ runner.temp }}/validated-changelog/CHANGELOG.md
+          if-no-files-found: error
       # Packaging fetches only published native releases: stop here, naming
       # the pin, rather than deep in a build.
       - name: Require every native pin to be published
@@ -388,6 +426,12 @@ jobs:
           pattern: signing-status-*
           merge-multiple: true
           path: signing-status
+      # The notes the plan checked (a promotion's may be the tagged commit's,
+      # not this checkout's), never this job's own CHANGELOG.md.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: validated-changelog
+          path: validated-changelog
       # Prints sign=false only while no key is committed and this is no rehearsal.
       - name: Write update.json for the staged packages
         id: stage
@@ -395,7 +439,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal }}
         run: |
-          python3 tools/ci/sign-update-manifest.py stage dist "$TAG" signing-status CHANGELOG.md manifest \
+          python3 tools/ci/sign-update-manifest.py stage dist "$TAG" signing-status validated-changelog/CHANGELOG.md manifest \
             --repository "$GH_REPO" --commit "${PROMOTED_COMMIT:-$GITHUB_SHA}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

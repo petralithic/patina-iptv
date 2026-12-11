@@ -123,7 +123,8 @@ def main():
     except (ValueError, OSError, KeyError) as error:
         parser.exit(1, f"error: {error}\n")
     print(f"{'Would bump' if args.dry_run else 'Bumped'} {old} -> {new}")
-    print(f"Review and commit the changes, then tag that commit v{new} when ready to release.")
+    print("Review and commit the changes. A release also needs its CHANGELOG.md section: "
+          "tools/prepare-release.py lists its pull requests (docs/release.md, Release notes).")
 
 
 if __name__ == "__main__":

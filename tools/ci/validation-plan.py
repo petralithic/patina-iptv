@@ -730,7 +730,7 @@ def lookup_reuse(environment, client=api):
 # ------------------------------------------------- incremental PR planning
 #
 # After a pull request passed a ready run, a later push (often a merge from
-# master to resolve CHANGELOG.md) plans only from what the PR's own patch
+# master to resolve a conflict) plans only from what the PR's own patch
 # changed since that run's head. See docs/ci.md, "Planning a PR push from its
 # last ready run".
 INCREMENTAL_ACTIONS = ("synchronize", "ready_for_review", "reopened")

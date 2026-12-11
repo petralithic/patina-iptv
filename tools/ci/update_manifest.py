@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 import re
 
+import changelog_sections
 import update_packages
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -302,25 +303,19 @@ def android_version_code(version):
     return module.android_version_code(version)
 
 
-def _changelog_section(changelog, heading):
-    lines, inside = [], False
-    for line in changelog.splitlines():
-        if line.startswith("## "):
-            if inside:
-                break
-            inside = line.startswith(f"## [{heading}]")
-            continue
-        if inside:
-            lines.append(line)
-    return "\n".join(lines).strip()
-
-
-def summary(changelog, version):
-    """The plain text of CHANGELOG.md's section for `version`, at most
-    SUMMARY_LIMIT characters. Markdown links keep their text only."""
-    text = _changelog_section(changelog, version)
-    if not text and "-beta." in version:
-        text = _changelog_section(changelog, "Unreleased")
+def summary(changelog, version, required=False):
+    """The plain text of CHANGELOG.md's exact section for `version`, at most
+    SUMMARY_LIMIT characters. Markdown links keep their text only; HTML
+    comments (the release-notes citations and skip records) are dropped.
+    A beta needs its own section too: `## [Unreleased]` is never used. With
+    `required`, a missing section or one without entries is an error, and
+    two sections for one version always are."""
+    parsed = changelog_sections.Changelog(changelog)
+    section = parsed.section(version)
+    if required and not parsed.has_entries(section):
+        raise ValueError(f"CHANGELOG.md has no [{version}] section with entries")
+    text = parsed.visible(section, code=False) if section else ""
+    text = "\n".join(line.rstrip() for line in text.splitlines()).strip()
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"^#{3,6}\s*", "", text, flags=re.M)
     text = re.sub(r"^(\s*)[-*]\s+", r"\1• ", text, flags=re.M)

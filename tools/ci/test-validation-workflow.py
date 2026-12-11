@@ -56,6 +56,27 @@ class Workflows(unittest.TestCase):
         # Workflow lint precedes the expensive compiler/NSH helper setup.
         self.assertLess(helpers.index("Lint workflow definitions"), helpers.index("Read the compiler and NSH pins"))
 
+    def test_every_pull_request_runs_the_changelog_guard_from_the_base_branch(self):
+        text = (ROOT / ".github/workflows/validation.yml").read_text()
+        helpers = text.split("  helpers:\n", 1)[1].split("  host:\n", 1)[0]
+        self.assertNotIn("\n    if:", helpers.split("    steps:", 1)[0])
+        guard = helpers.split("      - name: Keep CHANGELOG.md to release-prep pull requests\n", 1)[1]
+        guard = guard.split("      - name:", 1)[0]
+        self.assertIn("        if: github.event_name == 'pull_request'\n", guard)
+        # The checker is the base commit's, never the pull request's own.
+        self.assertIn('git show "HEAD^1:tools/ci/$script" > "$trusted/$script"', guard)
+        self.assertIn("for script in changelog-sources.py changelog_sections.py; do", guard)
+        self.assertIn('python3 "$trusted/changelog-sources.py" --root "$PWD" guard', guard)
+        self.assertNotIn("python3 tools/ci/changelog-sources.py", guard)
+        self.assertIn("SAME_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}",
+                      guard)
+        # Before the base has the checker, the step says so and passes.
+        self.assertLess(guard.index("git cat-file -e"), guard.index("git show"))
+        self.assertIn("::notice::", guard)
+        # The merge commit and its first parent are present.
+        checkout = helpers.split("    steps:", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("fetch-depth: 0", checkout)
+
     def test_windows_installer_repetition_defaults_cover_both_entrypoints(self):
         text = (ROOT / ".github/workflows/windows-package-check.yml").read_text()
         triggers = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
