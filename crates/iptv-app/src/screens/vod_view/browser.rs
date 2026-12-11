@@ -59,6 +59,7 @@ fn navigation(store: VodStore, kit: Kit, touch: TouchHook, size: Scale) -> View 
         .children(
             [
                 (Destination::Live, RailItem::Tv, tr("Live TV")),
+                (Destination::Sports, RailItem::Sports, tr("Sports")),
                 (Destination::Movies, RailItem::Movies, tr("Movies")),
                 (Destination::Shows, RailItem::Shows, tr("Shows")),
                 (
