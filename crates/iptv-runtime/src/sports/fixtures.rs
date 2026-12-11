@@ -11,7 +11,7 @@ mod tests;
 #[cfg(any(test, feature = "test-support"))]
 pub use super::fixture_links::FixtureLinkApproval;
 #[cfg(all(test, feature = "native"))]
-pub(super) use artwork::tests::assert_retained_logo_cache_reuse;
+pub(super) use artwork::assert_retained_logo_cache_reuse;
 pub use artwork::{
     ArtworkCache, ArtworkPolicy, ArtworkProbe, ArtworkVisibility, TeamLogo, VettedArtwork,
 };
