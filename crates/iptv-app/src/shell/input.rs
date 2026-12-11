@@ -701,11 +701,12 @@ fn key_event(
         return;
     }
     {
-        let nav = nav.borrow();
+        let mut nav = nav.borrow_mut();
         if phase == Phase::Down {
             nav.unconsume(key);
         } else if nav.is_consumed(key) {
             if phase == Phase::Up {
+                nav.presses.cancel_key(key, source.map(|time| time.down_ms));
                 release_consumed(ui, &nav, key);
             }
             return;
@@ -770,35 +771,20 @@ fn key_event(
         None => release_controls(ui),
     }
     let action = decision.and_then(|d| resolve(ui, &nav.borrow().keymap, d));
-    let details =
-        || untracked(|| crate::wiring::navigation::top_overlay(ui)) == Some(Overlay::Description);
-    let details_before = details();
     if let Some((key, press, action)) = action {
-        // A hold decided by an auto-repeat is the hold's one action, not a
-        // repeat of it.
-        act(
+        act_and_consume(
             ui,
+            nav,
             key,
             press,
             action,
             phase == Phase::Repeat && press == Press::Short,
+            phase != Phase::Up,
         );
     }
     // Stop/Guide can dispose an auxiliary window before this handler returns.
     if !crate::root::chrome::is_alive(ui) {
         return;
-    }
-    // A key that opened the program's details (Info again over the video,
-    // a key bound to them), closed them, or opened the strip is theirs
-    // until it goes up: held, its repeats would act on what has the keys
-    // now, where the same key can mean something else (Record in the
-    // details, Ch+ under the strip). A hold's repeats are its own already.
-    let took = matches!(
-        action,
-        Some((_, Press::Short, Action::ShowDetails | Action::ShowRecent))
-    );
-    if phase != Phase::Up && ((!details_before && details()) || took) {
-        nav.borrow().consume(key);
     }
     // IR remotes never auto-repeat: decide long press on a timer too. A press
     // with source timestamps (Android) is decided by its first auto-repeat
@@ -848,7 +834,7 @@ fn key_event(
                 let action = resolve(ui, &nav.borrow().keymap, decision);
                 if let Some((key, press, action)) = action {
                     log::info!("iptv long press by timer: {action:?}");
-                    act(ui, key, press, action, false);
+                    act_and_consume(ui, &nav, key, press, action, false, true);
                 }
             });
         });
@@ -869,6 +855,29 @@ fn key_event(
         crate::root::chrome::mode(ui),
         crate::root::panels::shown(ui)
     );
+}
+
+/// Keep a key that changes the details or opens the strip with that surface
+/// until release, even when a timer decides its long press.
+fn act_and_consume(
+    ui: nsh_core::prelude::Owner,
+    nav: &Rc<RefCell<Nav>>,
+    key: RemoteKey,
+    press: Press,
+    action: Action,
+    repeat: bool,
+    held: bool,
+) {
+    let details =
+        || untracked(|| crate::wiring::navigation::top_overlay(ui)) == Some(Overlay::Description);
+    let before = details();
+    act(ui, key, press, action, repeat);
+    if held
+        && crate::root::chrome::is_alive(ui)
+        && (before != details() || matches!(action, Action::ShowDetails | Action::ShowRecent))
+    {
+        nav.borrow().consume(key);
+    }
 }
 
 /// The action a press decided on, after the player's remapping; none for

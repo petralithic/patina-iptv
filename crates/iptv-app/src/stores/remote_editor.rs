@@ -135,7 +135,10 @@ impl RemoteEditorStore {
                     return RemoteStatus::Capturing;
                 }
                 let effective = port.resolve_effective(s.context, s.key, s.press);
-                let custom = port.saved_bindings().iter().any(|b| same(s, b));
+                let custom = port
+                    .saved_bindings()
+                    .iter()
+                    .any(|b| same(s, b) && (port.strip_offered() || b.action != "show_recent"));
                 RemoteStatus::Binding { effective, custom }
             })
         })
@@ -387,6 +390,7 @@ mod tests {
     struct FakePort {
         bindings: Rc<RefCell<Vec<KeyBinding>>>,
         holds_supported: bool,
+        strip_supported: bool,
     }
 
     impl RemoteEditorPort for FakePort {
@@ -400,11 +404,15 @@ mod tests {
 
         fn resolve_effective(
             &self,
-            _context: Context,
-            _key: RemoteKey,
+            context: Context,
+            key: RemoteKey,
             _press: Press,
         ) -> Option<Action> {
-            Some(Action::Select)
+            if context == Context::Player && key == RemoteKey::ChannelUp {
+                Some(Action::ChannelUp)
+            } else {
+                Some(Action::Select)
+            }
         }
 
         fn record_offered(&self) -> bool {
@@ -412,7 +420,7 @@ mod tests {
         }
 
         fn strip_offered(&self) -> bool {
-            true
+            self.strip_supported
         }
 
         fn keys_now(&self) -> Keys {
@@ -453,6 +461,41 @@ mod tests {
     }
 
     #[test]
+    fn inactive_tv_binding_is_default_but_can_be_cleared() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let (owner, ()) = create_root(|| {
+            let bindings = Rc::new(RefCell::new(vec![KeyBinding::new(
+                Some("player"),
+                "channel_up",
+                PressKind::Short,
+                "show_recent",
+            )]));
+            let store = RemoteEditorStore::new(FakePort {
+                bindings: Rc::clone(&bindings),
+                holds_supported: true,
+                strip_supported: false,
+            });
+            store.open();
+            store.editor.update(|editor| {
+                let editor = editor.as_mut().unwrap();
+                editor.context = Context::Player;
+                editor.key = RemoteKey::ChannelUp;
+            });
+            assert_eq!(
+                store.status(),
+                Some(RemoteStatus::Binding {
+                    effective: Some(Action::ChannelUp),
+                    custom: false,
+                })
+            );
+            store.activate(Field::Clear);
+            assert!(bindings.borrow().is_empty());
+        });
+        owner.dispose();
+    }
+
+    #[test]
     fn capture_save_replace_and_reset_flow() {
         let rt = nsh_core::element::Runtime::default();
         let _entered = rt.enter();
@@ -461,6 +504,7 @@ mod tests {
             let store = RemoteEditorStore::new(FakePort {
                 bindings: Rc::clone(&bindings),
                 holds_supported: true,
+                strip_supported: true,
             });
             store.open();
             assert!(store.is_open());
