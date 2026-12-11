@@ -171,6 +171,8 @@ pub(super) struct Observations {
     // Owner-validated proof can outlast display freshness, and a partial response
     // does not renew retained rows.
     pub fresh_authority: Option<BTreeSet<FixtureRef>>,
+    // A partial response can retain a record without renewing its artwork.
+    pub retained_artwork: BTreeSet<FixtureRef>,
 }
 
 impl Observations {
