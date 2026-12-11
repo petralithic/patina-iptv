@@ -4,7 +4,10 @@ use super::{
     directory::{self, GuideLeague},
     fixtures::FixtureRecord,
 };
-use iptv_core::sports::{EventStatus, leagues::league};
+use iptv_core::sports::{
+    EventStatus,
+    leagues::{LEAGUES, league},
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 const EARLY_SECONDS: i64 = 90 * 60;
@@ -204,6 +207,7 @@ impl<'a> Retrieval<'a> {
         if matchup.has_explicit_conflict(channel_gender)
             || subtitle.as_ref().is_some_and(|subtitle| {
                 subtitle.has_explicit_conflict(channel_gender)
+                    || !matchup.league.compatible(subtitle.league)
                     || guide_league.is_some_and(|key| !subtitle.allows(key, channel_gender))
                     || subtitle
                         .competition()
@@ -214,8 +218,7 @@ impl<'a> Retrieval<'a> {
             return Match::Abstain;
         }
         let scopes = std::iter::once(&matchup).chain(subtitle.as_ref());
-        let station_college = directory::title_league(&channel)
-            .is_some_and(|(label, _)| label == GuideLeague::CollegeBasketball);
+        let station_college = directory::college_basketball_station(&channel);
         if (station_college
             || scopes
                 .clone()
@@ -545,7 +548,19 @@ impl LeagueHint {
         }
     }
 
-    fn from_title_and_category(title: Option<GuideLeague>, category: &str) -> Self {
+    fn compatible(self, other: Self) -> bool {
+        self == Self::Unspecified
+            || other == Self::Unspecified
+            || LEAGUES
+                .iter()
+                .any(|league| self.accepts(league.key) && other.accepts(league.key))
+    }
+
+    fn from_title_and_category(
+        title: Option<GuideLeague>,
+        title_text: &str,
+        category: &str,
+    ) -> Self {
         let category = Self::for_category(category);
         match title {
             Some(GuideLeague::CollegeBasketball) => match category {
@@ -573,7 +588,16 @@ impl LeagueHint {
             }
             Some(GuideLeague::Competition(title)) if !category.accepts(title.key) => Self::Conflict,
             Some(title) => Self::League(title),
-            None => category,
+            None => {
+                let title = Self::for_category(title_text);
+                match (title, category) {
+                    (Self::Unspecified, _) => category,
+                    (_, Self::Unspecified) => title,
+                    _ if !title.compatible(category) => Self::Conflict,
+                    (_, Self::Football) => title,
+                    _ => category,
+                }
+            }
         }
     }
 }
@@ -591,9 +615,9 @@ impl Matchup {
     fn new(title: &str, category: &str) -> Self {
         let folded_title = directory::fold_matchup(title);
         let context = iptv_search::fold(category);
-        let title_league = directory::title_league(directory::strip_title_markers(&folded_title))
-            .map(|(league, _)| league);
-        let league = LeagueHint::from_title_and_category(title_league, &context);
+        let unmarked = directory::strip_title_markers(&folded_title);
+        let title_league = directory::title_league(unmarked).map(|(league, _)| league);
+        let league = LeagueHint::from_title_and_category(title_league, unmarked, &context);
         let sports_listing = league != LeagueHint::Unspecified
             || matches!(context.as_str(), "sports" | "sport" | "sporting event");
         let bodies = title
@@ -905,6 +929,7 @@ mod tests {
                 "Northport vs Cinder Bay",
                 "Bayview at Lake City",
                 "NHL",
+                "(W)",
             ] {
                 assert!(
                     matches!(
@@ -1133,7 +1158,7 @@ mod tests {
                 "Northport at Lake City",
                 None,
                 "",
-                "NCAAB 4",
+                "US: NCAAB 4",
                 None,
                 KICKOFF,
             ),
@@ -1192,6 +1217,8 @@ mod tests {
         ));
         for (title, sub_title, category) in [
             ("NCAAB: Northport at Lake City", None, "NBA"),
+            ("NCAAB: Northport at Lake City (M)", Some("Soccer"), ""),
+            ("Soccer: Northport at Lake City", Some("Basketball"), ""),
             ("NCAAM: Northport at Lake City", None, "NCAAW"),
             ("NCAAB: Northport at Lake City (F)", None, "NCAAM"),
             (

@@ -274,6 +274,12 @@ pub(super) fn title_league(title: &str) -> Option<(GuideLeague, &str)> {
         })
 }
 
+pub(super) fn college_basketball_station(station: &str) -> bool {
+    COLLEGE_BASKETBALL_ALIASES
+        .iter()
+        .any(|alias| has_phrase(station, alias))
+}
+
 pub(super) fn category_league(category: &str) -> Option<GuideLeague> {
     if COLLEGE_BASKETBALL_ALIASES.contains(&category) {
         return Some(GuideLeague::CollegeBasketball);
@@ -375,14 +381,15 @@ pub(super) fn parse(raw_title: &str, raw_category: &str, broadcast: Broadcast) -
     let title = fold_matchup(raw_title);
     let category = iptv_search::fold(raw_category);
     let unmarked = strip_title_markers(&title);
-    let (league, body) = league_and_body(unmarked, &category).or_else(|| {
+    let scope = |candidate| league_and_body(candidate, &category).map(|value| (candidate, value));
+    let (scoped_title, (league, body)) = scope(unmarked).or_else(|| {
         if broadcast != Broadcast::New {
             return None;
         }
-        league_and_body(unmarked.strip_prefix("new ")?, &category)
+        scope(unmarked.strip_prefix("new ")?)
     })?;
     let genders = [gender(raw_title, &title), gender(raw_category, &category)];
-    let title_label = title_league(unmarked).map(|(label, _)| label);
+    let title_label = title_league(scoped_title).map(|(label, _)| label);
     let category_label = category_league(&category);
     let college = Some(GuideLeague::CollegeBasketball);
     let college_listing = (title_label == college || category_label == college)
@@ -603,6 +610,8 @@ mod tests {
         ] {
             let listing = parse(title, "", Broadcast::Live).unwrap();
             assert_eq!(listing.league.0, key);
+            let marked_new = parse(&format!("New: {title}"), "", Broadcast::New).unwrap();
+            assert_eq!(marked_new.league.0, key);
         }
     }
 
