@@ -1762,6 +1762,27 @@ fn the_rail_leaves_out_destinations_that_can_never_show_anything() {
 }
 
 #[test]
+fn sports_availability_survives_catalog_switching_and_clears_focus_when_disabled() {
+    let mut screen = Screen::default();
+    assert!(!screen.destinations().contains(&Destination::Sports));
+    screen.set_sports_navigation(true);
+
+    for kind in [Kind::Movie, Kind::Series] {
+        screen.begin(kind);
+        screen.browse_horizontal(-1);
+        assert_eq!(screen.control, Control::Navigation);
+        screen.browse_vertical(if kind == Kind::Movie { -1 } else { -2 });
+        assert_eq!(screen.destination, Destination::Sports);
+    }
+
+    screen.set_navigation(true, false);
+    assert_eq!(screen.destination, Destination::Sports);
+    screen.set_sports_navigation(false);
+    assert_eq!(screen.destination, Destination::Live);
+    assert!(!screen.destinations().contains(&Destination::Sports));
+}
+
+#[test]
 fn closing_the_catalog_discards_the_player_handoff_and_stale_replies() {
     let mut screen = Screen::default();
     screen.begin(Kind::Series);

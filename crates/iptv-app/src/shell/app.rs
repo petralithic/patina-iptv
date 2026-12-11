@@ -306,6 +306,8 @@ fn ready_app(
             stop_playback: std::rc::Rc::new(move || {
                 crate::playback::player_keys::stopped(ui);
             }),
+            sports_offered: std::rc::Rc::new(move || crate::root::sports::offered(ui)),
+            open_sports: std::rc::Rc::new(move || crate::root::sports::open(ui)),
             open_recordings: std::rc::Rc::new(move || {
                 crate::root::recordings::open(ui);
             }),

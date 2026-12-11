@@ -340,6 +340,46 @@ fn desktop_clicks_through_continue_watching_and_recently_added() {
 }
 
 #[test]
+fn sports_stays_on_both_catalog_rails_and_right_reopens_it_from_live_tv() {
+    use nsh_core::platform::Idiom;
+
+    fn here() {}
+    let Some(home) = crate::isolated::run_with_env(
+        std::any::type_name_of_val(&here),
+        &[
+            ("PATINA_SPORTS_HUB", "1"),
+            ("PATINA_TEST_SPORTS_FIXTURES", "1"),
+        ],
+    ) else {
+        return;
+    };
+    let (_server, _) = seed_discovery(&home);
+    let mut app = Headless::start_controlled(engine(Idiom::Desktop)).unwrap();
+    step(app.wait_for("id:guide-row >> text:Generated live"));
+    let surface = player(&app);
+
+    crate::browse_fixture::open_rail_item(&mut app, "Movies");
+    step(app.wait_for("id:vod-screen >> label:/^Generated Aurora ·/"));
+    let sports = "id:vod-screen >> role:tab[Sports]";
+    step(app.wait_for(sports));
+    step(app.press("id:vod-screen >> role:tab[Shows]"));
+    step(app.wait_for("id:vod-screen >> label:/^Generated Voyage ·/"));
+    step(app.press(sports));
+    step(app.wait_for_gone("id:vod-screen", Duration::from_secs(5)));
+    step(app.wait_for("id:sports-screen"));
+    assert_eq!(player(&app), surface);
+
+    step(app.back());
+    step(app.wait_for_gone("id:sports-screen", Duration::from_secs(5)));
+    let selected = "id:navigation-rail >> role:tab[Sports]";
+    step(app.wait_for(selected));
+    assert!(is_selected(&app, selected));
+    step(app.press_key("right"));
+    step(app.wait_for("id:sports-screen"));
+    assert_eq!(player(&app), surface);
+}
+
+#[test]
 fn continue_watching_refreshes_without_reopening_after_a_queued_save() {
     let Some(home) = isolated!() else { return };
     let (_server, _) = seed_discovery(&home);
