@@ -5,6 +5,12 @@
 //! `wait_until`) scale their timeout deadlines by [`wait_scale`]. Methods
 //! advancing simulated time (`run_for`, `wait`, `fast_forward`) remain unscaled
 //! to preserve deterministic test advancement and playback timing.
+//!
+//! A real-time wait (`wait_for`, `wait_for_within`, `wait_for_gone`,
+//! `wait_until`, `wait_outside`, `wait_for_dialog`) that times out while the
+//! app clock is held still says so when an app timer is pending: what it
+//! awaited may need app time, which only `run_for`, `run_until` and
+//! `wait_for_import` pass ([`FROZEN_CLOCK_ADVICE`]).
 
 pub mod panic_guard;
 
@@ -147,6 +153,60 @@ pub fn format_wait_diagnostics(
     )
 }
 
+/// What a real-time wait that timed out while the app clock was held still
+/// is told to try instead (`docs/test-stability.md` category 3).
+pub const FROZEN_CLOCK_ADVICE: &str = "if the awaited result needs app time, use run_until or \
+     wait_for_import (docs/test-stability.md category 3)";
+
+/// How long a timed-out wait asks the engine when its next timer is due
+/// ([`Headless`]'s frozen-clock note) before leaving the note out.
+const NEXT_TIMER_ANSWER: Duration = Duration::from_secs(1);
+
+/// Formats the note a real-time wait adds when it timed out on a held app
+/// clock while an app timer was pending: `next_timer` is the app time until
+/// the engine's next timer, task timer or clock alarm comes due. `None`
+/// (nothing scheduled) gives no note: no app timer could have ended the wait.
+pub fn format_frozen_clock_note(next_timer: Option<Duration>) -> Option<String> {
+    let due = next_timer?;
+    let when = if due.is_zero() {
+        "now".to_owned()
+    } else {
+        format!("in {} ms of app time", due.as_millis())
+    };
+    Some(format!(
+        "the app clock is paused and the next app timer is due {when}: {FROZEN_CLOCK_ADVICE}"
+    ))
+}
+
+/// Puts `note` right after the timeout in a wait's error (`… never happened
+/// in 5000 ms`, `… never opened in 5000 ms`), ahead of the screen it lists.
+/// An error that is no real-time timeout (`… ms of app time`, a bad
+/// selector) is returned as it was.
+pub fn add_frozen_clock_note(err: String, note: &str) -> String {
+    match real_time_timeout_end(&err) {
+        Some(end) => format!("{}; {note}{}", &err[..end], &err[end..]),
+        None => err,
+    }
+}
+
+/// Where the timeout of a wait that ran out of real time ends in its error
+/// (after `… never happened in 5000 ms`), if it is one.
+fn real_time_timeout_end(err: &str) -> Option<usize> {
+    let (start, phrase) = [" never happened in ", " never opened in "]
+        .into_iter()
+        .find_map(|phrase| err.find(phrase).map(|start| (start, phrase)))?;
+    let after = start + phrase.len();
+    let digits = err[after..]
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(err.len() - after);
+    let unit = after + digits;
+    if digits == 0 || !err[unit..].starts_with(" ms") {
+        return None;
+    }
+    let end = unit + " ms".len();
+    (!err[end..].starts_with(" of app time")).then_some(end)
+}
+
 /// A wrapper around [`nsh_testing::Headless`] that scales wait timeouts,
 /// answers late file picks, waits for press/drag targets, and fails the test
 /// if its engine thread caught any panics.
@@ -174,6 +234,42 @@ impl Headless {
 
     fn enrich_wait_error(&self, err: String, app_start: nsh_core::time::Instant) -> String {
         format!("{err} ({})", self.wait_diagnostics(app_start))
+    }
+
+    /// The app time until the engine's next timer, task timer or clock
+    /// alarm comes due, asked of the engine (which first runs what is
+    /// queued and due now, without moving the clock, as settling does).
+    /// `None` if nothing is scheduled or the engine did not answer within
+    /// [`NEXT_TIMER_ANSWER`].
+    fn next_app_timer(&self) -> Option<Duration> {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        self.inner
+            .engine()
+            .control()
+            .flush_until_due(move |_idle, due, _reading| {
+                let _ = tx.send(due);
+            });
+        let due = rx.recv_timeout(NEXT_TIMER_ANSWER).ok().flatten()?;
+        Some(due.saturating_duration_since(self.clock().now()))
+    }
+
+    /// Explains a real-time wait that timed out while the app clock was
+    /// `held` (paused, or held by [`Headless::wait_outside`]): what it
+    /// awaited may need app time, which such a wait never passes, so it
+    /// names the next pending app timer and the waits that move the clock
+    /// ([`FROZEN_CLOCK_ADVICE`]). Anything else is returned as it was.
+    fn explain_frozen_clock(&self, result: Result<(), String>, held: bool) -> Result<(), String> {
+        match result {
+            Err(err)
+                if held && self.clock().is_manual() && real_time_timeout_end(&err).is_some() =>
+            {
+                let Some(note) = format_frozen_clock_note(self.next_app_timer()) else {
+                    return Err(err);
+                };
+                Err(add_frozen_clock_note(err, &note))
+            }
+            result => result,
+        }
     }
 
     /// Waits for the initial frame and for the startup splash to clear before
@@ -217,7 +313,7 @@ impl Headless {
         }
         let immediate_err = std::cell::RefCell::new(None::<String>);
         let wait_res = self.with_paused_clock(|app| {
-            app.wait_until(
+            app.wait_until_raw(
                 &format!("`{selector}` pressable"),
                 nsh_testing::WAIT,
                 |screen| match screen.press_target(selector) {
@@ -261,7 +357,7 @@ impl Headless {
         }
         let immediate_err = std::cell::RefCell::new(None::<String>);
         let wait_res = self.with_paused_clock(|app| {
-            app.wait_until(
+            app.wait_until_raw(
                 &format!("`{selector}` long-pressable"),
                 nsh_testing::WAIT,
                 |screen| match ready(screen) {
@@ -292,7 +388,7 @@ impl Headless {
         }
         let immediate_err = std::cell::RefCell::new(None::<String>);
         let wait_res = self.with_paused_clock(|app| {
-            app.wait_until(
+            app.wait_until_raw(
                 &format!("`{selector}` visible"),
                 nsh_testing::WAIT,
                 |screen| match screen.matches(selector) {
@@ -335,6 +431,7 @@ impl Headless {
 
     pub fn wait_for_dialog(&mut self, title: &str, timeout: Duration) -> Result<(), String> {
         self.ensure_ready_for_controlled_wait()?;
+        let held = self.clock_paused;
         let app_start = self.clock().now();
         let scaled = scaled_duration(timeout);
         let deadline = Instant::now() + scaled;
@@ -350,13 +447,14 @@ impl Headless {
                 ));
             }
             let Some(left) = deadline.checked_duration_since(Instant::now()) else {
-                return Err(self.enrich_wait_error(
+                let err = self.enrich_wait_error(
                     format!(
                         "alert dialog `{title}` never opened in {} ms",
                         scaled.as_millis()
                     ),
                     app_start,
-                ));
+                );
+                return self.explain_frozen_clock(Err(err), held);
             };
             self.inner
                 .next_change(left.min(Duration::from_millis(50)))
@@ -644,20 +742,25 @@ impl Headless {
         if !Self::targets_startup_splash(selector) {
             self.ensure_ready_for_controlled_wait()?;
         }
+        let held = self.clock_paused;
         let app_start = self.clock().now();
         let timeout = scaled_duration(timeout);
         let left = self.answering_picks(timeout, |screen| screen.matches(selector).unwrap_or(true));
-        self.inner
+        let result = self
+            .inner
             .wait_for_within(selector, left)
             .map_err(|err| Self::rewrite_wait_timeout(err, left, timeout))
-            .map_err(|err| self.enrich_wait_error(err, app_start))
+            .map_err(|err| self.enrich_wait_error(err, app_start));
+        self.explain_frozen_clock(result, held)
     }
 
     /// The step `waitFor(<selector>, gone)`: applies batches until no view
     /// on screen matches `selector`, waiting scaled `timeout` at most.
     pub fn wait_for_gone(&mut self, selector: &str, timeout: Duration) -> Result<(), String> {
         self.ensure_ready_for_controlled_wait()?;
-        self.wait_for_gone_raw(selector, timeout)
+        let held = self.clock_paused;
+        let result = self.wait_for_gone_raw(selector, timeout);
+        self.explain_frozen_clock(result, held)
     }
 
     fn wait_for_gone_raw(&mut self, selector: &str, timeout: Duration) -> Result<(), String> {
@@ -699,7 +802,9 @@ impl Headless {
         done: impl Fn(&Screen) -> bool,
     ) -> Result<(), String> {
         self.ensure_ready_for_controlled_wait()?;
-        self.wait_until_raw(what, timeout, done)
+        let held = self.clock_paused;
+        let result = self.wait_until_raw(what, timeout, done);
+        self.explain_frozen_clock(result, held)
     }
 
     fn wait_until_raw(
@@ -909,7 +1014,9 @@ impl Headless {
                 }
             }
         });
-        result.map_err(|err| self.enrich_wait_error(err, app_start))
+        let result = result.map_err(|err| self.enrich_wait_error(err, app_start));
+        // A manual clock stood still for the whole wait.
+        self.explain_frozen_clock(result, true)
     }
 
     /// Waits for an import's result at the pace of real time.
