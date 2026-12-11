@@ -82,6 +82,8 @@ fn fixture(
             status,
             scores: (status == EventStatus::Live).then_some([29, 24]),
         },
+        matchup_names: Vec::new(),
+        matchup_abbreviations: Vec::new(),
         event_label: None,
         roles: vec![Role::Home, Role::Away],
         season: None,

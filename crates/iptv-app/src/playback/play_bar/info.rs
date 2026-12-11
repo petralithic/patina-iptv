@@ -41,7 +41,7 @@ fn program_info(store: PlayBarStore) -> Option<ProgramInfo> {
     let next = if (hooks.playback_kind)() == Playback::Live {
         let next = catalog.program_at(channel, program.end);
         match catalog.listing(channel, next) {
-            Some(Listing::Title(title))
+            Some(Listing::Title(title) | Listing::Live(title))
                 if next.start >= program.end && !title.trim().is_empty() =>
             {
                 Some((clock(next.start), title))

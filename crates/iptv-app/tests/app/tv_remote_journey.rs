@@ -19,7 +19,7 @@ use crate::AppHeadlessExt;
 use crate::browse_fixture::bind_ok_to_info_card;
 use crate::headless::KeyPhase;
 use crate::personalization::{self, Fixture, step};
-use crate::tv_shared_controls::{Lifetime, persistent, record_players, selected};
+use crate::tv_shared_controls::{Lifetime, Players, persistent, record_players_into, selected};
 use iptv_settings::{KeyBinding, PressKind, Settings, Value, keys};
 use nsh_core::platform::{Idiom, Os};
 use nsh_core::{NodeId, Size, prelude::px};
@@ -74,7 +74,7 @@ macro_rules! tv_isolated {
 fn tv(
     home: crate::isolated::Home,
     adjust: impl FnOnce(&mut Settings),
-) -> (Fixture, Arc<Mutex<Lifetime>>, NodeId) {
+) -> (Fixture, Players, NodeId) {
     tv_with(home, adjust, |_, _| {})
 }
 
@@ -83,7 +83,7 @@ fn tv_with(
     home: crate::isolated::Home,
     adjust: impl FnOnce(&mut Settings),
     prepare: impl FnOnce(&Path, iptv_store_sqlite::SourceId),
-) -> (Fixture, Arc<Mutex<Lifetime>>, NodeId) {
+) -> (Fixture, Players, NodeId) {
     remote_with(home, Idiom::Tv, adjust, prepare)
 }
 
@@ -93,7 +93,7 @@ fn remote_with(
     idiom: Idiom,
     adjust: impl FnOnce(&mut Settings),
     prepare: impl FnOnce(&Path, iptv_store_sqlite::SourceId),
-) -> (Fixture, Arc<Mutex<Lifetime>>, NodeId) {
+) -> (Fixture, Players, NodeId) {
     iptv_app::use_remote_key_phases();
     log::set_logger(&LOG).expect("this process's only logger");
     log::set_max_level(log::LevelFilter::Info);
@@ -107,9 +107,9 @@ fn remote_with(
         .set("player.controls_panel_timeout", Value::secs(5))
         .unwrap();
     adjust(&mut settings);
-    let lifetime = Arc::new(Mutex::new(None));
+    let lifetime = Players::default();
     let recorder = lifetime.clone();
-    let fixture = personalization::launch_prepared(
+    let mut fixture = personalization::launch_prepared(
         home,
         settings,
         true,
@@ -119,21 +119,15 @@ fn remote_with(
             config.environment.os = Os::Android;
             config.viewport = Size::new(px(960.0), px(540.0));
         },
-        move |app| *recorder.lock().unwrap() = Some(record_players(app)),
+        move |app| record_players_into(app, recorder),
     );
-    let lifetime = lifetime.lock().unwrap().take().unwrap();
-    let mut fixture = fixture;
+    // The shell mounts the one player at start.
+    let player = lifetime.first_player(&mut fixture.app);
     crate::device_signals::report(&mut fixture.app, "tv", false, true);
     // The remaining navigation opens groups; the remote's Right enters the
     // guide's channels, focus on Local A.
     step(fixture.app.open_guide_groups());
     step(fixture.app.remote_tap(RemoteKey::Right));
-    let player = *lifetime
-        .lock()
-        .unwrap()
-        .players
-        .first()
-        .expect("one tv.player");
     (fixture, lifetime, player)
 }
 
@@ -186,26 +180,32 @@ fn menu_open(app: &crate::Headless) -> bool {
     shows(app, "id:menu-panel >> role:menuitem")
 }
 
-/// The last source the player was given.
-fn source(lifetime: &Arc<Mutex<Lifetime>>) -> Option<String> {
-    lifetime.lock().unwrap().sources.last().cloned()
+/// The last source the player was given, of those recorded.
+fn source(recorded: &Lifetime) -> Option<&str> {
+    recorded.sources.last().map(String::as_str)
+}
+
+/// The last source the player was given (waited for earlier) is still `url`.
+#[track_caller]
+fn still_plays(lifetime: &Players, url: &str) {
+    lifetime.never(&format!("the player was given a source after {url}"), |l| {
+        source(l) != Some(url)
+    });
 }
 
 /// Waits until the player has been given `url`, then for its stream open.
 #[track_caller]
-fn plays(app: &mut crate::Headless, lifetime: &Arc<Mutex<Lifetime>>, url: &str, opens: u64) {
-    if source(lifetime).as_deref() != Some(url) || iptv_app::player_opens(0) < opens {
+fn plays(app: &mut crate::Headless, lifetime: &Players, url: &str, opens: u64) {
+    if !lifetime.holds(app, |l| source(l) == Some(url)) || iptv_app::player_opens(0) < opens {
         step(app.run_for(Duration::from_millis(300)));
     }
-    step(
-        app.wait_outside(&format!("{url} opens"), Duration::from_secs(10), || {
-            source(lifetime).as_deref() == Some(url) && iptv_app::player_opens(0) >= opens
-        }),
-    );
+    lifetime.wait(app, &format!("{url} opens"), Duration::from_secs(10), |l| {
+        source(l) == Some(url) && iptv_app::player_opens(0) >= opens
+    });
     assert_eq!(iptv_app::player_opens(0), opens, "{url}");
 }
 
-fn first_channel_fullscreen(app: &mut crate::Headless, lifetime: &Arc<Mutex<Lifetime>>) {
+fn first_channel_fullscreen(app: &mut crate::Headless, lifetime: &Players) {
     step(app.remote_tap(RemoteKey::Ok));
     plays(app, lifetime, "http://example.test/a", 1);
     assert!(shows(app, "id:guide-preview"));
@@ -333,7 +333,7 @@ fn guide_context_gestures_share_channel_actions_without_tuning() {
     compact_menu_for(app, "Local A", true);
     step(app.back());
     assert_eq!(iptv_app::player_opens(0), 1, "context actions never retune");
-    assert_eq!(source(&lifetime).as_deref(), Some("http://example.test/a"));
+    still_plays(&lifetime, "http://example.test/a");
     persistent(app, &lifetime, player);
 }
 
@@ -420,7 +420,7 @@ fn player_list_menu_and_long_ok_share_the_focused_channel_actions() {
         1,
         "menus never tune the focused B"
     );
-    assert_eq!(source(&lifetime).as_deref(), Some("http://example.test/a"));
+    still_plays(&lifetime, "http://example.test/a");
     persistent(app, &lifetime, player);
 }
 
@@ -916,7 +916,7 @@ fn the_remote_journey_browses_without_retuning_and_returns_to_the_guide() {
         1,
         "browsing the list never tunes"
     );
-    assert_eq!(source(&lifetime).as_deref(), Some("http://example.test/a"));
+    still_plays(&lifetime, "http://example.test/a");
     step(app.back());
     assert!(!list_open(app), "Back closes the list");
 
@@ -953,7 +953,7 @@ fn the_remote_journey_browses_without_retuning_and_returns_to_the_guide() {
         "the mini-player never reopens"
     );
     back_to_guide(app);
-    assert_eq!(source(&lifetime).as_deref(), Some("http://example.test/b"));
+    still_plays(&lifetime, "http://example.test/b");
     persistent(app, &lifetime, player);
 }
 
@@ -1569,11 +1569,9 @@ fn a_press_belongs_to_its_owner_and_a_prompt_takes_its_keys() {
     step(app.remote_phase(RemoteKey::Ok, KeyPhase::Up));
     // (Opens are not counted here: the headless player reports no state,
     // so a long wait lets the stall recovery retry the previous stream.)
-    step(
-        app.wait_outside("Local C plays", Duration::from_secs(10), || {
-            source(&lifetime).as_deref() == Some("http://example.test/c")
-        }),
-    );
+    lifetime.wait(app, "Local C plays", Duration::from_secs(10), |l| {
+        source(l) == Some("http://example.test/c")
+    });
     assert!(
         !shows(app, "id:play-bar-layer"),
         "no hold from the PIN's OK"
@@ -1917,11 +1915,11 @@ fn a_zap_or_menu_during_a_hold_does_not_cut_it_short_or_restart_it() {
     step(app.run_for(Duration::from_millis(1_500)));
     // The zap finishes on a worker. Waiting for it must leave the held key
     // at 1,500 ms, even if the worker is slow to publish its result.
-    step(
-        app.wait_outside("the queued channel opens", Duration::from_secs(10), || {
-            source(&lifetime).as_deref() == Some("http://example.test/b")
-                && iptv_app::player_opens(0) >= 2
-        }),
+    lifetime.wait(
+        app,
+        "the queued channel opens",
+        Duration::from_secs(10),
+        |l| source(l) == Some("http://example.test/b") && iptv_app::player_opens(0) >= 2,
     );
     assert_eq!(iptv_app::player_opens(0), 2);
     assert!(shows(app, "id:player-card"), "the held key keeps the card");
@@ -2609,10 +2607,10 @@ fn a_zap_during_a_group_step_stays_in_the_focused_group() {
     // Down, then at once a zap: Generated 01's list, not Generated 00's.
     step(app.remote_tap(RemoteKey::Down));
     step(app.remote_tap(RemoteKey::ChannelDown));
-    step(app.run_until("a zap", Duration::from_secs(10), |_| {
-        source(&lifetime).is_some()
-    }));
-    let zapped = source(&lifetime).unwrap();
+    let recorded = lifetime.run_until(app, "a zap", Duration::from_secs(10), |l| {
+        source(l).is_some()
+    });
+    let zapped = source(&recorded).unwrap();
     assert!(zapped.starts_with("http://example.test/g1/"), "{zapped}");
 }
 

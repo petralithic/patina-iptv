@@ -23,8 +23,19 @@ is below 1.0, a minor release may change behavior.
   **All channels** by default). Choose **Favorites** to start on your favorite
   channels; without any favorites, the guide opens on All channels.
 
+### Changed
+
+- Sports finds the channel for many more games. It reads more ways guides
+  write a game: the league before the teams, a dash or "@" between them, a
+  ranking before a college team, or the teams named only in the description.
+  It now covers college basketball and the UEFA Europa and Conference leagues,
+  and a game stays live between score updates. When a listing doesn't clearly
+  name one game, Sports leaves it unmatched instead of guessing.
+- The guide marks live airings even when the feed uses a stylized title marker.
+
 ### Fixed
 
+- Turning the only playlist back on in Settings restores its channels in the guide.
 - With **Channel numbers** turned off, channel numbers no longer appear in the
   channel list over the video, the banner and info card, the play bar,
   multiview, the History list, the swipe-to-change-channel preview or search

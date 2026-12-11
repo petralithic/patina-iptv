@@ -5,7 +5,7 @@ use iptv_core::sports::{EventStatus, FixtureRef, Team, TeamKey};
 use iptv_library::inspection::{SportsDismissal, SportsFixtureApproval};
 use std::collections::{BTreeMap, BTreeSet};
 
-mod automatic;
+pub(super) mod automatic;
 pub(super) mod broadcasters;
 mod display;
 
@@ -123,18 +123,21 @@ pub(super) fn project(snapshot: &mut SportsSnapshot, fixtures: fixtures::Observa
     let mut active = BTreeMap::<FixtureRef, Vec<&SportsFixtureApproval>>::new();
     let mut verified = Vec::new();
     let mut published_mappings = BTreeMap::new();
-    if fixtures
-        .coverage
-        .values()
-        .any(|coverage| matches!(coverage, Complete | Partial))
+    if !candidates.is_empty()
+        || fixtures
+            .coverage
+            .values()
+            .any(|coverage| matches!(coverage, Complete | Partial))
     {
         let airings: BTreeMap<&SportsDismissal, &SportsOption> = snapshot
             .options
             .iter()
             .filter_map(|option| {
                 let proof = option.proof().ok()?;
-                (proof.initially_confirmed && proof.fresh_until.is_some_and(|until| now < until))
-                    .then_some((&proof.dismissal, option))
+                (proof.fixture.as_ref().is_none_or(|fixture| !fixture.direct)
+                    && proof.initially_confirmed
+                    && proof.fresh_until.is_some_and(|until| now < until))
+                .then_some((&proof.dismissal, option))
             })
             .collect();
         let reviewed = snapshot.fixture_approvals.iter().filter(|approval| {

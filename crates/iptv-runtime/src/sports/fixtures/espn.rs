@@ -1,12 +1,12 @@
 //! Native ESPN discovery. The site responses establish individual observations only.
 use super::cache::{DEADLINE, MAX_RETRY_AFTER};
 use super::scoreboard::{
-    ProviderTeam, date_bounds, fetch, fixture_client, parse_scoreboard_for, parse_teams_for,
-    successful,
+    COLLEGE_SCOREBOARD_BYTES, ProviderTeam, date_bounds, fetch, fixture_client,
+    parse_scoreboard_for, parse_teams_for, successful,
 };
 use super::{
     FixtureBatch, FixtureCoverage, FixtureError, FixtureProvider, FixtureRecord, FixtureWindow,
-    MAX_RECORDS, espn_league, relevant,
+    MAX_BODY, MAX_RECORDS, espn_league, relevant,
 };
 use crate::network::{Client, NetFuture, Network};
 use crate::store_service::Services;
@@ -24,6 +24,7 @@ const ESPN_ORIGIN: &str = "https://site.api.espn.com";
 pub(super) const PROVIDER: &str = "espn";
 const MAX_CONCURRENT: usize = 2;
 const MAX_DAILY_RECORDS: usize = 64;
+const MAX_DAILY_COLLEGE_BASKETBALL_RECORDS: usize = 128;
 const MAX_DAYS: usize = 20;
 // An eight-day browsing window spans at most eleven UTC dates after padding.
 const EXPANDED_LEAGUE_CACHED_DAYS: usize = 12;
@@ -39,6 +40,7 @@ type ScoreboardDay = (&'static str, NaiveDate);
 
 pub(super) struct Espn {
     client: Client,
+    college_client: Client,
     services: Services,
     requests: Semaphore,
     state: Mutex<State>,
@@ -69,19 +71,26 @@ struct CachedDay {
 
 impl Espn {
     pub(super) fn new(network: &dyn Network, services: Services) -> Result<Self, FixtureError> {
-        let client = fixture_client(network, "Patina-Sports", false)?;
-        Ok(Self::with_client(client, services))
+        Self::with_clients(network, services, "Patina-Sports", false)
     }
 
-    fn with_client(client: Client, services: Services) -> Self {
-        Self {
+    fn with_clients(
+        network: &dyn Network,
+        services: Services,
+        agent: &str,
+        local: bool,
+    ) -> Result<Self, FixtureError> {
+        let client = fixture_client(network, agent, local, MAX_BODY)?;
+        let college_client = fixture_client(network, agent, local, COLLEGE_SCOREBOARD_BYTES)?;
+        Ok(Self {
             client,
+            college_client,
             services,
             requests: Semaphore::new(MAX_CONCURRENT),
             state: Mutex::new(State::default()),
             #[cfg(test)]
             loopback: None,
-        }
+        })
     }
 
     #[cfg(test)]
@@ -91,8 +100,8 @@ impl Espn {
         address: std::net::SocketAddr,
     ) -> Self {
         assert!(address.ip().is_loopback());
-        let client = fixture_client(network, "Patina-Fixture-Evaluation", true).unwrap();
-        let mut source = Self::with_client(client, services);
+        let mut source =
+            Self::with_clients(network, services, "Patina-Fixture-Evaluation", true).unwrap();
         source.loopback = Some(format!("http://{address}"));
         source
     }
@@ -122,8 +131,13 @@ impl Espn {
             .await
             .map_err(|_| FixtureError::Canceled)?;
         self.state().check(epoch, cancel)?;
+        let client = if college_basketball(endpoint) && path.starts_with("/scoreboard?") {
+            &self.college_client
+        } else {
+            &self.client
+        };
         let response = fetch(
-            &self.client,
+            client,
             format!(
                 "{}/apis/site/v2/sports/{}/{}{path}",
                 self.origin(),
@@ -185,7 +199,7 @@ impl Espn {
             .json(endpoint, scoreboard_path(endpoint, date), epoch, cancel)
             .await?;
         let batch = parse_scoreboard_for(&body, &window, PROVIDER, false)?;
-        if batch.records.len() > MAX_DAILY_RECORDS {
+        if batch.records.len() > daily_limit(endpoint) {
             return Err(FixtureError::LimitExceeded);
         }
         let records: DayRecords = batch.records.into();
@@ -258,10 +272,26 @@ impl Espn {
     }
 }
 
+fn college_basketball(endpoint: &EspnLeague) -> bool {
+    matches!(
+        endpoint.league,
+        "mens-college-basketball" | "womens-college-basketball"
+    )
+}
+
+fn daily_limit(endpoint: &EspnLeague) -> usize {
+    if college_basketball(endpoint) {
+        MAX_DAILY_COLLEGE_BASKETBALL_RECORDS
+    } else {
+        MAX_DAILY_RECORDS
+    }
+}
+
 fn scoreboard_path(endpoint: &EspnLeague, date: NaiveDate) -> String {
     let mut path = format!(
-        "/scoreboard?dates={}&limit={MAX_DAILY_RECORDS}",
-        date.format("%Y%m%d")
+        "/scoreboard?dates={}&limit={}",
+        date.format("%Y%m%d"),
+        daily_limit(endpoint)
     );
     if let Some(group) = endpoint.scoreboard_group {
         use std::fmt::Write as _;
@@ -296,7 +326,7 @@ impl State {
 
     fn cache(&mut self, league: &'static League, date: NaiveDate, entry: CachedDay) {
         let days = self.cached.entry(league.key).or_default();
-        let limit = if league.supports_exact_team_identity() {
+        let limit = if matches!(league.key, "nba" | "nfl") {
             MAX_DAYS
         } else {
             EXPANDED_LEAGUE_CACHED_DAYS
@@ -399,13 +429,15 @@ impl FixtureProvider for Espn {
                     any_day = true;
                     for record in observed.iter().filter(|record| relevant(record, &window)) {
                         let key = record.identity.clone();
+                        if records.len() == MAX_RECORDS && !records.contains_key(&key) {
+                            // Dates arrive in priority order. A dense window
+                            // remains a bounded partial observation.
+                            continue;
+                        }
                         if let Some(previous) = records.insert(key.clone(), record.clone())
                             && previous != *record
                         {
                             conflicts.insert(key);
-                        }
-                        if records.len() > MAX_RECORDS {
-                            return Err(FixtureError::LimitExceeded);
                         }
                     }
                 }
@@ -429,9 +461,22 @@ impl FixtureProvider for Espn {
                     self.state().team_directory(configured.key)
                 };
                 for record in &mut records {
-                    for participant in &mut record.event.participants {
+                    for (index, participant) in record.event.participants.iter_mut().enumerate() {
                         if let Some(team) = teams.get(&participant.key) {
                             *participant = team.team.clone();
+                            if let Some(names) = record.matchup_names.get_mut(index) {
+                                names.extend(team.names.iter().cloned());
+                                names.sort_unstable();
+                                names.dedup();
+                            }
+                            if let Some((abbreviations, abbreviation)) = record
+                                .matchup_abbreviations
+                                .get_mut(index)
+                                .zip(team.abbreviation.as_ref())
+                                && !abbreviations.contains(abbreviation)
+                            {
+                                abbreviations.push(abbreviation.clone());
+                            }
                             record.directory_logos.extend(team.logos.iter().cloned());
                         }
                     }
@@ -483,6 +528,16 @@ mod tests {
             "premier-league",
             "champions-league",
             "world-cup",
+            "ncaab",
+            "ncaawb",
+            "europa-league",
+            "conference-league",
+            "ncaah",
+            "championship",
+            "la-liga",
+            "ligue-1",
+            "bundesliga",
+            "serie-a",
         ] {
             assert!(!state.cached[league].contains_key(&first));
             assert_eq!(state.cached[league].len(), EXPANDED_LEAGUE_CACHED_DAYS);

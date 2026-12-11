@@ -22,14 +22,12 @@ use crate::Runtime;
 use crate::network::NetFuture;
 use iptv_core::sports::{BroadcastOffer, Event, FixtureRef, Interval, LeagueKey, TeamKey};
 use iptv_import::CancelToken;
-use std::collections::BTreeMap;
-#[cfg(any(test, feature = "test-support"))]
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 const MAX_WINDOW: i64 = 14 * 86_400;
 const MAX_RECORDS: usize = 512;
-const MAX_LEAGUES: usize = 8;
+const MAX_LEAGUES: usize = 18;
 pub(super) fn espn_league(key: &str) -> Option<&'static iptv_core::sports::leagues::League> {
     iptv_core::sports::leagues::league(key)
         .filter(|league| league.espn.is_some_and(|espn| espn.discovery_enabled))
@@ -121,6 +119,12 @@ pub struct FixtureRecord {
     pub identity: FixtureRef,
     /// Portable fixture for display, with a stable Patina key.
     pub event: Event,
+    /// Bounded provider-supplied names in participant order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub matchup_names: Vec<Vec<String>>,
+    /// Provider-supplied abbreviations in participant order, for structured titles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub matchup_abbreviations: Vec<Vec<String>>,
     /// Display label for a draw, race, tournament, or other non-team observation.
     pub event_label: Option<String>,
     /// Roles aligned with `event.participants`.
@@ -162,6 +166,9 @@ pub struct FixtureSnapshot {
 pub(super) struct Observations {
     pub records: Vec<FixtureRecord>,
     pub coverage: BTreeMap<LeagueKey, FixtureCoverage>,
+    // Owner-validated proof can outlast display freshness, and a partial response
+    // does not renew retained rows.
+    pub fresh_authority: Option<BTreeSet<FixtureRef>>,
 }
 
 impl Observations {
@@ -195,9 +202,14 @@ impl Observations {
 
     pub(super) fn fresh_records(&self) -> impl Iterator<Item = &FixtureRecord> {
         self.records.iter().filter(|record| {
-            matches!(
-                self.coverage.get(&record.event.league),
-                Some(FixtureCoverage::Complete | FixtureCoverage::Partial)
+            self.fresh_authority.as_ref().map_or_else(
+                || {
+                    matches!(
+                        self.coverage.get(&record.event.league),
+                        Some(FixtureCoverage::Complete | FixtureCoverage::Partial)
+                    )
+                },
+                |set| set.contains(&record.identity),
             )
         })
     }

@@ -1,0 +1,473 @@
+//! Scores a frozen, independently labeled corpus through the Sports projections.
+
+use super::{fixture_links, fixtures, local};
+use crate::inspection::{CandidateRef, ChannelRef, SportsAiring, SportsChannel, SportsEvidence};
+use chrono::{DateTime, Utc};
+use iptv_core::sports::{EventKey, Interval, LeagueKey, WatchStatus, leagues::league};
+use iptv_epg::{FeedId, ParseOptions, format_xmltv_time, parse_xmltv};
+use iptv_library::SourceId;
+use iptv_providers::ContentId;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::convert::Infallible;
+
+const CORPUS: &str = include_str!("fixture_links/matching-corpus.tsv");
+const KICKOFF: i64 = 1_900_000_020;
+const MINUTE: i64 = 60;
+const DAY: i64 = 24 * 60 * MINUTE;
+const PROGRAM_DURATION: i64 = 105 * MINUTE;
+const INCARNATION: &str = "corpus-lineup-incarnation";
+const MIN_EXAMPLES_PER_LABEL: usize = 24;
+const MIN_RECOVERY_PERCENT: usize = 90;
+// The matcher lane turns this on after it passes the frozen corpus.
+const ENFORCE_QUALITY_GATE: bool = true;
+
+struct Case<'a> {
+    id: &'a str,
+    eligible: bool,
+    scenario: &'a str,
+    league: &'a str,
+    away: &'a str,
+    home: &'a str,
+    channel: &'a str,
+    title: &'a str,
+    description: &'a str,
+    offset: i64,
+    xmltv_mark: &'a str,
+}
+
+impl<'a> Case<'a> {
+    fn parse(line: &'a str) -> Self {
+        let mut fields = line.split('\t');
+        let [
+            id,
+            target,
+            scenario,
+            league,
+            away,
+            home,
+            channel,
+            title,
+            description,
+            offset,
+            mark,
+        ] = std::array::from_fn(|_| fields.next().expect("complete corpus row"));
+        assert!(fields.next().is_none(), "extra fields in {id}");
+        let eligible = match target {
+            "confirmed" => true,
+            "abstain" => false,
+            _ => panic!("unknown label for {id}"),
+        };
+        Self {
+            id,
+            eligible,
+            scenario,
+            league,
+            away,
+            home,
+            channel,
+            title,
+            description,
+            offset: offset.parse().expect("kickoff offset in minutes"),
+            xmltv_mark: mark,
+        }
+    }
+
+    fn channel_ref(&self) -> ChannelRef {
+        ChannelRef {
+            source: SourceId(1),
+            content: ContentId::from_stored(self.channel),
+        }
+    }
+
+    fn start(&self) -> i64 {
+        KICKOFF + self.offset * MINUTE
+    }
+
+    fn evidence(&self, now: i64) -> SportsEvidence {
+        self.evidence_with_category(now, None)
+    }
+
+    fn evidence_with_category(&self, now: i64, category: Option<&str>) -> SportsEvidence {
+        let channel = self.channel_ref();
+        let mut airings = Vec::new();
+        if self.scenario != "no-guide" {
+            let xml = self.xmltv(category);
+            let mut parsed = parse_xmltv(xml.as_bytes(), ParseOptions::default()).unwrap();
+            assert_eq!(parsed.programs.len(), 1, "one listing in {}", self.id);
+            let program = parsed.programs.pop().unwrap();
+            airings.push(SportsAiring {
+                channel: channel.clone(),
+                source_incarnation: INCARNATION.into(),
+                source_name: "Generated Sports lineup".into(),
+                channel_name: self.channel.into(),
+                station_name: Some(self.channel.into()),
+                station: Some(CandidateRef {
+                    source: channel.source,
+                    feed: FeedId(1),
+                    incarnation: "corpus-guide-incarnation".into(),
+                    epg_channel: "generated-station".into(),
+                }),
+                station_verified: self.scenario != "conflicting-station",
+                from: program.start,
+                to: program.stop.unwrap_or(program.start + PROGRAM_DURATION),
+                title: program.title,
+                description: program.desc,
+                category: program.categories.join(" "),
+                explicit_end: program.stop.is_some(),
+                broadcast: program.broadcast,
+                fresh_until: Some(if self.scenario == "stale-guide" {
+                    now - MINUTE
+                } else {
+                    now + 6 * 60 * MINUTE
+                }),
+                revision: format!("generated-airing-{}", self.id),
+            });
+        }
+        let unlisted = airings.is_empty();
+        SportsEvidence {
+            airings,
+            channels: vec![SportsChannel {
+                key: channel,
+                source_incarnation: INCARNATION.into(),
+                source_name: "Generated Sports lineup".into(),
+                name: self.channel.into(),
+                station_name: Some(self.channel.into()),
+                epg_id: Some("generated-station".into()),
+                epg_name: Some(self.channel.into()),
+                unlisted,
+            }],
+            complete: false,
+            stale: self.scenario == "stale-guide",
+            follows: Vec::new(),
+        }
+    }
+
+    fn xmltv(&self, category: Option<&str>) -> String {
+        let start = format_xmltv_time(self.start());
+        let stop = if self.scenario == "missing-stop" {
+            String::new()
+        } else {
+            format!(
+                " stop=\"{}\"",
+                format_xmltv_time(self.start() + PROGRAM_DURATION)
+            )
+        };
+        let marker = match self.xmltv_mark {
+            "live" => "<live/>",
+            "replay" => "<previously-shown/>",
+            "none" => "",
+            _ => panic!("unknown XMLTV mark for {}", self.id),
+        };
+        let category = category
+            .map(|category| format!("<category>{}</category>", xml_text(category)))
+            .unwrap_or_default();
+        format!(
+            "<tv><programme channel=\"generated-station\" start=\"{start}\"{stop}>\
+             <title>{}</title><desc>{}</desc>{category}{marker}</programme></tv>",
+            xml_text(self.title),
+            xml_text(self.description),
+        )
+    }
+
+    fn fixtures(&self, window: Interval) -> (EventKey, fixtures::Observations) {
+        let kickoff = if self.scenario == "rescheduled" {
+            KICKOFF + DAY
+        } else {
+            KICKOFF
+        };
+        let main = fixture_record(
+            self.league,
+            "primary",
+            kickoff,
+            self.away,
+            self.home,
+            window,
+        );
+        let expected = main.event.key.clone();
+        let alternate_away;
+        let alternative = match self.scenario {
+            "other-gender" => Some((
+                if self.league == "ncaab" {
+                    "ncaawb"
+                } else {
+                    "ncaab"
+                },
+                KICKOFF,
+                self.away,
+                self.home,
+            )),
+            "shared-team" => Some((self.league, KICKOFF, self.away, "Copperfield Swans")),
+            "mascot-collision" => {
+                let mascot = self.away.split('|').nth(3).expect("collision mascot");
+                alternate_away = format!("Outer Cape {mascot}|Outer Cape|Outer Cape|{mascot}");
+                Some((self.league, KICKOFF, alternate_away.as_str(), self.home))
+            }
+            "doubleheader" => Some((self.league, KICKOFF + 7 * MINUTE, self.away, self.home)),
+            "reused-slot" => Some((self.league, KICKOFF - DAY, "Oldbridge", "Sands Reach")),
+            "ordinary"
+            | "conflicting-station"
+            | "no-guide"
+            | "missing-stop"
+            | "stale-guide"
+            | "rescheduled" => None,
+            _ => panic!("unknown fixture scenario for {}", self.id),
+        };
+        let alternatives = alternative.map(|(league, kickoff, away, home)| {
+            fixture_record(league, "alternate", kickoff, away, home, window)
+        });
+        (
+            expected,
+            observations(std::iter::once(main).chain(alternatives)),
+        )
+    }
+}
+
+fn xml_text(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn timestamp(seconds: i64) -> String {
+    DateTime::<Utc>::from_timestamp(seconds, 0)
+        .unwrap()
+        .to_rfc3339()
+}
+
+fn competitor(spec: &str, role: &str) -> Value {
+    let mut names = spec.split('|');
+    let display = names.next().unwrap();
+    let id = iptv_search::fold(display).replace(' ', "-");
+    json!({
+        "homeAway": role,
+        "team": {
+            "id": id,
+            "displayName": display,
+            "shortDisplayName": names.next(),
+            "location": names.next(),
+            "name": names.next()
+        }
+    })
+}
+
+fn fixture_record(
+    league_key: &str,
+    id: &str,
+    kickoff: i64,
+    away: &str,
+    home: &str,
+    window: Interval,
+) -> fixtures::FixtureRecord {
+    assert!(
+        league(league_key).is_some(),
+        "no catalog entry for {league_key}"
+    );
+    let scope = fixtures::FixtureWindow::new(LeagueKey(league_key.into()), window).unwrap();
+    let date = timestamp(kickoff);
+    let data = json!({
+        "events": [{
+            "id": id,
+            "date": date,
+            "status": {"type": {"state": "in"}},
+            "competitions": [{
+                "id": id,
+                "competitors": [competitor(away, "away"), competitor(home, "home")]
+            }]
+        }]
+    });
+    let result = fixtures::parse_scoreboard(data.to_string().as_bytes(), &scope).unwrap();
+    let [mut fixture]: [fixtures::FixtureRecord; 1] = result.records.try_into().unwrap();
+    // These are generated observations presented at the existing live
+    // provider adapter boundary, which also gates legacy linking and hints.
+    fixture.identity.provider = "espn".into();
+    fixture.identity.league = league_key.into();
+    fixture.event.league = LeagueKey(league_key.into());
+    fixture
+}
+
+fn observations(
+    records: impl IntoIterator<Item = fixtures::FixtureRecord>,
+) -> fixtures::Observations {
+    let mut result = fixtures::Observations::default();
+    for record in records {
+        result
+            .coverage
+            .entry(record.event.league.clone())
+            .or_insert(fixtures::FixtureCoverage::Complete);
+        result.records.push(record);
+    }
+    result
+}
+
+#[derive(Default, Debug)]
+struct Score {
+    eligible: usize,
+    abstentions: usize,
+    confirmed: usize,
+    possible: usize,
+    wrong_confirmed: Vec<String>,
+    confirmed_games: usize,
+    eligible_games_with_exact_option: usize,
+    target_games_with_an_option: usize,
+    missed: Vec<String>,
+}
+
+#[test]
+fn frozen_corpus_reports_matching_quality() {
+    let mut score = Score::default();
+    let mut ids = BTreeSet::new();
+    for case in CORPUS.lines().filter(|line| !line.starts_with('#')).skip(1) {
+        let case = Case::parse(case);
+        assert!(ids.insert(case.id), "duplicate case {}", case.id);
+        if case.eligible {
+            score.eligible += 1;
+        } else {
+            score.abstentions += 1;
+        }
+        let window = Interval::new(KICKOFF - 2 * DAY, KICKOFF + 2 * DAY).unwrap();
+        let now = KICKOFF.max(case.start()) + MINUTE;
+        let (target, observed) = case.fixtures(window);
+        let expected_fixtures: BTreeSet<_> = observed
+            .records
+            .iter()
+            .map(|record| record.event.key.clone())
+            .collect();
+        let retrieval = super::retrieval::Retrieval::new(observed.fresh_records());
+        let (mut snapshot, channels) =
+            local::project_with_fixtures(case.evidence(now), window, now, &retrieval, |_| {
+                Ok::<_, Infallible>(false)
+            })
+            .unwrap();
+        let games = fixture_links::broadcasters::games(&observed, now);
+        let hints = fixture_links::broadcasters::collect(games, &channels, &snapshot.options);
+        // Mirror a successful owner ledger write before publishing the fixture links.
+        snapshot.fixture_approvals =
+            fixture_links::pending_automatic_approvals(&snapshot, &observed, now);
+        let hints = fixture_links::broadcasters::current(hints, &observed, now);
+        fixture_links::project(&mut snapshot, observed, now);
+        fixture_links::broadcasters::attach(&mut snapshot, hints);
+
+        let mut published_fixtures = BTreeSet::new();
+        for event in &expected_fixtures {
+            let canonical = snapshot.links.canonical(event).unwrap_or(event);
+            assert!(
+                published_fixtures.insert(canonical),
+                "{}: different fixtures must retain distinct identities",
+                case.id
+            );
+            assert!(
+                snapshot.events.iter().any(|event| &event.key == canonical),
+                "{}: every fixture must remain discoverable for Details",
+                case.id
+            );
+        }
+        let target = snapshot.links.canonical(&target).unwrap_or(&target);
+        let mut confirmed_game = false;
+        let mut exact_possible = false;
+        let mut target_has_option = false;
+        let channel = case.channel_ref();
+        for choice in &snapshot.options {
+            let option = &choice.option;
+            let correct = case.eligible
+                && &option.event == target
+                && option.channel.source == channel.source.0
+                && option.channel.channel == channel.content.as_str()
+                && option.channel.incarnation == INCARNATION
+                && option.airing.start() == case.start();
+            match option.status {
+                WatchStatus::Confirmed => {
+                    target_has_option |= &option.event == target;
+                    score.confirmed += 1;
+                    if correct {
+                        assert!(option.confirms_live(target, now), "{}", case.id);
+                        assert!(choice.proof().is_ok(), "{}", case.id);
+                        confirmed_game = true;
+                    } else {
+                        score.wrong_confirmed.push(format!(
+                            "{}: {} @ {}",
+                            case.id,
+                            option.name,
+                            option.airing.start()
+                        ));
+                    }
+                }
+                WatchStatus::Possible => {
+                    score.possible += 1;
+                    exact_possible |= correct;
+                    target_has_option |= &option.event == target;
+                }
+                WatchStatus::Stale | WatchStatus::Restricted => {}
+            }
+        }
+        if confirmed_game {
+            score.confirmed_games += 1;
+        } else if case.eligible {
+            score.missed.push(case.id.to_owned());
+        }
+        score.eligible_games_with_exact_option += usize::from(confirmed_game || exact_possible);
+        score.target_games_with_an_option += usize::from(target_has_option);
+    }
+    assert!(score.eligible >= MIN_EXAMPLES_PER_LABEL);
+    assert!(score.abstentions >= MIN_EXAMPLES_PER_LABEL);
+    println!("{score:#?}");
+    if ENFORCE_QUALITY_GATE
+        || std::env::var_os("IPTV_SPORTS_MATCHING_GATE").is_some_and(|value| value == "1")
+    {
+        assert!(
+            score.wrong_confirmed.is_empty(),
+            "wrong Confirmed options: {:?}",
+            score.wrong_confirmed
+        );
+        assert!(
+            score.confirmed_games * 100 >= score.eligible * MIN_RECOVERY_PERCENT,
+            "confirmed only {} of {} eligible games; missed {:?}",
+            score.confirmed_games,
+            score.eligible,
+            score.missed,
+        );
+    }
+}
+
+#[test]
+fn xmltv_category_refines_fixture_scope_without_overriding_a_conflict() {
+    let now = KICKOFF + MINUTE;
+    let window = Interval::new(now - DAY, now + DAY).unwrap();
+    let case = Case {
+        id: "xmltv-category-scope",
+        eligible: true,
+        scenario: "ordinary",
+        league: "champions-league",
+        away: "North London",
+        home: "Royal Capital",
+        channel: "Generated sport coverage",
+        title: "North London vs Royal Capital",
+        description: "",
+        offset: 0,
+        xmltv_mark: "live",
+    };
+    let (target, observed) = case.fixtures(window);
+    let retrieval = super::retrieval::Retrieval::new(observed.fresh_records());
+
+    let watch = |case: &Case<'_>, category| {
+        let evidence = case.evidence_with_category(now, Some(category));
+        assert_eq!(evidence.airings[0].category, category);
+        local::project_with_fixtures(evidence, window, now, &retrieval, |_| {
+            Ok::<_, Infallible>(false)
+        })
+        .unwrap()
+        .0
+        .options
+        .into_iter()
+        .filter(|choice| choice.option.status == WatchStatus::Confirmed)
+        .map(|choice| choice.option.event)
+        .collect::<Vec<_>>()
+    };
+
+    assert_eq!(watch(&case, "Soccer"), vec![target]);
+    let explicit = Case {
+        title: "UEFA Champions League - North London vs Royal Capital",
+        ..case
+    };
+    assert!(watch(&explicit, "NBA").is_empty());
+}

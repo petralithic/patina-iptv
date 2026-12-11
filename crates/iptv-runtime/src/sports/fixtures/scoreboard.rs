@@ -21,6 +21,10 @@ use std::time::Duration;
 
 #[cfg(any(test, feature = "test-support"))]
 const GENERATED_PROVIDER: &str = "generated-scoreboard";
+// Full Division I basketball slates can exceed 2 MiB before normalization.
+pub(super) const COLLEGE_SCOREBOARD_BYTES: usize = 3 * 1024 * 1024;
+const MAX_LABEL_BYTES: usize = 120;
+
 #[derive(Clone, Copy)]
 struct Namespace<'a> {
     league: &'static League,
@@ -62,7 +66,7 @@ impl ScoreboardMock {
         {
             return Err(FixtureError::Unsupported);
         }
-        let client = fixture_client(network, "Patina-Fixture-Evaluation", true)?;
+        let client = fixture_client(network, "Patina-Fixture-Evaluation", true, MAX_BODY)?;
         Ok(Self {
             origin: origin.to_owned(),
             client,
@@ -107,14 +111,15 @@ pub(super) fn fixture_client(
     network: &dyn Network,
     user_agent: &str,
     #[cfg_attr(not(debug_assertions), allow(unused_variables))] local: bool,
+    max_body: usize,
 ) -> Result<Client, FixtureError> {
     let config = NetworkConfig {
         user_agent: user_agent.into(),
         request_timeout: Duration::from_secs(3),
         read_timeout: Duration::from_secs(2),
         max_redirects: 0,
-        max_streamed_bytes: MAX_BODY as u64,
-        max_buffered_bytes: MAX_BODY,
+        max_streamed_bytes: max_body as u64,
+        max_buffered_bytes: max_body,
         allow_files: false,
         #[cfg(debug_assertions)]
         allow_private_fixture: local,
@@ -181,8 +186,8 @@ fn retry_after(value: Option<&str>, now: i64) -> u64 {
         .unwrap_or(60)
 }
 
-fn document(bytes: &[u8]) -> Result<Value, FixtureError> {
-    if bytes.len() > MAX_BODY {
+fn document(bytes: &[u8], max_body: usize) -> Result<Value, FixtureError> {
+    if bytes.len() > max_body {
         return Err(FixtureError::LimitExceeded);
     }
     serde_json::from_slice(bytes).map_err(|_| FixtureError::InvalidResponse)
@@ -209,7 +214,12 @@ pub(super) fn parse_scoreboard_for(
         league: league(&window.league().0).ok_or(FixtureError::Unsupported)?,
         provider,
     };
-    let json = document(bytes)?;
+    let max_body = if matches!(namespace.league.key, "ncaab" | "ncaawb") {
+        COLLEGE_SCOREBOARD_BYTES
+    } else {
+        MAX_BODY
+    };
+    let json = document(bytes, max_body)?;
     let rows = json["events"]
         .as_array()
         .ok_or(FixtureError::InvalidResponse)?;
@@ -350,6 +360,14 @@ fn normalize(
         .iter()
         .flat_map(|participant| participant.logos.iter().cloned())
         .collect();
+    let matchup_names = participants
+        .iter()
+        .map(|participant| participant.names.clone())
+        .collect();
+    let matchup_abbreviations = participants
+        .iter()
+        .map(|participant| participant.abbreviation.iter().cloned().collect())
+        .collect();
     let participants = participants
         .into_iter()
         .map(|participant| participant.team)
@@ -364,6 +382,8 @@ fn normalize(
             status,
             scores,
         },
+        matchup_names,
+        matchup_abbreviations,
         event_label,
         roles,
         season,
@@ -445,6 +465,8 @@ fn broadcasts(competition: &Value) -> Vec<BroadcastOffer> {
 pub struct ProviderTeam {
     /// Provider-scoped discovery identity and safe display text.
     pub team: Team,
+    pub(super) names: Vec<String>,
+    pub(super) abbreviation: Option<String>,
     /// Candidate marks needing their own rights and network policy.
     pub logos: Vec<LogoCandidate>,
 }
@@ -465,7 +487,7 @@ pub(super) fn parse_teams_for(
     league: &'static League,
 ) -> Result<Vec<ProviderTeam>, FixtureError> {
     let namespace = Namespace { league, provider };
-    let json = document(bytes)?;
+    let json = document(bytes, MAX_BODY)?;
     let rows = json["sports"][0]["leagues"][0]["teams"]
         .as_array()
         .ok_or(FixtureError::InvalidResponse)?;
@@ -486,6 +508,8 @@ pub(super) fn parse_teams_for(
 
 struct Participant {
     team: Team,
+    names: Vec<String>,
+    abbreviation: Option<String>,
     logos: Vec<LogoCandidate>,
     role: Role,
     score: Option<u16>,
@@ -504,6 +528,8 @@ fn participant(value: &Value, namespace: Namespace<'_>) -> Option<Participant> {
     };
     Some(Participant {
         team: provider.team,
+        names: provider.names,
+        abbreviation: provider.abbreviation,
         logos: provider.logos,
         role,
         score,
@@ -515,7 +541,9 @@ fn provider_team(value: &Value, namespace: Namespace<'_>) -> Option<ProviderTeam
     let short = label(&value["shortDisplayName"]);
     let name = label(&value["displayName"]).or(short)?;
     #[cfg(feature = "native")]
-    let canonical = if namespace.provider == super::espn::PROVIDER {
+    let canonical = if namespace.provider == super::espn::PROVIDER
+        && !matches!(namespace.league.key, "nhl" | "mlb")
+    {
         let identify = |name| super::super::directory::team_from_name(namespace.league.key, name);
         match (identify(name), short.and_then(identify)) {
             (Some(full), Some(alias)) if full.key != alias.key => None,
@@ -558,17 +586,32 @@ fn provider_team(value: &Value, namespace: Namespace<'_>) -> Option<ProviderTeam
         .into_iter()
         .chain(marks)
         .collect();
-    let initials = label(&value["abbreviation"])
-        .filter(|s| s.chars().count() <= 5)
+    let abbreviation = label(&value["abbreviation"]).filter(|text| text.chars().count() <= 5);
+    let initials = abbreviation.map(str::to_owned).unwrap_or_else(|| {
+        name.split_whitespace()
+            .filter_map(|part| part.chars().next())
+            .take(3)
+            .flat_map(char::to_uppercase)
+            .collect()
+    });
+    let mut names = ["displayName", "shortDisplayName", "location", "name"]
+        .iter()
+        .filter_map(|field| label(&value[*field]))
         .map(str::to_owned)
-        .unwrap_or_else(|| {
-            name.split_whitespace()
-                .filter_map(|part| part.chars().next())
-                .take(3)
-                .flat_map(char::to_uppercase)
-                .collect()
-        });
+        .collect::<Vec<_>>();
+    if let Some((place, mascot)) = label(&value["location"]).zip(label(&value["name"]))
+        && place != mascot
+    {
+        let display = format!("{place} {mascot}");
+        if display.len() <= MAX_LABEL_BYTES {
+            names.push(display);
+        }
+    }
+    names.sort_unstable();
+    names.dedup();
     Some(ProviderTeam {
+        names,
+        abbreviation: abbreviation.map(str::to_owned),
         team: canonical.unwrap_or(Team {
             key,
             name: name.to_owned(),
@@ -619,7 +662,8 @@ fn role_order(role: Role) -> u8 {
 
 fn label(value: &Value) -> Option<&str> {
     let text = value.as_str()?.trim();
-    (!text.is_empty() && text.len() <= 120 && !text.chars().any(char::is_control)).then_some(text)
+    (!text.is_empty() && text.len() <= MAX_LABEL_BYTES && !text.chars().any(char::is_control))
+        .then_some(text)
 }
 
 fn identifier(value: &Value) -> Option<&str> {

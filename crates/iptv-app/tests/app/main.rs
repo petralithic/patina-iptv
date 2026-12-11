@@ -20,6 +20,8 @@ pub use headless::{AppHeadlessExt, Headless};
 mod browse_fixture;
 /// The personalization scenarios' start: a stored playlist of favorites.
 mod personalization;
+/// State a test records itself, read only by waiting.
+mod recorded;
 /// What the guide sources scenarios share.
 mod support;
 

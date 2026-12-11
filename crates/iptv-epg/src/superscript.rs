@@ -55,6 +55,53 @@ pub fn fold_superscripts(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// Detects airing words made of modifier letters at the edges of a title.
+pub(crate) fn broadcast_marker(text: &str) -> crate::xmltv::Broadcast {
+    use crate::xmltv::Broadcast;
+
+    let mut broadcast = Broadcast::Unknown;
+    let mut inspect = |text: &str, reversed| {
+        let is_joiner = |c: char| c.is_whitespace() || matches!(c, '[' | ']' | '(' | ')');
+        let mut letters = String::new();
+        let mut inspect_word = |letters: &mut String| {
+            if reversed {
+                *letters = letters.chars().rev().collect();
+            }
+            let marker = match letters.as_str() {
+                "replay" => Broadcast::PreviouslyShown,
+                "live" => Broadcast::Live,
+                "new" => Broadcast::New,
+                _ => Broadcast::Unknown,
+            };
+            broadcast = broadcast.with_marker(marker);
+            letters.clear();
+        };
+        let mut chars = text.chars();
+        while let Some(c) = if reversed {
+            chars.next_back()
+        } else {
+            chars.next()
+        } {
+            if let Some(letter) = is_marker(c).then(|| base(c)).flatten() {
+                letters.push(letter.to_ascii_lowercase());
+            } else if is_joiner(c) {
+                inspect_word(&mut letters);
+            } else {
+                // An attached suffix is common. A prefix attached to a
+                // lower-case continuation, as in "ᴸᶦᵛᵉly", is part of a word.
+                if reversed || !c.is_lowercase() {
+                    inspect_word(&mut letters);
+                }
+                return;
+            }
+        }
+        inspect_word(&mut letters);
+    };
+    inspect(text, false);
+    inspect(text, true);
+    broadcast
+}
+
 /// Spacing modifier letters, phonetic-extension modifier letters, and the
 /// superscripts and subscripts block.
 fn is_marker(c: char) -> bool {

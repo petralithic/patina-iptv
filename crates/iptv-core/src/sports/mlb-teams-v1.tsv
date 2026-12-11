@@ -1,0 +1,31 @@
+# Stable ESPN team ID, display name, initials, and exact guide aliases
+1	Baltimore Orioles	BAL	baltimore|orioles
+2	Boston Red Sox	BOS	boston|red sox
+3	Los Angeles Angels	LAA	angels|los angeles
+4	Chicago White Sox	CHW	chicago|white sox
+5	Cleveland Guardians	CLE	cleveland|guardians
+6	Detroit Tigers	DET	detroit|tigers
+7	Kansas City Royals	KC	kansas city|royals
+8	Milwaukee Brewers	MIL	brewers|milwaukee
+9	Minnesota Twins	MIN	minnesota|twins
+10	New York Yankees	NYY	new york|yankees
+11	Athletics	ATH	a s|oakland athletics
+12	Seattle Mariners	SEA	mariners|seattle
+13	Texas Rangers	TEX	rangers|texas
+14	Toronto Blue Jays	TOR	blue jays|toronto
+15	Atlanta Braves	ATL	atlanta|braves
+16	Chicago Cubs	CHC	chicago|cubs
+17	Cincinnati Reds	CIN	cincinnati|reds
+18	Houston Astros	HOU	astros|houston
+19	Los Angeles Dodgers	LAD	dodgers|los angeles
+20	Washington Nationals	WSH	nationals|washington
+21	New York Mets	NYM	mets|new york
+22	Philadelphia Phillies	PHI	philadelphia|phillies
+23	Pittsburgh Pirates	PIT	pirates|pittsburgh
+24	St. Louis Cardinals	STL	cardinals|st louis
+25	San Diego Padres	SD	padres|san diego
+26	San Francisco Giants	SF	giants|san francisco
+27	Colorado Rockies	COL	colorado|rockies
+28	Miami Marlins	MIA	marlins|miami
+29	Arizona Diamondbacks	ARI	arizona|diamondbacks
+30	Tampa Bay Rays	TB	rays|tampa bay

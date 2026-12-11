@@ -100,6 +100,33 @@ fn scoreboard_requires_positive_complete_coverage_and_preserves_zero_scores() {
 }
 
 #[test]
+fn schedule_abbreviations_require_upstream_evidence() {
+    use crate::sports::retrieval::{Match, NameEvidence, Retrieval};
+
+    let kickoff = NOW + 1;
+    let mut game = fixture("generated-initials", kickoff, None);
+    let generated = parse_scoreboard(&json_board(vec![game.clone()], true), &window()).unwrap();
+    let participants = &generated.records[0].event.participants;
+    assert_eq!(participants[0].initials, "GN");
+    assert_eq!(participants[1].initials, "GLC");
+    let retrieval = Retrieval::new(&generated.records);
+    assert!(matches!(
+        retrieval.find("GN vs GLC", "", "Generated Arena", None, kickoff),
+        Match::Unknown
+    ));
+
+    let competitors = &mut game["competitions"][0]["competitors"];
+    competitors[0]["team"]["abbreviation"] = json!("GLC");
+    competitors[1]["team"]["abbreviation"] = json!("GN");
+    let supplied = parse_scoreboard(&json_board(vec![game], true), &window()).unwrap();
+    let retrieval = Retrieval::new(&supplied.records);
+    assert!(matches!(
+        retrieval.find("GN vs GLC", "", "Generated Arena", None, kickoff),
+        Match::Unique(_, NameEvidence::Title)
+    ));
+}
+
+#[test]
 fn moves_keep_identity_and_malformed_or_conflicting_rows_cannot_prove_absence() {
     let original = fixture("x", NOW + 1, Some(0));
     let mut moved = fixture("x", NOW + 3600, Some(0));
@@ -378,6 +405,12 @@ fn partial_and_failed_refresh_keep_last_good_fixtures_then_complete_absence_repl
         "partial absence must retain last good event"
     );
     assert_eq!(partial.coverage, FixtureCoverage::Partial);
+    owner
+        .sports_state()
+        .fixtures
+        .visit_fresh(&window(), NOW + 60, |_| {
+            panic!("retained unobserved fixtures cannot corroborate current airings")
+        });
     assert_eq!(
         fetch(NOW + 120),
         Err(FixtureError::RateLimited(Duration::from_secs(120)))
@@ -403,6 +436,46 @@ fn partial_and_failed_refresh_keep_last_good_fixtures_then_complete_absence_repl
         FixtureSnapshot::default()
     );
     assert_eq!(fetch(NOW + 241), Err(FixtureError::Unsupported));
+}
+
+#[test]
+fn a_full_partial_slate_replaces_retained_history_without_losing_fresh_games() {
+    let (_directory, owner, executor) = runtime();
+    let previous = parse_scoreboard(
+        &json_board(vec![fixture("previous", NOW + 1, Some(0))], true),
+        &window(),
+    )
+    .unwrap();
+    let template = &previous.records[0];
+    let fresh = FixtureBatch {
+        records: (0..MAX_RECORDS)
+            .map(|index| {
+                let mut record = template.clone();
+                let id = format!("generated-dense-{index}");
+                record.identity.event = id.clone();
+                record.event.key.0 = id;
+                record
+            })
+            .collect(),
+        coverage: FixtureCoverage::Partial,
+    };
+    let responses = Arc::new(Mutex::new(VecDeque::from([Ok(previous), Ok(fresh)])));
+    allow(&owner, Script(responses));
+    let fetch = |now| {
+        executor
+            .block_on(owner.refresh_sports_fixtures(window(), now))
+            .unwrap()
+    };
+    assert_eq!(fetch(NOW).records.len(), 1);
+    let updated = fetch(NOW + 60);
+    assert_eq!(updated.coverage, FixtureCoverage::Partial);
+    assert_eq!(updated.records.len(), MAX_RECORDS);
+    assert!(
+        updated
+            .records
+            .iter()
+            .all(|record| record.identity.event.starts_with("generated-dense-"))
+    );
 }
 
 #[test]
@@ -455,6 +528,248 @@ impl FixtureProvider for Paused {
         self.started.send(()).unwrap();
         Box::pin(std::future::pending())
     }
+}
+
+#[test]
+fn live_airing_proof_survives_refresh_handoff_until_the_schedule_changes() {
+    use crate::inspection::{ChannelRef, SportsAiring, SportsEvidence};
+    use crate::sports::{local, observe_fixtures, recheck_fixture, retrieval::Retrieval};
+    use futures_channel::oneshot;
+    use iptv_core::sports::WatchStatus;
+    use iptv_library::SourceId;
+    use iptv_providers::ContentId;
+
+    struct ControlledRefresh {
+        initial: FixtureBatch,
+        next: Mutex<Option<oneshot::Receiver<FixtureBatch>>>,
+        calls: AtomicUsize,
+    }
+
+    impl FixtureProvider for ControlledRefresh {
+        fn fixtures(
+            &self,
+            _: FixtureWindow,
+            _: CancelToken,
+        ) -> NetFuture<'_, Result<FixtureBatch, FixtureError>> {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Box::pin(async { Ok(self.initial.clone()) });
+            }
+            let next = self.next.lock().unwrap().take().unwrap();
+            Box::pin(async { next.await.map_err(|_| FixtureError::Transport) })
+        }
+    }
+
+    let (_directory, owner, executor) = runtime();
+    let scope = window();
+    let batch = |kickoff| {
+        parse_scoreboard(
+            &json_board(vec![fixture("generated-live", kickoff, Some(0))], true),
+            &scope,
+        )
+        .unwrap()
+    };
+    let (publish, receive) = oneshot::channel();
+    allow(
+        &owner,
+        ControlledRefresh {
+            initial: batch(NOW),
+            next: Mutex::new(Some(receive)),
+            calls: AtomicUsize::new(0),
+        },
+    );
+    let mid_minute = NOW + 1;
+    executor
+        .block_on(owner.refresh_sports_fixtures(scope.clone(), mid_minute))
+        .unwrap();
+
+    let cache = &owner.sports_state().fixtures;
+    let airing = SportsAiring {
+        channel: ChannelRef {
+            source: SourceId(1),
+            content: ContentId::from_stored("generated-station"),
+        },
+        source_incarnation: "generated-lineup".into(),
+        source_name: "Generated Guide".into(),
+        channel_name: "Generated Arena".into(),
+        station_name: Some("Generated Arena".into()),
+        station: None,
+        station_verified: true,
+        from: NOW,
+        to: NOW + 3_600,
+        title: "Generated Northport @ Generated Lake City".into(),
+        category: String::new(),
+        description: None,
+        explicit_end: true,
+        broadcast: iptv_epg::Broadcast::Live,
+        fresh_until: Some(NOW + 3_600),
+        revision: "generated-listing".into(),
+    };
+    let project = |now| {
+        let observed = observe_fixtures(cache, scope.interval(), now);
+        let retrieval = Retrieval::new(observed.fresh_records());
+        local::project_with_fixtures(
+            SportsEvidence {
+                airings: vec![airing.clone()],
+                channels: Vec::new(),
+                complete: true,
+                stale: false,
+                follows: Vec::new(),
+            },
+            scope.interval(),
+            now,
+            &retrieval,
+            |_| Ok::<_, std::convert::Infallible>(false),
+        )
+        .unwrap()
+        .0
+    };
+    let initial = project(mid_minute);
+    let original = &initial.options[0];
+    assert_eq!(original.option.status, WatchStatus::Confirmed);
+    let proof = original.proof().unwrap();
+    assert!(proof.fixture.is_some());
+
+    let first_tick = NOW + 60;
+    let reused = executor
+        .block_on(owner.refresh_sports_fixtures(scope.clone(), first_tick))
+        .unwrap();
+    assert_eq!(reused.observed_at, Some(mid_minute));
+    let refresh_tick = NOW + 120;
+    let first_query = project(refresh_tick);
+    assert_eq!(
+        first_query
+            .options
+            .first()
+            .map(|choice| choice.option.status),
+        Some(WatchStatus::Confirmed),
+        "the ordinary minute-boundary query must keep the confirmed airing"
+    );
+    assert_eq!(
+        owner
+            .cached_sports_fixtures(&scope, mid_minute + 60)
+            .records[0]
+            .event
+            .scores,
+        None
+    );
+    let mut refresh = pin!(owner.refresh_sports_fixtures(scope.clone(), refresh_tick));
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(refresh.as_mut().poll(&mut context).is_pending());
+    assert!(recheck_fixture(cache, proof, refresh_tick + 7));
+    assert!(!recheck_fixture(
+        cache,
+        proof,
+        refresh_tick + super::cache::LIVE_PROOF_GRACE
+    ));
+
+    publish.send(batch(NOW + 60)).unwrap();
+    assert!(block_on_ui(refresh).is_ok());
+    assert!(!recheck_fixture(cache, proof, refresh_tick + 7));
+}
+
+#[test]
+fn live_fixture_is_delayed_in_the_snapshot_during_the_proof_grace() {
+    let (_directory, owner, executor) = runtime();
+    let scope = window();
+    let initial = parse_scoreboard(
+        &json_board(vec![fixture("generated-delayed", NOW, Some(0))], true),
+        &scope,
+    )
+    .unwrap();
+    allow(
+        &owner,
+        Script(Arc::new(Mutex::new(VecDeque::from([Ok(initial)])))),
+    );
+    executor
+        .block_on(owner.refresh_sports_fixtures(scope.clone(), NOW))
+        .unwrap();
+
+    let expired_at = NOW + 60;
+    let snapshot = owner.cached_sports_fixtures(&scope, expired_at);
+    assert_eq!(snapshot.coverage, FixtureCoverage::Stale);
+    assert!(snapshot.records[0].event.scores.is_none());
+    let observed = crate::sports::observe_fixtures(
+        &owner.sports_state().fixtures,
+        scope.interval(),
+        expired_at,
+    );
+    assert_eq!(observed.fresh_records().count(), 1);
+}
+
+#[test]
+fn failed_live_refresh_ends_the_proof_grace_immediately() {
+    let (_directory, owner, executor) = runtime();
+    let scope = window();
+    let initial = parse_scoreboard(
+        &json_board(vec![fixture("generated-live", NOW, Some(0))], true),
+        &scope,
+    )
+    .unwrap();
+    allow(
+        &owner,
+        Script(Arc::new(Mutex::new(VecDeque::from([
+            Ok(initial),
+            Err(FixtureError::Transport),
+        ])))),
+    );
+    let refresh = |now| executor.block_on(owner.refresh_sports_fixtures(scope.clone(), now));
+    refresh(NOW).unwrap();
+
+    let next_minute = NOW + 60;
+    let cache = &owner.sports_state().fixtures;
+    let count_matches = || {
+        let mut count = 0;
+        cache.visit_fresh(&scope, next_minute, |_| count += 1);
+        count
+    };
+    assert_eq!(count_matches(), 1);
+    assert_eq!(refresh(next_minute), Err(FixtureError::Transport));
+    assert_eq!(count_matches(), 0);
+    assert_eq!(
+        owner.cached_sports_fixtures(&scope, next_minute).coverage,
+        FixtureCoverage::Stale
+    );
+}
+
+#[test]
+fn reopening_sports_cannot_restore_expired_live_proof_authority() {
+    let (_directory, owner, executor) = runtime();
+    let scope = window();
+    let initial = parse_scoreboard(
+        &json_board(vec![fixture("generated-live", NOW, Some(0))], true),
+        &scope,
+    )
+    .unwrap();
+    allow(
+        &owner,
+        SyntheticProvider::new(initial.records, initial.coverage),
+    );
+    executor
+        .block_on(owner.refresh_sports_fixtures(scope.clone(), NOW))
+        .unwrap();
+
+    let next_minute = NOW + 60;
+    let cache = &owner.sports_state().fixtures;
+    assert_eq!(
+        cache.get(&scope, next_minute).coverage,
+        FixtureCoverage::Stale
+    );
+    let mut matchable = 0;
+    cache.visit_fresh(&scope, next_minute, |_| matchable += 1);
+    assert_eq!(matchable, 1);
+    owner.set_sports_fixtures_visible(false);
+    assert_eq!(
+        cache.get(&scope, next_minute).coverage,
+        FixtureCoverage::Stale
+    );
+    owner.set_sports_fixtures_visible(true);
+    assert_eq!(
+        cache.get(&scope, next_minute).coverage,
+        FixtureCoverage::Stale
+    );
+    cache.visit_fresh(&scope, next_minute, |_| {
+        panic!("reopening Sports cannot reauthorize an old observation");
+    });
 }
 
 #[test]
@@ -605,6 +920,20 @@ fn espn_discovers_by_day_and_shares_only_same_league_days_and_team_directory() {
         ("premier-league", "soccer/eng.1", ""),
         ("champions-league", "soccer/uefa.champions", ""),
         ("world-cup", "soccer/fifa.world", ""),
+        ("ncaab", "basketball/mens-college-basketball", "&groups=50"),
+        (
+            "ncaawb",
+            "basketball/womens-college-basketball",
+            "&groups=50",
+        ),
+        ("europa-league", "soccer/uefa.europa", ""),
+        ("conference-league", "soccer/uefa.europa.conf", ""),
+        ("ncaah", "hockey/mens-college-hockey", ""),
+        ("championship", "soccer/eng.2", ""),
+        ("la-liga", "soccer/esp.1", ""),
+        ("ligue-1", "soccer/fra.1", ""),
+        ("bundesliga", "soccer/ger.1", ""),
+        ("serie-a", "soccer/ita.1", ""),
     ];
     let (directory, owner, _executor) = runtime();
     let adapter = super::espn::Espn::for_loopback(
@@ -701,13 +1030,16 @@ fn espn_discovers_by_day_and_shares_only_same_league_days_and_team_directory() {
             .ends_with("/high-plains.png")
     );
 
-    for &(league, _, _) in &leagues[2..] {
+    for &(league, path, _) in &leagues[2..] {
         let league = LeagueKey(league.to_owned());
         let scope = FixtureWindow::new(league.clone(), window().interval()).unwrap();
         let expanded = block_on_ui(owner.refresh_sports_fixtures(scope, NOW)).unwrap();
         assert_eq!(expanded.coverage, FixtureCoverage::Partial);
         assert_eq!(expanded.records.len(), 1);
-        let event = &expanded.records[0].event;
+        let normalized = &expanded.records[0];
+        assert_eq!(normalized.identity.sport, path.split_once('/').unwrap().0);
+        assert_eq!(normalized.identity.league, league.0);
+        let event = &normalized.event;
         assert_eq!(event.league, league);
         assert_ne!(event.key, record.event.key);
         assert!(event.participants.iter().all(|team| {
@@ -761,7 +1093,8 @@ fn espn_discovers_by_day_and_shares_only_same_league_days_and_team_directory() {
         for date in ["20261106", "20261107", "20261108"] {
             assert!(requests.iter().any(|request| {
                 request.contains(&format!(
-                    "/sports/{path}/scoreboard?dates={date}&limit=64{group} "
+                    "/sports/{path}/scoreboard?dates={date}&limit={}{group} ",
+                    if group == "&groups=50" { 128 } else { 64 }
                 ))
             }));
         }

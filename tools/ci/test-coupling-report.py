@@ -39,27 +39,57 @@ class CouplingReportTests(unittest.TestCase):
     def test_tables_use_checked_in_revision_and_expose_bootstrap_base(self):
         self.rows("converted-store-needs", "a\tfind\tb\nb\tread\ta\n")
         self.rows("converted-stores", "a\tstores/a.rs\t\t\nb\tstores/b.rs\t\t\n")
-        self.rows("root-file-limits", "root/a.rs\t5\t0\t2\n")
         self.rows("store-root-operation-edges", "stores/a.rs\troot::find\n")
         self.rows("cross-screen-imports", "")
         self.rows("window-stores-outside-shell-and-root", "")
-        for name in ("owner-parameter-limits", "root-call-site-limits",
-                     "view-runtime-settings-ref-limits", "ui-parameter-limits",
-                     "external-signal-write-limits"):
-            self.rows(name, "crate\t1\n")
-        self.rows("root-call-site-limits", "crate\t1\nroot\t2\n")
-        self.rows("ambient-service-call-limits", "playback\t2\nroot\t3\n")
         head = self.commit("with data")
         self.rows("converted-store-needs", "")
         report = "\n".join(REPORT.render(head, "Head").lines)
         self.assertIn("| Checked-in needs | 2 |", report)
-        self.assertIn("| Root forwarders | 2 |", report)
-        self.assertIn("| Root call sites outside root | 1 |", report)
-        self.assertIn("| Root-to-root call sites | 2 |", report)
-        self.assertIn("| Ambient runtime, schedule and settings calls | 5 |", report)
         self.assertIn("| a | b | 1 | 1 |", report)
+        self.assertIn("Architecture counts are not available without a scan", report)
+        self.assertNotIn("| Root forwarders |", report)
         self.assertIn("predates the architecture data files", "\n".join(REPORT.render(self.base, "Base").lines))
         self.assertEqual(REPORT.git("merge-base", head, self.base), self.base)
+
+    def test_scanned_counts_replace_the_checked_in_limits(self):
+        self.rows("converted-store-needs", "a\tfind\tb\n")
+        self.rows("converted-stores", "a\tstores/a.rs\t\t\n")
+        self.rows("store-root-operation-edges", "")
+        self.rows("cross-screen-imports", "")
+        self.rows("window-stores-outside-shell-and-root", "")
+        # An older revision's limits are ignored, so a malformed one cannot fail the report.
+        self.rows("root-call-site-limits", "not\ta\tlimit\n")
+        self.rows("architecture-counts", (
+            "ambient-service-calls\tplayback\t2\n"
+            "ambient-service-calls\troot\t3\n"
+            "owner-parameters\tguide\t4\n"
+            "root-call-sites\tcrate\t1\n"
+            "root-call-sites\troot\t2\n"
+            "root-forwarders\troot/a.rs\t2\n"
+            "root-public-functions\troot/a.rs\t5\n"
+            "view-runtime-settings-refs\tguide\t6\n"
+        ))
+        report = REPORT.render(self.data, "Head")
+        text = "\n".join(report.lines)
+        self.assertIn("| Owner parameters | 4 |", text)
+        self.assertIn("| Root call sites outside root | 1 |", text)
+        self.assertIn("| Root-to-root call sites | 2 |", text)
+        self.assertIn("| Root public functions | 5 |", text)
+        self.assertIn("| Root forwarders | 2 |", text)
+        self.assertIn("| View runtime and settings references | 6 |", text)
+        self.assertIn("| Ambient runtime, schedule and settings calls | 5 |", text)
+        self.assertEqual(report.counts[("root-call-sites", "root")], 2)
+
+        base = report._replace(counts={**report.counts, ("root-call-sites", "crate"): 0, ("owner-parameters", "kit"): 1})
+        lines = "\n".join(REPORT.compare(report, base, "Head", "Base"))
+        self.assertIn("### Architecture count changes", lines)
+        self.assertIn("| root-call-sites | crate | 1 | 0 | +1 |", lines)
+        self.assertIn("| owner-parameters | kit | 0 | 1 | -1 |", lines)
+        self.assertNotIn("| root-call-sites | root |", lines)
+        unscanned = "\n".join(REPORT.compare(report, base._replace(counts=None), "Head", "Base"))
+        self.assertIn("Architecture counts are not available for both revisions.", unscanned)
+        self.assertNotIn("### Architecture count changes", unscanned)
 
     def test_missing_and_malformed_lists(self):
         self.assertIsNone(REPORT.load_rows(self.base, "missing", 2))

@@ -1,11 +1,7 @@
 //! Same-process app lifetimes. See two-roots-statics.md for the inventory.
 
 use crate::AppHeadlessExt;
-use std::{
-    fs,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{fs, sync::Arc, time::Duration};
 
 use iptv_settings::{Settings, Value};
 use nsh_core::{Size, element::Root, prelude::*};
@@ -15,7 +11,7 @@ use crate::{
     Headless,
     isolated::Home,
     personalization::{self, Fixture},
-    tv_shared_controls::{Lifetime, record_players},
+    tv_shared_controls::{Players, record_players},
 };
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -60,7 +56,7 @@ fn start_second() -> Headless {
     Headless::start_controlled(config).expect("start the second engine")
 }
 
-fn second() -> (Headless, Arc<Mutex<Lifetime>>) {
+fn second() -> (Headless, Players) {
     let mut app = start_second();
     let player = record_players(&mut app);
     app.wait_for_within("id:guide-ui >> label:Local A", WAIT)
@@ -149,10 +145,10 @@ fn two_live_roots_share_storage_and_the_second_keeps_writing() {
     let catalog = iptv_providers::m3u::parse_m3u(&playlist());
     assert_eq!(channel, catalog.channels.items[1].id.as_str());
     assert_eq!(iptv_app::player_opens(0), first_opens + 1);
-    assert_eq!(
-        player.lock().unwrap().sources,
-        [format!("{LOCAL_FIXTURE}/b")]
-    );
+    let recorded = player.wait(&mut second, "the second root's source", WAIT, |l| {
+        !l.sources.is_empty()
+    });
+    assert_eq!(recorded.sources, [format!("{LOCAL_FIXTURE}/b")]);
     assert!(iptv_app::player_has_source(0));
 }
 
@@ -206,10 +202,7 @@ fn mounting_an_idle_root_preserves_the_live_player_source() {
     assert!(iptv_app::player_has_source(0));
 
     let (_second, player) = second();
-    assert!(
-        player.lock().unwrap().sources.is_empty(),
-        "the second player is idle"
-    );
+    player.never("the second player is idle", |l| !l.sources.is_empty());
     assert!(
         iptv_app::player_has_source(0),
         "the first root's player remains sourced when the second root mounts idle"

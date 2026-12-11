@@ -294,6 +294,7 @@ fn write_program(w: &mut Writer, p: &ProgramData<'_>) {
         Broadcast::Unknown => 0,
         Broadcast::Live => 1,
         Broadcast::PreviouslyShown => 2,
+        Broadcast::New => 3,
     });
 }
 
@@ -327,6 +328,7 @@ fn read_program<'a>(
             0 => Broadcast::Unknown,
             1 => Broadcast::Live,
             2 => Broadcast::PreviouslyShown,
+            3 => Broadcast::New,
             _ => return Err(SnapshotError::Corrupt(at)),
         }
     } else {

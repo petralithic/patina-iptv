@@ -2,35 +2,50 @@
 use crate::AppHeadlessExt;
 use crate::browse_fixture::choose_fullscreen;
 use crate::personalization::{self, step};
+use crate::recorded::Recorded;
 use iptv_settings::{Settings, Value};
 use nsh_core::{MountItem, NodeId, platform::Idiom};
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{collections::HashMap, sync::Mutex, time::Duration};
 
-#[derive(Default)]
+/// What [`record_players`] recorded: the `tv.player` mounts, moves and
+/// sources.
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Lifetime {
     pub(crate) players: Vec<NodeId>,
     pub(crate) removed: Vec<NodeId>,
     pub(crate) inserts: HashMap<NodeId, usize>,
     pub(crate) sources: Vec<String>,
 }
+
+/// The `tv.player` [`Lifetime`] a test recorded, read by waiting for it.
+pub(crate) type Players = Recorded<Lifetime>;
+
+impl Players {
+    /// Waits until a `tv.player` mounted; the first one.
+    #[track_caller]
+    pub(crate) fn first_player(&self, app: &mut crate::Headless) -> NodeId {
+        self.wait(app, "a tv.player mounts", Duration::from_secs(10), |l| {
+            !l.players.is_empty()
+        })
+        .players[0]
+    }
+}
+
 pub(crate) fn selected(app: &crate::Headless, id: &str) -> bool {
     app.screen()
         .accessibility_state(&format!("id:{id}"))
         .is_ok_and(|s| s.selected)
 }
-pub(crate) fn persistent(app: &crate::Headless, lifetime: &Arc<Mutex<Lifetime>>, player: NodeId) {
-    let recorded = lifetime.lock().unwrap();
-    assert_eq!(recorded.players, [player]);
-    assert!(!recorded.removed.contains(&player), "player never detaches");
-    assert_eq!(
-        recorded.inserts.get(&player),
-        Some(&1),
-        "player never reparents"
-    );
+
+/// `player` (a [`Players::first_player`], or the screen's `video-player`)
+/// is still the one `tv.player`, never detached or moved, and shows.
+#[track_caller]
+pub(crate) fn persistent(app: &crate::Headless, lifetime: &Players, player: NodeId) {
+    lifetime.never("not the one tv.player", |l| l.players != [player]);
+    lifetime.never("the player detached", |l| l.removed.contains(&player));
+    lifetime.never("the player reparented", |l| {
+        l.inserts.get(&player) != Some(&1)
+    });
     assert!(
         app.screen()
             .layout_nodes()
@@ -40,45 +55,47 @@ pub(crate) fn persistent(app: &crate::Headless, lifetime: &Arc<Mutex<Lifetime>>,
 }
 
 /// Records the `tv.player` mounts, moves and sources from now on, for
-/// [`persistent`] (call it before the first batch is applied).
-pub(crate) fn record_players(app: &mut crate::Headless) -> Arc<Mutex<Lifetime>> {
-    let lifetime: Arc<Mutex<Lifetime>> = Arc::default();
+/// [`persistent`]; in a launch's setup hook, from the app's start.
+pub(crate) fn record_players(app: &mut crate::Headless) -> Players {
+    let lifetime = Players::default();
     record_players_into(app, lifetime.clone());
     lifetime
 }
 
-fn record_players_into(app: &mut crate::Headless, observed: Arc<Mutex<Lifetime>>) {
+/// [`record_players`], into `observed`.
+pub(crate) fn record_players_into(app: &mut crate::Headless, observed: Players) {
     app.observe(move |_, batch| {
-        let mut recorded = observed.lock().unwrap();
-        for item in &batch.items {
-            match item {
-                MountItem::Component { id, name } if name.as_ref() == "tv.player" => {
-                    recorded.players.push(*id)
-                }
-                MountItem::ComponentProps { props, .. } => {
-                    for (key, value) in props {
-                        if key.as_ref() == "source"
-                            && let Some(source) =
-                                value.as_ref().map(crate::support::upstream_source)
-                            && let Some(url) = source["url"].as_str()
-                        {
-                            recorded.sources.push(url.into());
+        observed.record(|recorded| {
+            for item in &batch.items {
+                match item {
+                    MountItem::Component { id, name } if name.as_ref() == "tv.player" => {
+                        recorded.players.push(*id)
+                    }
+                    MountItem::ComponentProps { props, .. } => {
+                        for (key, value) in props {
+                            if key.as_ref() == "source"
+                                && let Some(source) =
+                                    value.as_ref().map(crate::support::upstream_source)
+                                && let Some(url) = source["url"].as_str()
+                            {
+                                recorded.sources.push(url.into());
+                            }
                         }
                     }
+                    MountItem::Insert { child, .. } => {
+                        *recorded.inserts.entry(*child).or_default() += 1
+                    }
+                    MountItem::Remove { id } | MountItem::Delete { id } => {
+                        recorded.removed.push(*id)
+                    }
+                    _ => {}
                 }
-                MountItem::Insert { child, .. } => {
-                    *recorded.inserts.entry(*child).or_default() += 1
-                }
-                MountItem::Remove { id } | MountItem::Delete { id } => recorded.removed.push(*id),
-                _ => {}
             }
-        }
+        })
     });
 }
 
-fn preview_fixture(
-    home: crate::isolated::Home,
-) -> (personalization::Fixture, Arc<Mutex<Lifetime>>) {
+fn preview_fixture(home: crate::isolated::Home) -> (personalization::Fixture, Players) {
     preview_fixture_with(home, |_| {})
 }
 
@@ -86,8 +103,8 @@ fn preview_fixture(
 pub(crate) fn preview_fixture_with(
     home: crate::isolated::Home,
     adjust: impl FnOnce(&mut Settings),
-) -> (personalization::Fixture, Arc<Mutex<Lifetime>>) {
-    let lifetime: Arc<Mutex<Lifetime>> = Arc::default();
+) -> (personalization::Fixture, Players) {
+    let lifetime = Players::default();
     let recorder = lifetime.clone();
     let mut settings = Settings::new();
     settings
@@ -491,19 +508,17 @@ fn numeric_channel_entry_commits_corrected_identity_and_invalid_input_does_not_z
     step(app.press_key("9"));
     step(app.press_key("backspace"));
     step(app.press_key("enter"));
-    step(app.wait_outside(
+    let recorded = lifetime.wait(
+        app,
         "corrected numeric choice publishes Local B's identified source",
         Duration::from_secs(10),
-        || {
-            lifetime
-                .lock()
-                .unwrap()
-                .sources
+        |l| {
+            l.sources
                 .last()
                 .is_some_and(|url| url == "http://example.test/b")
         },
-    ));
-    assert_eq!(lifetime.lock().unwrap().sources, ["http://example.test/b"]);
+    );
+    assert_eq!(recorded.sources, ["http://example.test/b"]);
     // On the guide, Enter submits numeric input. Fullscreen Enter can show
     // controls instead, which would clear the digits without submitting them.
     step(app.press_key("f"));
@@ -523,25 +538,25 @@ fn numeric_channel_entry_commits_corrected_identity_and_invalid_input_does_not_z
     );
     assert_eq!(app.screen().id(playing_marker).unwrap(), local_b);
     assert_eq!(iptv_app::player_opens(0), opens);
-    assert_eq!(lifetime.lock().unwrap().sources, ["http://example.test/b"]);
+    lifetime.never("the unknown number published a source", |l| {
+        l.sources != ["http://example.test/b"]
+    });
 
     step(app.press_key("1"));
     step(app.press_key("enter"));
-    step(app.wait_outside(
+    let recorded = lifetime.wait(
+        app,
         "following valid numeric choice publishes Local A's identified source",
         Duration::from_secs(10),
-        || {
-            lifetime
-                .lock()
-                .unwrap()
-                .sources
+        |l| {
+            l.sources
                 .last()
                 .is_some_and(|url| url == "http://example.test/a")
         },
-    ));
+    );
     assert_eq!(iptv_app::main_tune_requests(), tune_requests + 1);
     assert_eq!(
-        lifetime.lock().unwrap().sources,
+        recorded.sources,
         ["http://example.test/b", "http://example.test/a"],
         "the valid recovery publishes just one new source"
     );
@@ -753,7 +768,7 @@ impl nsh_core::element::Component for HeldStartupRead {
 #[test]
 fn preview_autoplay_waits_for_the_stored_library_and_the_last_channel_resumes() {
     let Some(home) = isolated!() else { return };
-    let lifetime: Arc<Mutex<Lifetime>> = Arc::default();
+    let lifetime = Players::default();
     let recorder = lifetime.clone();
     let observed = lifetime.clone();
     let mut settings = Settings::new();
@@ -801,28 +816,20 @@ fn preview_autoplay_waits_for_the_stored_library_and_the_last_channel_resumes() 
             // The manual clock passes the switch delay several times over
             // while the placeholder guide is on screen.
             step(app.run_for(Duration::from_secs(3)));
-            assert!(
-                observed.lock().unwrap().sources.is_empty(),
-                "preview autoplay tuned the placeholder guide: {:?}",
-                observed.lock().unwrap().sources
-            );
+            observed.never("preview autoplay tuned the placeholder guide", |l| {
+                !l.sources.is_empty()
+            });
             read.release();
         },
     );
-    step(
-        fixture
-            .app
-            .wait_outside("the last channel resumes", Duration::from_secs(20), || {
-                lifetime
-                    .lock()
-                    .unwrap()
-                    .sources
-                    .iter()
-                    .any(|url| url == "http://example.test/b")
-            }),
+    let recorded = lifetime.wait(
+        &mut fixture.app,
+        "the last channel resumes",
+        Duration::from_secs(20),
+        |l| l.sources.iter().any(|url| url == "http://example.test/b"),
     );
     assert_eq!(
-        lifetime.lock().unwrap().sources,
+        recorded.sources,
         ["http://example.test/b"],
         "only the last channel plays"
     );

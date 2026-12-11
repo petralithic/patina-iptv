@@ -103,12 +103,15 @@ use crate::{EpgReplacement, SourceId, Store};
 pub(crate) const PROGRAM_EXPLICIT_END: i64 = 1;
 pub(crate) const PROGRAM_LIVE: i64 = 1 << 1;
 pub(crate) const PROGRAM_PREVIOUSLY_SHOWN: i64 = 1 << 2;
+pub(crate) const PROGRAM_NEW: i64 = 1 << 3;
 
 pub(crate) fn program_broadcast(flags: i64) -> Broadcast {
     if flags & PROGRAM_PREVIOUSLY_SHOWN != 0 {
         Broadcast::PreviouslyShown
     } else if flags & PROGRAM_LIVE != 0 {
         Broadcast::Live
+    } else if flags & PROGRAM_NEW != 0 {
+        Broadcast::New
     } else {
         Broadcast::Unknown
     }
