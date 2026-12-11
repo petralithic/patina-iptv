@@ -15,7 +15,7 @@ COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
 HEADING = re.compile(r"(?m)^## (.*)$")
 NAME = re.compile(r"\[([^\]]+)\]")
 BULLET = re.compile(r"[-*] ")
-FENCE = re.compile(r" {0,3}(```|~~~)")
+FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
 
 
 def strip_comments(text):
@@ -37,25 +37,44 @@ class Entry:
     citation: str | None  # the content of the trailing comment, if any
 
 
+def comment_opener(line, column):
+    """Where the next `<!--` outside inline code starts in `line`, or -1. A
+    backtick run opens code that the next run of the same length closes; an
+    unmatched run is literal, as in CommonMark."""
+    index = column
+    while index < len(line):
+        if line[index] == "`":
+            run = len(line) - len(line[index:].lstrip("`"))
+            close = re.compile(rf"(?<!`){'`' * run}(?!`)").search(line, index + run)
+            index = close.end() if close else index + run
+        elif line.startswith("<!--", index):
+            return index
+        else:
+            index += 1
+    return -1
+
+
 class Changelog:
     def __init__(self, text):
         self.text = text.replace("\r\n", "\n")
-        self.comments = []
+        self.comments = []  # (start, end, closed)
+        self.fences = []  # (start, end) of each fenced block, its fence lines included
         masked = list(self.text)
-        opened, fence, offset = None, None, 0
+        opened, fence, fence_start, offset = None, None, 0, 0
         for line in self.text.split("\n"):
-            if opened is None and fence is None and (match := FENCE.match(line)):
-                fence = match[1]
+            if fence is not None:
                 masked[offset:offset + len(line)] = " " * len(line)
-            elif fence is not None:
-                if line.lstrip().startswith(fence):
+                if re.fullmatch(rf" {{0,3}}{re.escape(fence[0])}{{{len(fence)},}}\s*", line):
+                    self.fences.append((fence_start, offset + len(line)))
                     fence = None
+            elif opened is None and (match := FENCE.match(line)):
+                fence, fence_start = match[1], offset
                 masked[offset:offset + len(line)] = " " * len(line)
             else:
                 column = 0
                 while True:
                     if opened is None:
-                        found = line.find("<!--", column)
+                        found = comment_opener(line, column)
                         if found < 0:
                             break
                         opened, column = offset + found, found + 4
@@ -63,12 +82,14 @@ class Changelog:
                         found = line.find("-->", column)
                         if found < 0:
                             break
-                        self.comments.append((opened, offset + found + 3))
+                        self.comments.append((opened, offset + found + 3, True))
                         opened, column = None, found + 3
             offset += len(line) + 1
         if opened is not None:
-            self.comments.append((opened, len(self.text)))
-        for start, end in self.comments:
+            self.comments.append((opened, len(self.text), False))
+        if fence is not None:
+            self.fences.append((fence_start, len(self.text)))
+        for start, end, _ in self.comments:
             masked[start:end] = [character if character == "\n" else " " for character in self.text[start:end]]
         self.masked = "".join(masked)
         headings = list(HEADING.finditer(self.masked))
@@ -90,10 +111,12 @@ class Changelog:
     def body(self, section):
         return self.text[section.start:section.end]
 
-    def visible(self, section):
-        """The section body as readers see it: without its comments."""
+    def visible(self, section, code=True):
+        """The section body as readers see it: without its comments, and
+        without its fenced code blocks unless `code`."""
+        hidden = sorted([(start, end) for start, end, _ in self.comments] + ([] if code else self.fences))
         parts, position = [], section.start
-        for start, end in self.comments:
+        for start, end in hidden:
             if end <= section.start or start >= section.end:
                 continue
             parts.append(self.text[position:max(start, position)])
@@ -102,9 +125,10 @@ class Changelog:
         return "".join(parts)
 
     def section_comments(self, section):
-        """The contents of the comments that open in the section or on its heading line."""
+        """The contents of the closed comments that open in the section or on
+        its heading line. An unclosed comment hides text but records nothing."""
         return [self.text[start:end].removeprefix("<!--").removesuffix("-->")
-                for start, end in self.comments if section.heading <= start < section.end]
+                for start, end, closed in self.comments if closed and section.heading <= start < section.end]
 
     def entries(self, section):
         """The top-level `- ` or `* ` bullets outside comments and code, each
@@ -126,7 +150,7 @@ class Changelog:
             text = " ".join(self.masked[start + 2:end].split())
             stop = len(self.text[:end].rstrip())
             trailing = [self.text[open_:close].removeprefix("<!--").removesuffix("-->")
-                        for open_, close in self.comments if start <= open_ and close == stop]
+                        for open_, close, closed in self.comments if closed and start <= open_ and close == stop]
             found.append(Entry(text, trailing[0] if trailing else None))
         return found
 

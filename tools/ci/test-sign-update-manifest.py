@@ -310,6 +310,10 @@ class Records(unittest.TestCase):
             manifest.summary("## [9.8.7]\n\n- One.\n\n## [9.8.7]\n\n- Two.\n", "9.8.7")
         with self.assertRaises(ValueError):
             manifest.summary("## [9.8.7]\n\n### Fixed\n", "9.8.7", required=True)
+        # A fenced example is no release note.
+        fenced = ("## [9.8.7]\n\n- Real note. <!-- #4 -->\n\n```md\n## [Example]\n- Example output\n```\n\n"
+                  "- Later note. <!-- #5 -->\n\n## [9.8.6]\n\n- Older.\n")
+        self.assertEqual(manifest.summary(fenced, "9.8.7", required=True), "• Real note.\n\n• Later note.")
         # A comment opened on the heading line still hides what it covers.
         opened = "## [9.8.7] - 2026-12-01 <!-- draft\n- Hidden.\n-->\n- Shown. <!-- #4 -->\n\n## [9.8.6]\n\n- Older.\n"
         self.assertEqual(manifest.summary(opened, "9.8.7", required=True), "• Shown.")

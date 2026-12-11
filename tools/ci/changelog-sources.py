@@ -62,7 +62,6 @@ ROOT = Path(__file__).resolve().parents[2]
 CHANGELOG = "CHANGELOG.md"
 SEMVER = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-beta\.[1-9][0-9]*)?"
 RELEASE_BRANCH = re.compile(rf"release/v({SEMVER})")
-VERSION_HEADING = re.compile(rf"## \[({SEMVER})\]")
 MERGE = re.compile(r"Merge pull request #([0-9]+) from (\S+)")
 SQUASH = re.compile(r".*\(#([0-9]+)\)")
 CITATION = re.compile(r"\s*(#[0-9]+(?:[\s,]+#[0-9]+)*)\s*")  # the content of a trailing comment
@@ -86,9 +85,11 @@ def tag_exists(tag, cwd=ROOT):
 
 
 def default_since(version, ref="HEAD", cwd=ROOT):
-    """The newest `v<digit>` tag reachable from `ref` that is not `v<version>`;
-    for a stable version, the newest stable tag."""
-    arguments = ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", f"v{version}"]
+    """The newest `v<digit>` tag on the first-parent history of `ref` that is
+    not `v<version>`; for a stable version, the newest stable tag."""
+    # First-parent, as the coverage walk is: a tag on a merged side branch is not a release of `ref`.
+    arguments = ["describe", "--first-parent", "--tags", "--abbrev=0", "--match", "v[0-9]*",
+                 "--exclude", f"v{version}"]
     if "-beta." not in version:
         arguments += ["--exclude", "v*-beta.*"]
     try:
@@ -104,9 +105,24 @@ def added_lines(commit, cwd=ROOT):
             if line.startswith("+") and not line.startswith("+++") and line[1:].strip()]
 
 
-def added_versions(lines):
-    """The versions whose `## [<version>]` heading these added lines include."""
-    return [match[1] for line in lines if (match := VERSION_HEADING.match(line))]
+def changelog_at(commit, cwd=ROOT):
+    """CHANGELOG.md as committed at `commit`, or "" where it does not exist."""
+    try:
+        return git("show", f"{commit}:{CHANGELOG}", cwd=cwd)
+    except subprocess.CalledProcessError:
+        return ""
+
+
+def versions(text):
+    """The versions with a real `## [<version>]` section (not one inside a
+    comment or fenced code)."""
+    return {section.name for section in changelog_sections.Changelog(text).sections
+            if section.name and re.fullmatch(SEMVER, section.name)}
+
+
+def added_sections(commit, cwd=ROOT):
+    """The versions whose section a first-parent commit adds, sorted."""
+    return sorted(versions(changelog_at(commit, cwd)) - versions(changelog_at(f"{commit}^1", cwd)))
 
 
 def changes_changelog(commit, cwd=ROOT):
@@ -125,11 +141,11 @@ def repository_owner(cwd=ROOT):
 
 
 def is_preparation(entry, branch, owner, cwd=ROOT):
-    """A release preparation: its CHANGELOG.md change adds a version heading,
+    """A release preparation: its CHANGELOG.md change adds a real version section,
     or it is the merge of a `release/v<version>` branch of this repository
     (not a fork) that changes CHANGELOG.md, such as a follow-up that refreshes
     a prepared section."""
-    if added_versions(entry["changelog_lines"]):
+    if entry["changelog_lines"] and added_sections(entry["commit"], cwd):
         return True
     if branch is None or owner is None:
         return False
@@ -146,7 +162,9 @@ def merged(since, ref="HEAD", cwd=ROOT, owner=None):
     owner = owner or repository_owner(cwd)
     log = git("log", "--first-parent", "--reverse", "--format=%H%x00%P%x00%s", f"{since}..{ref}", cwd=cwd)
     pulls, preparations, direct, seen = [], [], [], set()
-    for line in log.splitlines():
+    for line in log.split("\n"):
+        if not line:
+            continue
         commit, parents, subject = line.split("\0", 2)
         merge = MERGE.match(subject) if len(parents.split()) > 1 else None
         squash = None if merge else SQUASH.fullmatch(subject)
@@ -165,11 +183,11 @@ def merged(since, ref="HEAD", cwd=ROOT, owner=None):
 def release_note(body):
     """The PR body's Release note: None when absent or empty, "none" when the
     author said so (`none`, `None - CI only.`, `n/a`), otherwise its text."""
-    body = (body or "").replace("\r\n", "\n").replace("\r", "\n")
+    body = changelog_sections.strip_comments((body or "").replace("\r\n", "\n").replace("\r", "\n"))
     match = re.search(r"(?ims)^#{2,4}[ \t]*release notes?[ \t]*$\n(.*?)(?=^#{1,4}[ \t]|\Z)", body)
     if match is None:
         return None
-    text = changelog_sections.strip_comments(match[1]).strip()
+    text = match[1].strip()
     if not text:
         return None
     return "none" if re.match(r"(?i)(none|n/a)\s*(?:[.:;,(\-–—]|$)", text) else text
@@ -290,6 +308,10 @@ def validate_since(since, version, ref="HEAD", cwd=ROOT):
     previous tag: an explicit range may only widen a release, never narrow it."""
     if not re.fullmatch(r"v[0-9]\S*", since) or not tag_exists(since, cwd):
         raise ValueError(f"{since!r} is not a release tag (v<version>)")
+    tagged, last = (git("rev-parse", f"{name}^{{commit}}", cwd=cwd).strip() for name in (f"refs/tags/{since}", ref))
+    if tagged == last or subprocess.run(["git", "merge-base", "--is-ancestor", tagged, last],
+                                        cwd=cwd, capture_output=True).returncode != 0:
+        raise ValueError(f"{since} is not an earlier commit of {ref}'s history")
     try:
         default = default_since(version, ref, cwd)
     except ValueError:
@@ -342,7 +364,7 @@ def guard(branch, same_repository, cwd=ROOT):
                 f"{CHANGELOG}. Put the user-facing sentence in the PR's Release note instead "
                 "(docs/release.md, Release notes)."]
     version, errors = match[1], []
-    other = [added for added in added_versions(added_lines("HEAD", cwd)) if added != version]
+    other = [added for added in added_sections("HEAD", cwd) if added != version]
     if other:
         errors.append(f"{branch} prepares {version} but adds ## [{', '.join(other)}]")
     if tag_exists(f"v{version}", cwd):
@@ -380,10 +402,7 @@ def main(argv=None):
             errors = guard(arguments.branch, arguments.same_repository == "true", root)
         elif arguments.command == "list":
             version = arguments.version or workspace_version(root)
-            if arguments.since:
-                since = validate_since(arguments.since, version, arguments.ref, root)
-            else:
-                since = default_since(version, arguments.ref, root)
+            since = release_range(version, arguments.ref, root, changelog_at(arguments.ref, root), arguments.since)
             record = sources(version, since, arguments.ref, root)
             text = json.dumps(compact(record) if arguments.compact else record, indent=2, ensure_ascii=False) + "\n"
             if arguments.output:

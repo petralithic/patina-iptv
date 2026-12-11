@@ -404,6 +404,12 @@ bullets into its section as step 4 describes. Until that prep PR merges, no
 beta can be tagged: `## [Unreleased]` no longer stands in for a beta's
 section.
 
+A manual non-rehearsal run on `master` is the release's dry run, and its plan
+requires the same section a tag does. That includes a `platforms=all` run,
+the only path that validates iOS signing. So for a version that has no section
+yet, such as 0.2.4-beta.1 today, run it after the prep PR merges. A
+rehearsal needs no section.
+
 ## Promote an existing tag manually
 
 Use the Release workflow's `promote_tag` and `validation_run` inputs on

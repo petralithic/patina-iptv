@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -46,7 +47,7 @@ WORKSPACE = {
     "crates/iptv-app/nsh.json": '{\n  "version": "1.1.0-beta.1"\n}\n',
     "CHANGELOG.md": BASE_CHANGELOG,
 }
-FAKE_GH = f"#!{sys.executable}\n" + """import json, sys
+FAKE_GH = """import json, sys
 number = int(sys.argv[3])
 if number == 404:
     sys.exit("synthetic gh failure")
@@ -54,6 +55,15 @@ print(json.dumps({"number": number, "title": f"Synthetic PR {number}", "labels":
                   "body": "## Release note\\r\\n\\r\\nNone - tests only.\\r\\n" + "x" * 2000,
                   "headRefName": f"feature/{number}", "url": f"https://example.invalid/pull/{number}"}))
 """
+
+
+def install_fake_gh(directory):
+    """`gh` on PATH as a shell launcher that passes the interpreter's path as
+    one quoted argument, so a path with spaces still works."""
+    (directory / "fake_gh.py").write_text(FAKE_GH)
+    launcher = directory / "gh"
+    launcher.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(directory / "fake_gh.py"))} "$@"\n')
+    launcher.chmod(0o755)
 
 
 class Repository:
@@ -171,6 +181,31 @@ class Listing(Fixture):
             _, preparations, _ = sources.merged("v1.0.0", "HEAD", self.repo.root)
             self.assertEqual([pull["number"] for pull in preparations], [16, 15])
 
+    def test_the_previous_tag_is_on_the_first_parent_history(self):
+        """A tag on a side branch merged after #11 is no release of master."""
+        self.repo.run("switch", "--quiet", "-c", "side", "HEAD~3")
+        self.repo.commit("Side work", {"src/side.txt": "synthetic\n"})
+        self.repo.run("tag", "v1.0.1-beta.1")
+        self.repo.run("switch", "--quiet", "master")
+        self.repo.run("merge", "--quiet", "--no-ff", "side", "-m", "Merge pull request #40 from synthetic-owner/side")
+        self.assertEqual(sources.default_since("1.1.0-beta.1", "HEAD", self.repo.root), "v1.0.0")
+        pulls, _, _ = sources.merged(sources.default_since("1.1.0-beta.1", "HEAD", self.repo.root), "HEAD",
+                                     self.repo.root)
+        self.assertEqual([pull["number"] for pull in pulls], [11, 12, 13, 14, 40])
+
+    def test_a_heading_hidden_in_a_comment_or_code_adds_no_section(self):
+        hidden = self.repo.changelog() + "\n<!--\n## [9.8.7] - draft\n-->\n\n```md\n## [9.8.8]\n```\n"
+        self.repo.merge(41, "synthetic-owner/feature/draft-notes", {"CHANGELOG.md": hidden})
+        pulls, preparations, _ = sources.merged("v1.0.0", "HEAD", self.repo.root)
+        self.assertIn(41, [pull["number"] for pull in pulls])
+        self.assertNotIn(41, [entry["number"] for entry in preparations])
+        self.assertEqual(sources.added_sections("HEAD", self.repo.root), [])
+
+    def test_a_subject_with_a_unicode_line_separator_stays_one_record(self):
+        self.repo.commit("Description\u2028continued")
+        _, _, direct = sources.merged("v1.0.0", "HEAD", self.repo.root)
+        self.assertEqual([commit["subject"] for commit in direct], ["Direct synthetic commit", "Description\u2028continued"])
+
     def test_the_previous_tag_skips_the_own_tag_non_releases_and_for_stable_every_beta(self):
         self.repo.run("tag", "v1.1.0-beta.1")
         self.repo.commit("After the beta")
@@ -220,6 +255,9 @@ class Listing(Fixture):
                                ("## Release note\n\nN/A — docs only\n", "none"),
                                ("## Release notes\n\nn/a: refactor\n", "none"),
                                ("## Release note\n\nNone of the menus flicker now.\n", "None of the menus flicker now."),
+                               ("<!-- Example:\n## Release note\n\nAn example.\n-->\n## Release note\n\nThe real one.\n",
+                                "The real one."),
+                               ("<!--\n## Release note\n\nOnly an example.\n-->\n", None),
                                ("No section at all.", None), ("", None), (None, None)):
             with self.subTest(body=body):
                 self.assertEqual(sources.release_note(body), expected)
@@ -295,6 +333,33 @@ class Coverage(unittest.TestCase):
         # A citation must be a real comment token that ends the bullet.
         fake = COVERED.replace("<!-- #11 -->", "`<!-- #11 -->` in code").replace("<!-- #12, #11 -->", "<!-- #12 -->")
         self.assertIn("#11 (Guide) has no entry and no skip record", self.errors(fake))
+
+    def test_a_fence_closes_only_on_its_own_marker(self):
+        fenced = COVERED + "\n````md\n```\n## [1.0.0] not a heading\n- not an entry\n````\n"
+        self.assertEqual(self.errors(fenced), [])
+        info = COVERED + "\n```md\n```python\n- not an entry\n```\n"
+        self.assertEqual(self.errors(info), [])
+        parsed = sections.Changelog(changelog(fenced))
+        self.assertEqual(len(parsed.entries(parsed.section("1.1.0-beta.1"))), 2)
+
+    def test_inline_code_cannot_open_a_comment(self):
+        code = COVERED.replace("- The guide opens faster. <!-- #11 -->", "- Display `<!--` markers again. <!-- #11 -->")
+        self.assertEqual(self.errors(code), [])
+        parsed = sections.Changelog(changelog(code))
+        self.assertEqual(parsed.entries(parsed.section("1.1.0-beta.1"))[0].text, "Display `<!--` markers again.")
+        # An unmatched backtick is literal, so a comment after it still opens.
+        literal = COVERED.replace("- The guide opens faster. <!-- #11 -->", "- A ` alone. <!-- #11 -->")
+        self.assertEqual(self.errors(literal), [])
+
+    def test_an_unclosed_comment_hides_text_but_records_nothing(self):
+        unclosed = changelog(COVERED.replace(SKIPS, ""), unreleased=None).replace(
+            "\n## [1.0.0] - 2026-01-01\n\n- First release.\n", "")
+        unclosed += "- CI lanes. <!-- #13"
+        errors = sources.coverage_errors(unclosed, "1.1.0-beta.1", self.pulls)
+        self.assertIn("entry 'CI lanes.' does not end with a citation such as <!-- #123 -->", errors)
+        self.assertIn("#13 (CI) has no entry and no skip record", errors)
+        parsed = sections.Changelog(changelog("<!-- since: v0.0.1\n- Hidden."))
+        self.assertEqual(parsed.section_comments(parsed.section("1.1.0-beta.1")), [])
 
     def test_fenced_code_hides_headings_and_bullets(self):
         fenced = COVERED + "\n```md\n## [1.0.0] not a heading\n- not an entry\n<!-- #13 -->\n```\n"
@@ -380,7 +445,7 @@ class Check(Fixture):
         self.repo.commit("After beta.2")
         self.repo.run("tag", "v1.1.0-beta.3")
         narrowed = changelog(widened.replace("v1.0.0", "v1.1.0-beta.3"), unreleased=None, version="1.1.0-beta.3")
-        with self.assertRaisesRegex(ValueError, "can only widen"):
+        with self.assertRaisesRegex(ValueError, "not an earlier commit"):
             quietly(sources.check, "1.1.0-beta.3", None, "HEAD", self.repo.root, narrowed)
         unknown = changelog(widened.replace("v1.0.0", "v0.0.9"), unreleased=None, version="1.1.0-beta.3")
         with self.assertRaisesRegex(ValueError, "not a release tag"):
@@ -396,8 +461,20 @@ class Check(Fixture):
         self.repo.run("tag", "v1.1.0-beta.2")
         text = changelog("- After. <!-- #20 -->\n", unreleased=None, version="1.1.0-beta.2")
         self.assertEqual(quietly(sources.check, "1.1.0-beta.2", "v1.1.0-beta.1", "HEAD", self.repo.root, text), [])
+        # A release tag on a merged side branch is an ancestor, but newer than the default.
+        self.repo.merge(21, "synthetic-owner/feature/side")
+        self.repo.run("tag", "v1.1.0-rc.1", "HEAD^2")
+        text = changelog("- After. <!-- #20 #21 -->\n", unreleased=None, version="1.1.0-beta.2")
+        self.repo.run("tag", "-d", "v1.1.0-beta.2")
+        self.repo.run("tag", "v1.1.0-beta.2")
+        # An orphan history's tag is no ancestor at all.
+        self.repo.run("switch", "--quiet", "--orphan", "unrelated")
+        self.repo.commit("Unrelated root")
+        self.repo.run("tag", "v0.0.1")
+        self.repo.run("switch", "--quiet", "master")
         for since, message in (("vendor-snapshot", "not a release tag"), ("v9.9.9", "not a release tag"),
-                               ("v1.1.0-beta.2", "can only widen")):
+                               ("v1.1.0-beta.2", "not an earlier commit"), ("v0.0.1", "not an earlier commit"),
+                               ("v1.1.0-rc.1", "can only widen")):
             with self.subTest(since=since):
                 with self.assertRaisesRegex(ValueError, message):
                     quietly(sources.check, "1.1.0-beta.2", since, "HEAD", self.repo.root, text)
@@ -407,11 +484,28 @@ class Check(Fixture):
                     self.assertEqual(result.returncode, 1, command)
                     self.assertIn(message, result.stderr)
 
+    def test_list_reads_the_since_record_at_the_ref(self):
+        self.repo.run("tag", "v1.1.0-beta.1")
+        self.repo.merge(20, "synthetic-owner/feature/after")
+        widened = changelog("<!-- since: v1.0.0 -->\n- After. <!-- #20 -->\n", unreleased=None, version="1.1.0-beta.2")
+        self.repo.commit("Notes with a since record", {"CHANGELOG.md": widened})
+        fake = Path(self.temporary.name) / "bin"
+        fake.mkdir()
+        install_fake_gh(fake)
+        environment = {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
+        result = self.main("list", "--version", "1.1.0-beta.2", "--compact", environment=environment)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        listed = json.loads(result.stdout)
+        self.assertEqual(listed["since"], "v1.0.0")
+        self.assertEqual([pull["number"] for pull in listed["pull_requests"]], [11, 12, 13, 14, 20])
+        result = self.main("list", "--version", "1.1.0-beta.2", "--since", "v1.1.0-beta.1", "--compact",
+                           environment=environment)
+        self.assertEqual(json.loads(result.stdout)["since"], "v1.1.0-beta.1")
+
     def test_list_writes_full_and_compact_json(self):
         fake = Path(self.temporary.name) / "bin"
         fake.mkdir()
-        (fake / "gh").write_text(FAKE_GH)
-        (fake / "gh").chmod(0o755)
+        install_fake_gh(fake)
         environment = {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
         output = self.repo.root / "target/list.json"
         result = self.main("list", "--since", "v1.0.0", "--output", str(output), environment=environment)
@@ -560,13 +654,24 @@ class Prepare(Fixture):
         with self.assertRaisesRegex(ValueError, "not a release tag"):
             self.prepare.prepare(self.repo.root, since="v0.0.9", view=fake_view())
 
+    def test_a_rerun_keeps_the_sections_since_record(self):
+        self.repo.run("tag", "v1.1.0-beta.1")
+        self.repo.merge(20, "synthetic-owner/feature/after")
+        version, since, default, count, _ = self.prepare.prepare(self.repo.root, "beta", "v1.0.0", fake_view())
+        self.assertEqual((version, since, default, count), ("1.1.0-beta.2", "v1.0.0", "v1.1.0-beta.1", 5))
+        self.repo.write({"CHANGELOG.md": changelog("<!-- since: v1.0.0 -->\n- After. <!-- #20 -->\n",
+                                                   unreleased=None, version="1.1.0-beta.2")})
+        version, since, default, count, path = self.prepare.prepare(self.repo.root, view=fake_view())
+        self.assertEqual((version, since, default, count), ("1.1.0-beta.2", "v1.0.0", "v1.1.0-beta.1", 5))
+        self.assertEqual(json.loads(path.read_text())["since"], "v1.0.0")
+
     def test_a_narrowing_or_foreign_since_fails_before_anything_is_written(self):
         self.repo.run("tag", "vendor-snapshot")
         self.repo.run("tag", "v1.1.0-beta.1")
         self.repo.commit("After the beta")
         self.repo.run("tag", "v1.1.0-beta.2")
         status = self.repo.run("status", "--porcelain", "--untracked-files=no")
-        for since, message in (("vendor-snapshot", "not a release tag"), ("v1.1.0-beta.2", "can only widen")):
+        for since, message in (("vendor-snapshot", "not a release tag"), ("v1.1.0-beta.2", "not an earlier commit")):
             with self.subTest(since=since), self.assertRaisesRegex(ValueError, message):
                 self.prepare.prepare(self.repo.root, "beta", since, fake_view())
             self.assertEqual(self.repo.run("status", "--porcelain", "--untracked-files=no"), status)
@@ -575,8 +680,7 @@ class Prepare(Fixture):
     def test_the_command_line(self):
         fake = Path(self.temporary.name) / "bin"
         fake.mkdir()
-        (fake / "gh").write_text(FAKE_GH)
-        (fake / "gh").chmod(0o755)
+        install_fake_gh(fake)
         environment = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
         script = str(self.repo.root / "tools/prepare-release.py")
         result = subprocess.run([sys.executable, script, "beta", "--since", "v1.0.0"],

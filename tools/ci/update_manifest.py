@@ -314,7 +314,7 @@ def summary(changelog, version, required=False):
     section = parsed.section(version)
     if required and not parsed.has_entries(section):
         raise ValueError(f"CHANGELOG.md has no [{version}] section with entries")
-    text = parsed.visible(section) if section else ""
+    text = parsed.visible(section, code=False) if section else ""
     text = "\n".join(line.rstrip() for line in text.splitlines()).strip()
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"^#{3,6}\s*", "", text, flags=re.M)
