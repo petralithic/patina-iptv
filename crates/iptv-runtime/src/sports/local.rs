@@ -12,7 +12,7 @@ use iptv_core::live::Identity;
 use iptv_core::sports::{
     Access, AiringIdentity, AiringKind, Event, EventKey, EventStatus, Evidence, Interval,
     StationTrust, TimingTrust, WatchOption, WatchStatus, classify, classify_fixture_airing,
-    leagues::{WORLD_CUP, league},
+    leagues::league,
 };
 use std::collections::BTreeMap;
 
@@ -23,6 +23,7 @@ pub(super) fn project_with_fixtures<E>(
     window: Interval,
     now: i64,
     retrieval: &Retrieval<'_>,
+    league_enabled: impl Fn(&str) -> bool,
     mut dismissed: impl FnMut(&SportsDismissal) -> Result<bool, E>,
 ) -> Result<(SportsSnapshot, Vec<SportsChannel>), E> {
     let coverage = if evidence.complete {
@@ -98,7 +99,7 @@ pub(super) fn project_with_fixtures<E>(
                 (event, kind, None)
             }
         };
-        if event.league.0 == WORLD_CUP {
+        if !league_enabled(&event.league.0) {
             continue;
         }
         if snapshot.options.len() >= MAX_DISCOVERY {
@@ -144,6 +145,9 @@ pub(super) fn project_with_fixtures<E>(
         let Some(listing) = directory::channel_listing(&channel.name) else {
             continue;
         };
+        if !league_enabled(&listing.league.0) {
+            continue;
+        }
         if snapshot.options.len() >= MAX_DISCOVERY {
             snapshot.coverage = GuideCoverage::Unknown;
             break;
