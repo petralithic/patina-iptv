@@ -70,7 +70,9 @@ impl From<Vec<SportsPreference>> for SportsFollows {
         for preference in preferences {
             match preference {
                 SportsPreference::League(key) => {
-                    follows.leagues.insert(LeagueKey(key));
+                    if key != iptv_core::sports::leagues::WORLD_CUP {
+                        follows.leagues.insert(LeagueKey(key));
+                    }
                 }
                 SportsPreference::Team(key) => {
                     follows.teams.insert(TeamKey(key));
