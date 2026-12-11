@@ -313,6 +313,7 @@ play_bar	PlayBarHooks::pending_channel	playback
 play_bar	PlayBarHooks::play_again	playback
 play_bar	PlayBarHooks::playback_kind	playback
 play_bar	PlayBarHooks::playing_channel	playback
+play_bar	PlayBarHooks::recent_channels	guide
 play_bar	PlayBarHooks::recording_active	recordings
 play_bar	PlayBarHooks::seek_elapsed	playback
 play_bar	PlayBarHooks::seek_span	playback
@@ -322,6 +323,7 @@ play_bar	PlayBarHooks::set_volume	media
 play_bar	PlayBarHooks::show_timeline	playback
 play_bar	PlayBarHooks::shows	playback
 play_bar	PlayBarHooks::stream_fps	playback
+play_bar	PlayBarHooks::strip_picked	playback
 play_bar	PlayBarHooks::touch_zap_touched	playback
 play_bar	PlayBarHooks::video_size	playback
 play_bar	PlayBarHooks::volume_level	media

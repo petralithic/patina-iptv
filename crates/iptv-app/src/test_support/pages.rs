@@ -55,10 +55,11 @@ enum State {
     SettingsPlayBar,
     SyncImport,
     SyncShare,
+    RecentStrip,
 }
 
 /// Every page state by name, in the order [`page_state_names`] lists them.
-const STATES: [(&str, State); 16] = [
+const STATES: [(&str, State); 17] = [
     ("vod-empty", State::VodEmpty),
     ("vod-loaded", State::VodLoaded),
     ("vod-error", State::VodError),
@@ -75,6 +76,7 @@ const STATES: [(&str, State); 16] = [
     ("settings-play-bar", State::SettingsPlayBar),
     ("sync-import", State::SyncImport),
     ("sync-share", State::SyncShare),
+    ("recent-strip", State::RecentStrip),
 ];
 
 impl State {
@@ -181,6 +183,7 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
                 State::SyncImport | State::SyncShare => {
                     mount_sync(state, tasks, kit, touch).into_element()
                 }
+                State::RecentStrip => mount_recent_strip(kit, touch).into_element(),
             };
             view()
                 .flex_1()
@@ -405,4 +408,50 @@ fn mount_sync(state: State, tasks: FixtureTasks, kit: Kit, touch: TouchHook) -> 
         store.open_import();
     }
     device_sync_view::layer(store, kit, touch, || false)
+}
+
+/// A TV's recently watched strip over a live channel (its video is the
+/// page's background): TV Guide, the channels watched before it, Clear.
+/// OK on a channel plays it: it leaves the strip, and the one it replaced
+/// comes first. Clear empties the list. The strip opens again whenever it
+/// closes, for its picture.
+fn mount_recent_strip(kit: Kit, touch: TouchHook) -> impl IntoElement {
+    use crate::stores::fakes::play_bar::{FakePlayBarPort, FakePlayBarState, hooks};
+    use crate::stores::play_bar::{PlayBarCommand, PlayBarHooks, PlayBarStore, StripPick};
+    use iptv_core::guide::{Schedule, SyntheticSchedule};
+
+    // Newest first; the first is the one on screen.
+    let watched = signal(vec![
+        3_usize, 12, 7, 1, 20, 5, 16, 9, 14, 2, 11, 18, 4, 8, 6, 10, 13,
+    ]);
+    let state = Rc::new(FakePlayBarState::default());
+    state.drop_timeouts.set(true);
+    let store = PlayBarStore::new(
+        FakePlayBarPort { state },
+        PlayBarHooks {
+            playing_channel: Rc::new(move || watched.with(|w| w.first().copied())),
+            channel_name: Rc::new(|channel| SyntheticSchedule.channel_name(channel)),
+            recent_channels: Rc::new(move || watched.get()),
+            strip_picked: Rc::new(move |pick| match pick {
+                StripPick::Channel(channel) => watched.update(|w| {
+                    w.retain(|&c| c != channel);
+                    w.insert(0, channel);
+                }),
+                StripPick::Clear => watched.update(|w| w.truncate(1)),
+                StripPick::Guide => {}
+            }),
+            ..hooks()
+        },
+    );
+    store.bind_strip();
+    effect(move || {
+        if !store.strip_open() {
+            untracked(|| store.command(PlayBarCommand::OpenStrip));
+        }
+    });
+    view()
+        .flex_1()
+        .child(crate::playback::play_bar::layer(store, kit, touch, || {
+            false
+        }))
 }

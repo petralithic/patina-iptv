@@ -16,6 +16,8 @@ pub(crate) trait RemoteEditorPort {
     fn save_bindings(&self, bindings: Vec<KeyBinding>);
     fn resolve_effective(&self, context: Context, key: RemoteKey, press: Press) -> Option<Action>;
     fn record_offered(&self) -> bool;
+    /// The recently watched strip opens here (a TV).
+    fn strip_offered(&self) -> bool;
     fn keys_now(&self) -> Keys;
     fn long_press(&self) -> bool;
     fn holds(&self, key: RemoteKey) -> bool;
@@ -213,6 +215,7 @@ impl RemoteEditorStore {
         let port = self.port();
         let keys = editable(port.keys_now());
         let record = port.record_offered();
+        let strip = port.strip_offered();
         self.editor.update(|s| {
             if let Some(s) = s {
                 match s.focus {
@@ -235,6 +238,7 @@ impl RemoteEditorStore {
                             .actions()
                             .into_iter()
                             .filter(|&action| record || action != Action::Record)
+                            .filter(|&action| strip || action != Action::ShowRecent)
                             .collect();
                         s.action = cycle(s.action, &actions, by);
                     }
@@ -405,6 +409,10 @@ mod tests {
 
         fn record_offered(&self) -> bool {
             false
+        }
+
+        fn strip_offered(&self) -> bool {
+            true
         }
 
         fn keys_now(&self) -> Keys {

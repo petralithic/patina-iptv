@@ -18,6 +18,26 @@ pub fn favorite_channels() -> Vec<usize> {
 pub fn recent_channels() -> Vec<usize> {
     crate::wiring::runtime_owner::runtime().recent_channels()
 }
+/// Empties the recently watched channels on screen, as a TV's strip
+/// Clear does (#770): the shown playlists' live history only. Watch time,
+/// other playlists' history, on-demand progress and this session's
+/// previous channel stay. Behind the parental PIN when it guards settings,
+/// as Settings' Clear watch history; a failed save says so.
+pub fn clear_recent(ui: nsh_core::prelude::Owner) {
+    crate::wiring::navigation::settings_guarded(ui, || {
+        let runtime = crate::wiring::runtime_owner::runtime();
+        let saved = runtime.clear_recent_channels();
+        crate::wiring::tasks::spawn_in_app(async move {
+            if saved.await {
+                runtime.refresh_watch_order();
+            } else {
+                crate::kit::toast::notify(crate::kit::i18n::tr(
+                    "Recent channel changes could not be saved; try again",
+                ));
+            }
+        });
+    });
+}
 /// The catalog channel with `key`.
 pub fn channel_of(key: &str) -> Option<usize> {
     crate::wiring::runtime_owner::runtime().favorites_channel_of(key)

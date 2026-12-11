@@ -511,6 +511,12 @@ impl Runtime {
         crate::favorites::clear_history(self)
     }
 
+    /// Clears the recently watched channels on screen only (the shown
+    /// playlists' live history), keeping watch time and on-demand progress.
+    pub fn clear_recent_channels(&self) -> impl Future<Output = bool> + use<> {
+        crate::favorites::clear_recent(self)
+    }
+
     pub fn record_played(&self, key: &str) {
         crate::favorites::played(self, key);
     }

@@ -268,6 +268,20 @@ fn bar_buttons(app: &mut Headless, step: impl Fn(Result<(), String>), width: f32
     step(app.press("id:play-bar-play-pause"));
     step(app.press("id:description-layer"));
     step(gone(app, details));
+    // I over the bar the pointer showed: the details at once, though the
+    // key turns input to keys, which hides that bar (#770).
+    step(app.press_key("i"));
+    step(app.wait_for(details));
+    assert!(
+        !app.screen().matches("id:player-card").unwrap(),
+        "Info showed the card first"
+    );
+    step(app.press_key("i"));
+    step(gone(app, details));
+    if !app.screen().matches("label:Mute").unwrap() {
+        step(app.press("label:Video"));
+    }
+    step(app.wait_for("label:Mute"));
     // Dismissing the picture chooser leaves the bar open.
     step(app.play_bar_option("Display"));
     step(app.wait_for("text:Stretch to fill"));

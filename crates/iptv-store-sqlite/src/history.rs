@@ -135,6 +135,23 @@ impl Store {
         .collect()
     }
 
+    /// Clears these sources' recently watched live channels (their live
+    /// `watch_history`) and nothing else: their watch time
+    /// (`channel_watch_time`, the Most and Least watched sorts), their
+    /// on-demand history and progress and other sources' history stay.
+    pub fn clear_live_history(&mut self, sources: &[SourceId]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut deleted = 0;
+        for source in sources {
+            deleted += tx.execute(
+                "DELETE FROM watch_history WHERE source_id = ?1 AND kind = ?2",
+                params![source.0, ContentKind::Live.slug()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(deleted)
+    }
+
     /// Clears one source's history, or everyone's.
     pub fn clear_history(&mut self, source: Option<SourceId>) -> Result<usize> {
         let tx = self.conn.transaction()?;
