@@ -185,7 +185,10 @@ an embedded document requires an explicit planner exception.
 
 The planner and parity tests enforce more than crate names: features, target
 selection, exact ignored filters, output flags, wrapper delegation and failure
-propagation. Windows retains its Win32 chrome/pointer and executable-icon checks.
+propagation. Windows PRs run the native tier on two runners. The core job runs
+Clippy, Win32 chrome/pointer, mpv, and updater checks. The app job runs the
+integration harnesses, builds the executable, and checks its icon. Full
+validation and direct dispatch run the combined Windows job.
 Linux's EGL/decode unit tests and GTK native-player harness are Linux-only;
 the Xvfb/GTK coverage and performance lanes do not establish Windows or macOS
 real-decoder coverage. `IPTV_REQUIRE_PLAYER_TESTS` does not enable those tests
@@ -491,7 +494,7 @@ own jobs in that attempt:
 |---|---|
 | `host-linux` | `host / host-tests (ubuntu-24.04, core)` and `(…, app)`, with their host tier step |
 | `macos-host` | `host / host-tests (macos-15)`, with its host tier step |
-| `windows` | `windows / windows` |
+| `windows` | `windows / windows (core)` and `windows / windows (app)` |
 | `android` | `android / android-check` (packaging is skipped on PRs) |
 | `stress` | `stress / memory` |
 | `ios` | `ios / compile`, or the iOS step in the macOS host job |

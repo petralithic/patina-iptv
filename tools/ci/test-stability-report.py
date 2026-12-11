@@ -129,6 +129,8 @@ class UnitTests(unittest.TestCase):
             ("host / host-tests (macos-15, core)", 3): "failure-summary-macos-15-core-3",
             ("host / host-tests (macos-15, app)", 1): "failure-summary-macos-15-app-1",
             ("windows / windows", 2): "failure-summary-windows-2",
+            ("windows / windows (core)", 1): "failure-summary-windows-core-1",
+            ("windows / windows (app)", 2): "failure-summary-windows-app-2",
             ("packages / desktop-packages (macos, macos-15)", 1): "failure-summary-macos-package-1",
             ("smoke / android-smoke (tablet)", 1): None,
             ("coverage / coverage", 1): None,

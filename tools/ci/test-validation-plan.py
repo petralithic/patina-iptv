@@ -109,7 +109,8 @@ def pr_run(identifier=900, attempt=1, **changes):
 def pr_jobs():
     """Jobs of a ready PR run like 46289135936: Rust app change, no stress or credentials inputs."""
     names = ("plan", "helpers", "android / android-check", "host / host-tests (ubuntu-24.04, app)",
-             "host / host-tests (macos-15)", "windows / windows", "coverage / coverage", "smoke / build",
+             "host / host-tests (macos-15)", "windows / windows (core)", "windows / windows (app)",
+             "coverage / coverage", "smoke / build",
              "smoke / streams", "smoke / smoke (tablet, google_apis, pixel_tablet)",
              "smoke / smoke (tv, android-tv, tv_1080p)", "validation")
     jobs = [{"name": name, "conclusion": "success"} for name in names]
@@ -581,7 +582,8 @@ def draft_jobs(**conclusions):
     jobs = [{"name": "plan", "conclusion": "success"}, {"name": "helpers", "conclusion": "success"},
             {"name": "android / android-check", "conclusion": "success"},
             {"name": "android / android-packaging", "conclusion": "skipped"},
-            {"name": "windows / windows", "conclusion": "success"},
+            {"name": "windows / windows (core)", "conclusion": "success"},
+            {"name": "windows / windows (app)", "conclusion": "success"},
             {"name": v.LINUX_CORE_JOB, "conclusion": "success",
              "steps": [*host_steps, {"name": v.CREDENTIALS_ON_HOST_STEP, "conclusion": "skipped"}]},
             {"name": "host / host-tests (ubuntu-24.04, app)", "conclusion": "success", "steps": host_steps},
@@ -694,7 +696,8 @@ class DraftReadyReuse(unittest.TestCase):
 
     def test_only_units_whose_jobs_all_passed_are_reused(self):
         cases = {
-            "windows / windows": ("failure", "windows"),
+            "windows / windows (core)": ("failure", "windows"),
+            "windows / windows (app)": ("cancelled", "windows"),
             "android / android-check": ("cancelled", "android"),
             "host / host-tests (ubuntu-24.04, app)": ("failure", "host-linux"),
             v.MACOS_HOST_JOB: ("cancelled", "macos-host"),
@@ -708,14 +711,15 @@ class DraftReadyReuse(unittest.TestCase):
         # A required job missing, duplicated, or without its host step is not proof.
         jobs = draft_jobs()
         cases = {
-            "missing": [job for job in jobs if job["name"] != "windows / windows"],
-            "duplicated": [*jobs, {"name": "windows / windows", "conclusion": "success"}],
+            "missing": [job for job in jobs if job["name"] != "windows / windows (app)"],
+            "duplicated": [*jobs, {"name": "windows / windows (core)", "conclusion": "success"}],
             "unexpected job": [*jobs, {"name": "windows / other", "conclusion": "failure"}],
             "no host step": [dict(job, steps=[]) if job["name"] == v.MACOS_HOST_JOB else job for job in jobs],
         }
         for name, listed in cases.items():
             with self.subTest(name):
                 self.assertEqual(len({unit for unit in v.DRAFT_REUSABLE if v.draft_covered(unit, listed)}), 3)
+        self.assertFalse(v.draft_covered("windows", [{"name": "windows / windows", "conclusion": "success"}]))
 
     def test_collocated_credentials_and_ios_need_their_own_passed_step(self):
         jobs = draft_jobs()
@@ -777,13 +781,13 @@ class DraftReadyReuse(unittest.TestCase):
         self.assert_runs_everything("No earlier run at this commit qualified")
         # The latest attempt's jobs are the evidence.
         self.github.runs = [{**run, "run_attempt": 2}]
-        self.github.jobs = {(960, 1): draft_jobs(), (960, 2): draft_jobs(**{"windows / windows": "failure"})}
+        self.github.jobs = {(960, 1): draft_jobs(), (960, 2): draft_jobs(**{"windows / windows (app)": "failure"})}
         self.assertNotIn("windows", self.lookup()["lanes"])
 
     def test_a_run_cancelled_by_marking_ready_keeps_the_units_that_finished(self):
         # Like #611: marked ready 32 minutes into the draft run, with only Windows still running.
         run = {**self.github.runs[0], "conclusion": "cancelled"}
-        stopped = {"windows / windows": "cancelled", "validation": "failure", "matrix.context": "cancelled",
+        stopped = {"windows / windows (app)": "cancelled", "validation": "failure", "matrix.context": "cancelled",
                    "seal-candidate": "cancelled"}
         self.github.runs, self.github.jobs = [run], {(960, 1): draft_jobs(**stopped)}
         record, plan = self.plan()
@@ -815,14 +819,14 @@ class DraftReadyReuse(unittest.TestCase):
         self.assertNotIn("credentials", self.lookup()["lanes"])
         # Nothing finished: everything runs.
         self.github.jobs = {(960, 1): draft_jobs(**{name: "cancelled" for name in (
-            "windows / windows", "android / android-check", v.LINUX_CORE_JOB, v.MACOS_HOST_JOB,
+            "windows / windows (app)", "android / android-check", v.LINUX_CORE_JOB, v.MACOS_HOST_JOB,
             "host / host-tests (ubuntu-24.04, app)", "validation")})}
         self.assert_runs_everything("No earlier run at this commit qualified")
 
     def test_the_lookup_waits_for_the_run_this_one_is_cancelling(self):
         # The list shows the draft run still in progress; reading it by id shows it settle.
         self.github.runs = [{**self.github.runs[0], "conclusion": "cancelled"}]
-        self.github.jobs = {(960, 1): draft_jobs(**{"windows / windows": "cancelled", "validation": "cancelled"})}
+        self.github.jobs = {(960, 1): draft_jobs(**{"windows / windows (app)": "cancelled", "validation": "cancelled"})}
         self.github.settling = 3
         record = self.lookup()
         self.assertEqual(record["lanes"], ["host-linux", "macos-host", "android"])
