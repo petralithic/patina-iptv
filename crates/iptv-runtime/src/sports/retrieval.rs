@@ -228,6 +228,19 @@ impl<'a> Retrieval<'a> {
             // Require scope evidence before picking a college game from an umbrella tag.
             return Match::Abstain;
         }
+        let station_allows =
+            |key: &str| !station_college || GuideLeague::CollegeBasketball.accepts(key);
+        if guide_league.is_some_and(|key| !station_allows(key)) {
+            return Match::Abstain;
+        }
+        let in_scope = |game: &&Scheduled<'_>| {
+            let key = &game.record.event.league.0;
+            station_allows(key)
+                && matchup.allows(key, channel_gender)
+                && subtitle
+                    .as_ref()
+                    .is_none_or(|field| field.allows(key, channel_gender))
+        };
         let (candidates, evidence) =
             if let Some((text, subtitle)) = sub_title.zip(subtitle.as_ref()) {
                 let mut games = self.paired_games(subtitle);
@@ -239,10 +252,6 @@ impl<'a> Retrieval<'a> {
                         !self.side_names(first).is_empty() && !self.side_names(second).is_empty()
                     });
                 if asserts_match && matchup.pairs().next().is_some() {
-                    let in_scope = |game: &&Scheduled<'_>| {
-                        let key = &game.record.event.league.0;
-                        matchup.allows(key, channel_gender) && subtitle.allows(key, channel_gender)
-                    };
                     let mut title_games = self.paired_games(&matchup);
                     title_games.retain(in_scope);
                     games.retain(in_scope);
@@ -278,13 +287,7 @@ impl<'a> Retrieval<'a> {
         }
         let mut matching = None;
         for game in candidates {
-            let key = game.record.event.league.0.as_str();
-            if !matchup.allows(key, channel_gender)
-                || subtitle
-                    .as_ref()
-                    .is_some_and(|subtitle| !subtitle.allows(key, channel_gender))
-                || !game.near(start)
-            {
+            if !in_scope(&game) || !game.near(start) {
                 continue;
             }
             if matches!(
@@ -744,7 +747,10 @@ fn subtitle_team(mut side: &str) -> &str {
         )
     };
     while let Some((word, rest)) = side.split_once(' ')
-        && metadata(word)
+        && (metadata(word)
+            || word
+                .parse::<u8>()
+                .is_ok_and(|rank| (1..=25).contains(&rank)))
     {
         side = rest;
     }
@@ -759,7 +765,7 @@ fn subtitle_team(mut side: &str) -> &str {
 fn has_matchup_delimiter(title: &str) -> bool {
     title.contains(['@', ':', '–', '—'])
         || title.split_whitespace().any(|word| {
-            ["at", "versus", "vs", "vs.", "v", "c.", "-"]
+            ["at", "versus", "vs", "vs.", "v", "v.", "c.", "-"]
                 .iter()
                 .any(|separator| word.eq_ignore_ascii_case(separator))
         })
@@ -1133,7 +1139,31 @@ mod tests {
             ),
             Match::Abstain
         ));
+        assert!(matches!(
+            Retrieval::new([&pro]).find(
+                "Northport at Lake City",
+                None,
+                "",
+                "NCAAB 4 (M)",
+                None,
+                KICKOFF,
+            ),
+            Match::Abstain
+        ));
         let search = Retrieval::new([&women, &men, &pro]);
+        assert!(matches!(
+            search.find(
+                "NCAAM: #7 Northport vs #19 Lake City",
+                Some("Northport vs Lake City"), "", "", None, KICKOFF,
+            ),
+            Match::Unique(record, NameEvidence::Title) if record.event.key == men.event.key
+        ));
+        assert!(matches!(
+            search.find(
+                "NCAAM", Some("Northport v. Lake City"), "", "", None, KICKOFF,
+            ),
+            Match::Unique(record, NameEvidence::Subtitle) if record.event.key == men.event.key
+        ));
         let pair = "Northport at Lake City";
         for subtitle in ["(F)", "Women's College Basketball"] {
             assert!(matches!(
