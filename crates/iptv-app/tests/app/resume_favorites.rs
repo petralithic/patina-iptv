@@ -11,6 +11,7 @@
 use crate::AppHeadlessExt;
 use crate::headless::Headless;
 use crate::isolated::Home;
+use iptv_core::organization::GroupPreference;
 use iptv_providers::{
     SecretUrl,
     model::{M3uSourceConfig, Source, SourceConfig},
@@ -56,6 +57,7 @@ struct Setup {
     offer_favorites: bool,
     offer_all: bool,
     resume_news: bool,
+    sport_favorites_only: bool,
     /// The resumed channel is hidden in its playlist.
     hidden: bool,
     /// The resumed channel is protected by the parental PIN 2468.
@@ -71,6 +73,7 @@ impl Setup {
             offer_favorites: true,
             offer_all: true,
             resume_news: false,
+            sport_favorites_only: false,
             hidden: false,
             locked: false,
             opens_on_favorites: false,
@@ -78,9 +81,9 @@ impl Setup {
     }
 }
 
-fn add_playlist(store: &mut Store, home: &Home, name: &str) -> SourceId {
+fn add_playlist(store: &mut Store, home: &Home, name: &str, m3u: &str) -> SourceId {
     let playlist = home.path().join(format!("{name}.m3u"));
-    std::fs::write(&playlist, M3U).unwrap();
+    std::fs::write(&playlist, m3u).unwrap();
     let source = store
         .add_source(&Source {
             name: name.into(),
@@ -92,7 +95,7 @@ fn add_playlist(store: &mut Store, home: &Home, name: &str) -> SourceId {
             }),
         })
         .unwrap();
-    let m = iptv_providers::m3u::parse_m3u(M3U);
+    let m = iptv_providers::m3u::parse_m3u(m3u);
     store
         .replace_catalog(source, &m.groups, &m.channels.items, &[], &[])
         .unwrap();
@@ -110,6 +113,10 @@ fn add_playlist(store: &mut Store, home: &Home, name: &str) -> SourceId {
 
 /// Seeds a legacy channel key, then starts the app.
 fn launch(home: &Home, setup: Setup) -> Headless {
+    launch_playlist(home, setup, M3U)
+}
+
+fn launch_playlist(home: &Home, setup: Setup, m3u: &str) -> Headless {
     let dir = crate::isolated::data_dir(home.path());
     std::fs::create_dir_all(&dir).unwrap();
     let mut settings = Settings::new();
@@ -129,20 +136,39 @@ fn launch(home: &Home, setup: Setup) -> Headless {
     }
     std::fs::write(dir.join("settings.json"), settings.to_json_string()).unwrap();
     let mut store = crate::isolated::open_database(dir.join("iptv.sqlite")).unwrap();
-    let source = add_playlist(&mut store, home, "Synthetic resume");
-    let m = iptv_providers::m3u::parse_m3u(M3U);
+    let source = add_playlist(&mut store, home, "Synthetic resume", m3u);
+    let m = iptv_providers::m3u::parse_m3u(m3u);
     let [a, b, c] = [0, 1, 2].map(|i| &m.channels.items[i].id);
     let last = if setup.resume_news { b } else { c };
     store.set_favorite(source, a, true).unwrap();
+    if setup.sport_favorites_only {
+        let sport = m.groups.iter().find(|group| group.name == "Sport").unwrap();
+        store
+            .set_guide_group_preference(
+                source,
+                sport.id.as_str(),
+                GroupPreference::FavoritesOnly(true),
+            )
+            .unwrap();
+        // This row appears only when the startup refresh replaces the cache.
+        store
+            .set_source_policy(source, SourcePolicy::default())
+            .unwrap();
+        std::fs::write(
+            home.path().join("Synthetic resume.m3u"),
+            format!("{m3u}#EXTINF:-1,Refreshed channel\nhttp://example.test/refresh\n"),
+        )
+        .unwrap();
+    }
     match setup.favorite {
         Favorite::Here => store.set_favorite(source, last, true).unwrap(),
         Favorite::Elsewhere => {
-            let other = add_playlist(&mut store, home, "Synthetic other");
+            let other = add_playlist(&mut store, home, "Synthetic other", M3U);
             store.set_favorite(other, last, true).unwrap();
         }
         Favorite::HereBeside => {
             store.set_favorite(source, last, true).unwrap();
-            add_playlist(&mut store, home, "Synthetic other");
+            add_playlist(&mut store, home, "Synthetic other", M3U);
         }
         Favorite::Not => {}
     }
@@ -293,6 +319,73 @@ fn without_all_channels_a_resumed_channel_returns_to_its_group_over_favorites_fi
         },
     );
     lands_in(&mut app, "Sport", "Local C");
+}
+
+#[test]
+fn without_all_channels_a_resumed_ungrouped_channel_still_has_a_row() {
+    let Some(home) = isolated!() else { return };
+    let (url, server) = crate::recordings::local_capture();
+    let playlist = M3U
+        .replace(" group-title=\"Sport\",Local C", ",Local C")
+        .replace("http://example.test/c", &url);
+    let before = iptv_app::player_opens(0);
+    let mut app = launch_playlist(
+        &home,
+        Setup {
+            offer_all: false,
+            opens_on_favorites: true,
+            ..Setup::new(Favorite::Not)
+        },
+        &playlist,
+    );
+    playing(&mut app, before);
+    to_guide(&mut app);
+    lands_in(&mut app, "All channels", "Local C");
+    step(app.open_guide_groups());
+    step(app.wait_for("id:guide-groups >> role:tab[Favorites]"));
+    assert!(
+        !app.screen()
+            .matches("id:guide-groups >> role:tab[All channels]")
+            .unwrap()
+    );
+    drop(app);
+    server.join().unwrap();
+}
+
+#[test]
+fn without_all_channels_a_resumed_channel_skips_a_group_that_filters_it_out() {
+    let Some(home) = isolated!() else { return };
+    let (url, server) = crate::recordings::local_capture();
+    let playlist = M3U.replace("http://example.test/c", &url);
+    let window = iptv_runtime::boundary_delay::hold_next("stored_opening", "guide_window");
+    let before = iptv_app::player_opens(0);
+    let mut app = launch_playlist(
+        &home,
+        Setup {
+            offer_all: false,
+            opens_on_favorites: true,
+            sport_favorites_only: true,
+            ..Setup::new(Favorite::Not)
+        },
+        &playlist,
+    );
+    playing(&mut app, before);
+    step(
+        app.wait_outside("the cached guide is shown", Duration::from_secs(20), || {
+            window.is_entered()
+        }),
+    );
+    to_guide(&mut app);
+    lands_in(&mut app, "All channels", "Local C");
+    window.release();
+    step(app.wait_for_import("role:grid[All channels] >> id:guide-row >> text:Refreshed channel"));
+    assert!(
+        channel_selected(&app, "Local C"),
+        "{:?}",
+        app.screen().texts()
+    );
+    drop(app);
+    server.join().unwrap();
 }
 
 #[test]

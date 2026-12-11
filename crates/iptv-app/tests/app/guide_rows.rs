@@ -10,7 +10,7 @@
 //!   guide, also when another playlist brings them a moment later), and on
 //!   All channels when it has none. By default it opens on All channels.
 use crate::AppHeadlessExt;
-use crate::headless::Headless;
+use crate::headless::{Headless, KeyPhase};
 use crate::isolated::Home;
 use iptv_providers::{
     SecretUrl,
@@ -19,6 +19,10 @@ use iptv_providers::{
 use iptv_runtime::boundary_delay::{self, BoundaryHold};
 use iptv_settings::{Settings, Value};
 use iptv_store_sqlite::SourcePolicy;
+use nsh_core::platform::{Idiom, Os};
+use nsh_core::{Size, element::Root, prelude::px};
+use nsh_engine::EngineConfig;
+use nsh_tv::RemoteKey;
 use std::time::Duration;
 
 const M3U: &str = "#EXTM3U\n\
@@ -205,19 +209,27 @@ fn the_guide_asked_to_open_on_favorites_opens_there() {
     );
 }
 
+#[derive(Clone, Copy)]
+enum PlainChannel {
+    Visible,
+    Hidden,
+    LockedResume,
+}
+
 /// Seeds two playlists shown together (All playlists) for a guide asked
-/// to open on Favorites: "Without favorites" (Plain One, hidden with
-/// `hidden`), then [`M3U`] with Local C its favorite. Starts the app with
+/// to open on Favorites: "Without favorites" (Plain One), then [`M3U`]
+/// with Local C its favorite. Starts the app with
 /// the second playlist's first screen held: the combined guide fills one
 /// playlist at a time, in no set order. The first playlist's guide window
 /// is held too, once its first screen is shown.
-fn launch_combined(home: &Home, hidden: bool) -> (Headless, BoundaryHold, BoundaryHold) {
+fn launch_combined(home: &Home, plain: PlainChannel) -> (Headless, BoundaryHold, BoundaryHold) {
     let dir = crate::isolated::data_dir(home.path());
     std::fs::create_dir_all(&dir).unwrap();
     let mut stored = Settings::new();
-    stored
-        .set("general.resume_last_channel", Value::Bool(false))
-        .unwrap();
+    let locked_resume = matches!(plain, PlainChannel::LockedResume);
+    for key in ["general.resume_last_channel", "parental.live_enabled"] {
+        stored.set(key, Value::Bool(locked_resume)).unwrap();
+    }
     let (key, value) = opens_on_favorites();
     stored.set(key, value).unwrap();
     std::fs::write(dir.join("settings.json"), stored.to_json_string()).unwrap();
@@ -258,12 +270,24 @@ fn launch_combined(home: &Home, hidden: bool) -> (Headless, BoundaryHold, Bounda
             .unwrap();
         sources.push((source, m));
     }
-    let (first, plain) = &sources[0];
+    let (first, first_playlist) = &sources[0];
     let (second, rows) = &sources[1];
-    if hidden {
-        store
-            .set_hidden(*first, &plain.channels.items[0].id, true)
-            .unwrap();
+    let channel = &first_playlist.channels.items[0].id;
+    match plain {
+        PlainChannel::Visible => {}
+        PlainChannel::Hidden => store.set_hidden(*first, channel, true).unwrap(),
+        PlainChannel::LockedResume => {
+            crate::resume_favorites::set_pin(&mut store);
+            store
+                .set_parental_blocked(
+                    &iptv_core::parental::Target::live(first.0, channel.as_str()),
+                    true,
+                )
+                .unwrap();
+            store
+                .set_combined_last_channel(&format!("source:{}:{}", first.0, channel.as_str()))
+                .unwrap();
+        }
     }
     store
         .set_favorite(*second, &rows.channels.items[2].id, true)
@@ -274,7 +298,17 @@ fn launch_combined(home: &Home, hidden: bool) -> (Headless, BoundaryHold, Bounda
     let held = boundary_delay::hold_next("stored_opening_source", &second.0.to_string());
     // The second playlist waits before this point: the first one's.
     let window = boundary_delay::hold_next("stored_opening", "guide_window");
-    let mut app = crate::cov_data::start();
+    let mut app = if locked_resume {
+        iptv_app::use_remote_key_phases();
+        let mut config = EngineConfig::new(Root::of::<iptv_app::App>());
+        config.environment.idiom = Idiom::Tv;
+        config.environment.os = Os::Android;
+        config.viewport = Size::new(px(960.0), px(540.0));
+        config.environment.window = config.viewport;
+        Headless::start_controlled(config).unwrap()
+    } else {
+        crate::cov_data::start()
+    };
     step(app.wait_outside(
         "the favorites' playlist held",
         Duration::from_secs(20),
@@ -287,7 +321,7 @@ fn launch_combined(home: &Home, hidden: bool) -> (Headless, BoundaryHold, Bounda
 #[test]
 fn the_combined_guide_opens_on_favorites_another_playlist_brings() {
     let Some(home) = isolated!() else { return };
-    let (mut app, held, _) = launch_combined(&home, false);
+    let (mut app, held, _) = launch_combined(&home, PlainChannel::Visible);
     step(app.wait_for_within("id:guide-row >> text:Plain One", Duration::from_secs(20)));
     step(app.wait_for("role:grid[All playlists]"));
     held.release();
@@ -307,7 +341,7 @@ fn the_combined_guide_opens_on_favorites_another_playlist_brings() {
 #[test]
 fn the_combined_guide_opens_on_favorites_after_a_playlist_with_no_visible_channel() {
     let Some(home) = isolated!() else { return };
-    let (mut app, held, first_window) = launch_combined(&home, true);
+    let (mut app, held, first_window) = launch_combined(&home, PlainChannel::Hidden);
     // The first playlist's first screen is shown: its group is listed.
     step(app.wait_for("id:guide-groups >> text:    News"));
     let second_window = boundary_delay::hold_next("stored_opening", "guide_window");
@@ -327,7 +361,7 @@ fn the_combined_guide_opens_on_favorites_after_a_playlist_with_no_visible_channe
 #[test]
 fn the_combined_guide_stays_where_the_viewer_moved_before_favorites_arrive() {
     let Some(home) = isolated!() else { return };
-    let (mut app, held, first_window) = launch_combined(&home, false);
+    let (mut app, held, first_window) = launch_combined(&home, PlainChannel::Visible);
     step(app.wait_for("id:guide-row >> text:Plain One"));
     // The guide starts in the groups column: a step there that the list
     // still owes leaves no row to follow.
@@ -348,6 +382,31 @@ fn the_combined_guide_stays_where_the_viewer_moved_before_favorites_arrive() {
         app.screen().texts()
     );
     drop(second_window);
+}
+
+#[test]
+fn holding_ok_on_startup_pin_cancel_leaves_favorites_pending() {
+    let Some(home) = isolated!() else { return };
+    let (mut app, held, first_window) = launch_combined(&home, PlainChannel::LockedResume);
+    step(app.wait_for("id:parental-cancel"));
+    for _ in 0..5 {
+        step(app.remote_tap(RemoteKey::Down));
+    }
+    step(app.remote_phase(RemoteKey::Ok, KeyPhase::Down));
+    step(app.wait_for_gone("id:parental-cancel", Duration::from_secs(5)));
+    step(app.wait_for("role:grid[All playlists] >> id:guide-row >> text:Plain One"));
+    step(app.remote_phase(RemoteKey::Ok, KeyPhase::Repeat));
+    step(app.remote_phase(RemoteKey::Ok, KeyPhase::Up));
+
+    let second_window = boundary_delay::hold_next("stored_opening", "guide_window");
+    held.release();
+    step(app.wait_outside(
+        "the favorites' playlist's first screen shown",
+        Duration::from_secs(20),
+        || second_window.is_entered(),
+    ));
+    step(app.wait_for("role:grid[Favorites] >> id:guide-row >> text:★ Local C"));
+    drop((first_window, second_window));
 }
 
 #[test]
