@@ -692,6 +692,13 @@ pub(crate) fn key(
         activate(owner, Control::Details, None);
         return true;
     }
+    // Info over the strip: the info card takes its place, as Info's first
+    // press over the video. The strip goes first, so Left, Right and OK no
+    // longer act on it under the card (`player_keys` shows the card).
+    if action == Action::ShowInfo && strip {
+        hide(owner);
+        return false;
+    }
     // A TV's Long OK over live video: the recently watched strip in the
     // bar's place. Over the info card, a replay or video on demand it
     // falls through to the play bar (`player_keys`), as Hold OK was.

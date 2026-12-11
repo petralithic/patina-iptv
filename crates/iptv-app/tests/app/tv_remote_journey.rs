@@ -1483,6 +1483,8 @@ fn hold_ok_over_the_info_card_opens_the_play_bar_not_the_strip() {
 
 /// Info over the strip is Info's first press, the info card: the strip is
 /// not the play bar, over which Info opens the program's details (#770).
+/// The strip goes as the card comes: Left, Right and OK no longer act on
+/// it.
 #[test]
 fn info_over_the_strip_shows_the_info_card_not_the_details() {
     const DETAILS: &str = "id:description-scroll >> text:/\\S/";
@@ -1496,6 +1498,22 @@ fn info_over_the_strip_shows_the_info_card_not_the_details() {
     step(app.run_for(Duration::from_millis(300)));
     assert!(!shows(app, DETAILS), "one Info press opened the details");
     step(app.wait_for("id:player-card"));
+    assert!(!shows(app, "id:recent-strip"), "the strip under the card");
+    // On the strip, Left then OK would open the guide; Right then OK
+    // would play a channel from it. They go to the video now.
+    let strip_keys = logged("ctx=Controls");
+    step(app.remote_tap(RemoteKey::Left));
+    step(app.remote_tap(RemoteKey::Right));
+    step(app.remote_tap(RemoteKey::Ok));
+    step(app.run_for(Duration::from_millis(500)));
+    assert_eq!(
+        logged("ctx=Controls"),
+        strip_keys,
+        "the strip took the keys"
+    );
+    assert_eq!(logged("recent strip: guide"), 0);
+    assert_eq!(logged("recent strip: channel"), 0);
+    assert!(!shows(app, "id:recent-strip"));
     persistent(app, &lifetime, player);
 }
 

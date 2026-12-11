@@ -534,8 +534,9 @@ that is highlighted. A zap still waiting to tune does not change the strip.
 Once the list is cleared, the strip keeps TV guide and a dimmed Clear, which
 the remote passes by. Clear stays while that history holds channels the
 strip leaves out (only the channel playing, or blocked ones), and empties
-them. Info over the strip shows the info card, Info's first press: the
-strip is not the play bar, over which Info opens the program's details. The strip hides after the play bar's delay without
+them. Info over the strip hides it and shows the info card, Info's first
+press: the strip is not the play bar, over which Info opens the program's
+details. The strip hides after the play bar's delay without
 input, and with the bar. A replay, a recording, a movie or an episode has no
 strip: there Hold OK opens the play bar.
 
