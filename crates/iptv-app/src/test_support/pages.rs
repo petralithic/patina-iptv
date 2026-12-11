@@ -145,7 +145,7 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
     let input = if idiom() == nsh_core::platform::Idiom::Tv
         || matches!(
             state,
-            State::SportsGuide | State::SportsLogos | State::SportsLargeText
+            State::SportsGuide | State::SportsLogos | State::SportsLargeText | State::SportsScores
         ) {
         Input::Keys
     } else {

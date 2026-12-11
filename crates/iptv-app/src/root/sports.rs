@@ -680,7 +680,8 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
             }
             let mut refreshes = stream::iter(windows)
                 .map(|fixture_window| runtime.refresh_sports_fixtures(fixture_window, now))
-                .buffer_unordered(2);
+                .buffer_unordered(2)
+                .take_until(token.canceled());
             while refreshes.next().await.is_some() {
                 remaining -= 1;
                 if token.is_canceled() || !ui.is_live() {
