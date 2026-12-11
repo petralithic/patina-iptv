@@ -7,6 +7,7 @@ use iptv_epg::Broadcast;
 
 pub(super) const OTHER: &str = "other-sports";
 pub(super) const MATCH_SEPARATORS: &[&str] = &[" at ", " versus ", " vs ", " v ", " c "];
+const COLLEGE_BASKETBALL_ALIASES: &[&str] = &["ncaab", "ncaa basketball", "college basketball"];
 
 /// Stable grid extents keep changes to a broadcast's actual finish out of cell geometry.
 pub(super) fn nominal_interval(league_key: &LeagueKey, kickoff: i64) -> Option<Interval> {
@@ -180,7 +181,10 @@ pub(super) fn channel_listing(name: &str) -> Option<Listing> {
                 && !matches!(listing.kind, AiringKind::Replay | AiringKind::Studio)
         })
     };
-    if let Some((league, body)) = title_league(&folded) {
+    if let Some((label, body)) = title_league(&folded) {
+        let GuideLeague::Competition(league) = label else {
+            return None;
+        };
         if !league.supports_exact_team_identity() {
             return None;
         }
@@ -219,38 +223,83 @@ pub(super) struct Listing {
     pub kind: AiringKind,
 }
 
-pub(super) fn title_league(title: &str) -> Option<(&'static League, &str)> {
-    LEAGUES.iter().find_map(|league| {
-        league.aliases.iter().find_map(|alias| {
-            title.strip_prefix(alias).and_then(|suffix| {
-                (suffix.is_empty() || suffix.starts_with(' ')).then(|| (league, suffix.trim()))
-            })
-        })
-    })
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GuideLeague {
+    CollegeBasketball,
+    Competition(&'static League),
 }
 
-pub(super) fn league_and_body<'a>(
-    title: &'a str,
-    category: &str,
-) -> Option<(&'static str, &'a str)> {
-    if let Some((league, body)) = title_league(title) {
-        // A conflicting, explicitly named league cannot identify a game.
-        if LEAGUES
-            .iter()
-            .any(|other| other.key != league.key && other.aliases.contains(&category))
-        {
-            return Some((OTHER, title));
+impl GuideLeague {
+    pub(super) fn accepts(self, key: &str) -> bool {
+        match self {
+            Self::CollegeBasketball => matches!(key, "ncaab" | "ncaawb"),
+            Self::Competition(league) => league.key == key,
         }
-        return Some((league.key, body));
+    }
+
+    fn compatible(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Competition(league), label) | (label, Self::Competition(league)) => {
+                label.accepts(league.key)
+            }
+            (Self::CollegeBasketball, Self::CollegeBasketball) => true,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::CollegeBasketball => OTHER,
+            Self::Competition(league) => league.key,
+        }
+    }
+}
+
+pub(super) fn title_league(title: &str) -> Option<(GuideLeague, &str)> {
+    let body = |alias: &str| {
+        title.strip_prefix(alias).and_then(|suffix| {
+            (suffix.is_empty() || suffix.starts_with(' ')).then(|| suffix.trim())
+        })
+    };
+    // NCAAB is the men's schedule key internally. In a guide it may also
+    // label women's games, so the title alone cannot pick a competition.
+    COLLEGE_BASKETBALL_ALIASES
+        .iter()
+        .find_map(|alias| body(alias).map(|body| (GuideLeague::CollegeBasketball, body)))
+        .or_else(|| {
+            LEAGUES.iter().find_map(|league| {
+                league.aliases.iter().find_map(|alias| {
+                    body(alias).map(|body| (GuideLeague::Competition(league), body))
+                })
+            })
+        })
+}
+
+pub(super) fn category_league(category: &str) -> Option<GuideLeague> {
+    if COLLEGE_BASKETBALL_ALIASES.contains(&category) {
+        return Some(GuideLeague::CollegeBasketball);
     }
     LEAGUES
         .iter()
-        .find_map(|league| {
-            league
-                .aliases
-                .contains(&category)
-                .then_some((league.key, title))
-        })
+        .find(|league| league.aliases.contains(&category))
+        .map(GuideLeague::Competition)
+}
+
+fn league_and_body<'a>(title: &'a str, category: &str) -> Option<(&'static str, &'a str)> {
+    let category_league = category_league(category);
+    if let Some((title_league, body)) = title_league(title) {
+        if category_league.is_some_and(|category| !title_league.compatible(category)) {
+            return Some((OTHER, title));
+        }
+        return Some((
+            match title_league {
+                GuideLeague::CollegeBasketball => category_league.map_or(OTHER, GuideLeague::key),
+                GuideLeague::Competition(league) => league.key,
+            },
+            body,
+        ));
+    }
+    category_league
+        .map(|league| (league.key(), title))
         .or_else(|| {
             matches!(category, "sports" | "sport" | "sporting event").then_some((OTHER, title))
         })
@@ -269,38 +318,56 @@ pub(super) fn is_sports_listing(title: &str, category: &str) -> bool {
 pub(super) enum Gender {
     Women,
     Men,
+    Conflict,
 }
 
 pub(super) fn gender(raw: &str, folded: &str) -> Option<Gender> {
-    let womens_suffix = [('(', ')'), ('[', ']')].into_iter().any(|(open, close)| {
-        raw.match_indices(open).any(|(at, _)| {
-            raw[at + 1..]
-                .split_once(close)
-                .is_some_and(|(contents, _)| contents.trim().eq_ignore_ascii_case("w"))
-        })
-    });
-    if womens_suffix
-        || folded.split_whitespace().any(|word| {
-            matches!(
-                word,
-                "women" | "womens" | "ncaaw" | "ncaawb" | "wbb" | "lady" | "ladies"
-            )
-        })
-    {
-        Some(Gender::Women)
-    } else if folded
-        .split_whitespace()
-        .any(|word| matches!(word, "men" | "mens" | "ncaam" | "ncaab" | "mbb"))
-    {
-        Some(Gender::Men)
-    } else {
-        None
+    let mut women = false;
+    let mut men = false;
+    for (open, close) in [('(', ')'), ('[', ']')] {
+        for (at, _) in raw.match_indices(open) {
+            if let Some((contents, _)) = raw[at + 1..].split_once(close) {
+                let marker = contents.trim();
+                women |= marker.eq_ignore_ascii_case("w") || marker.eq_ignore_ascii_case("f");
+                men |= marker.eq_ignore_ascii_case("m");
+            }
+        }
+    }
+    for word in folded.split_whitespace() {
+        women |= matches!(
+            word,
+            "women"
+                | "womens"
+                | "ncaaw"
+                | "ncaawb"
+                | "wbb"
+                | "lady"
+                | "ladies"
+                | "femenino"
+                | "femenina"
+                | "feminino"
+                | "feminina"
+        );
+        men |= matches!(
+            word,
+            "men" | "mens" | "ncaam" | "mbb" | "masculino" | "masculina"
+        );
+    }
+    match (women, men) {
+        (true, false) => Some(Gender::Women),
+        (false, true) => Some(Gender::Men),
+        (true, true) => Some(Gender::Conflict),
+        (false, false) => None,
     }
 }
 
 impl Gender {
     pub(super) fn allows_league(self, key: &str) -> bool {
-        (key == "ncaawb") == (self == Self::Women)
+        match self {
+            Self::Women => key == "ncaawb",
+            Self::Men => key != "ncaawb",
+            Self::Conflict => false,
+        }
     }
 }
 

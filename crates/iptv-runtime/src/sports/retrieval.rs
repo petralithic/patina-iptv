@@ -1,10 +1,10 @@
 //! Find the unique schedule candidate for the two sides named by a guide listing.
 
-use super::{directory, fixtures::FixtureRecord};
-use iptv_core::sports::{
-    EventStatus,
-    leagues::{LEAGUES, League, league},
+use super::{
+    directory::{self, GuideLeague},
+    fixtures::FixtureRecord,
 };
+use iptv_core::sports::{EventStatus, leagues::league};
 use std::collections::{BTreeMap, BTreeSet};
 
 const EARLY_SECONDS: i64 = 90 * 60;
@@ -208,7 +208,7 @@ impl<'a> Retrieval<'a> {
             // would otherwise be enough to authorize a guide-only choice.
             if title_has_pair
                 && subtitle.as_ref().is_some_and(|subtitle| {
-                    if let LeagueHint::League(league) = matchup.league
+                    if let LeagueHint::League(GuideLeague::Competition(league)) = matchup.league
                         && !subtitle.allows(league.key, channel_gender)
                     {
                         return true;
@@ -467,7 +467,7 @@ enum LeagueHint {
     Unspecified,
     Sport(&'static str),
     Football,
-    League(&'static League),
+    League(GuideLeague),
     Conflict,
 }
 
@@ -484,10 +484,7 @@ impl LeagueHint {
         };
         if let Some(sport) = sport {
             Self::Sport(sport)
-        } else if let Some(league) = LEAGUES
-            .iter()
-            .find(|league| league.aliases.contains(&category))
-        {
+        } else if let Some(league) = directory::category_league(category) {
             Self::League(league)
         } else {
             Self::Unspecified
@@ -503,23 +500,38 @@ impl LeagueHint {
             Self::Football => league(key)
                 .and_then(|entry| entry.espn)
                 .is_some_and(|espn| matches!(espn.sport, "football" | "soccer")),
-            Self::League(entry) => entry.key == key,
+            Self::League(label) => label.accepts(key),
             Self::Conflict => false,
         }
     }
 
-    fn from_title_and_category(title: Option<&'static League>, category: &str) -> Self {
+    fn from_title_and_category(title: Option<GuideLeague>, category: &str) -> Self {
         let category = Self::for_category(category);
         match title {
-            Some(title) if title.key == "soccer" => {
+            Some(GuideLeague::CollegeBasketball) => match category {
+                Self::Unspecified
+                | Self::Sport("basketball")
+                | Self::League(GuideLeague::CollegeBasketball) => {
+                    Self::League(GuideLeague::CollegeBasketball)
+                }
+                Self::League(GuideLeague::Competition(league))
+                    if GuideLeague::CollegeBasketball.accepts(league.key) =>
+                {
+                    category
+                }
+                _ => Self::Conflict,
+            },
+            Some(GuideLeague::Competition(title)) if title.key == "soccer" => {
                 let soccer = Self::Sport("soccer");
                 match category {
                     Self::Unspecified | Self::Football | Self::Sport("soccer") => soccer,
-                    Self::League(entry) if soccer.accepts(entry.key) => category,
+                    Self::League(GuideLeague::Competition(entry)) if soccer.accepts(entry.key) => {
+                        category
+                    }
                     _ => Self::Conflict,
                 }
             }
-            Some(title) if !category.accepts(title.key) => Self::Conflict,
+            Some(GuideLeague::Competition(title)) if !category.accepts(title.key) => Self::Conflict,
             Some(title) => Self::League(title),
             None => category,
         }
@@ -575,22 +587,30 @@ impl Matchup {
     }
 
     fn has_explicit_conflict(&self, station: Option<directory::Gender>) -> bool {
+        let mut cues = self.gender_cues(station);
+        if let Some(first) = cues.next()
+            && (first == directory::Gender::Conflict || cues.any(|cue| cue != first))
+        {
+            return true;
+        }
         match self.league {
             LeagueHint::Conflict => true,
-            LeagueHint::League(entry) => !self.gender_allows(entry.key, station),
+            LeagueHint::League(GuideLeague::Competition(entry)) => !self.allows(entry.key, station),
             _ => false,
         }
     }
 
     fn allows(&self, key: &str, station: Option<directory::Gender>) -> bool {
-        self.league.accepts(key) && self.gender_allows(key, station)
+        self.league.accepts(key) && self.gender_cues(station).all(|cue| cue.allows_league(key))
     }
 
-    fn gender_allows(&self, key: &str, station: Option<directory::Gender>) -> bool {
+    fn gender_cues(
+        &self,
+        station: Option<directory::Gender>,
+    ) -> impl Iterator<Item = directory::Gender> + use<> {
         [self.title_gender, self.category_gender, station]
             .into_iter()
             .flatten()
-            .all(|hint| hint.allows_league(key))
     }
 
     fn pairs(&self) -> impl Iterator<Item = (&str, &str)> {
@@ -883,6 +903,41 @@ mod tests {
                 "Soccer",
                 KICKOFF
             ));
+        }
+    }
+
+    #[test]
+    fn college_basketball_scope_agrees_across_guide_fields() {
+        let women = fixture("generated-women", "ncaawb", ["Northport", "Lake City"]);
+        let men = fixture("generated-men", "ncaab", ["Northport", "Lake City"]);
+        let pro = fixture("generated-pro", "nba", ["Northport", "Lake City"]);
+        let search = Retrieval::new([&women, &men, &pro]);
+        let pair = "Northport at Lake City";
+        assert!(matches!(
+            search.find("NCAAB", Some("Northport at Lake City (F)"), "Basketball", "", None, KICKOFF),
+            Match::Unique(record, NameEvidence::Subtitle) if record.event.key == women.event.key
+        ));
+        assert!(matches!(
+            search.find(pair, None, "NCAAB", "Generated WBB", None, KICKOFF),
+            Match::Unique(record, NameEvidence::Title) if record.event.key == women.event.key
+        ));
+        for (title, sub_title, category) in [
+            ("NCAAB: Northport at Lake City", None, "NBA"),
+            ("NCAAM: Northport at Lake City", None, "NCAAW"),
+            ("NCAAB: Northport at Lake City (F)", None, "NCAAM"),
+            (
+                "NCAAB: Northport at Lake City (M)",
+                Some("Northport at Lake City (F)"),
+                "",
+            ),
+        ] {
+            assert!(
+                matches!(
+                    search.find(title, sub_title, category, "", None, KICKOFF),
+                    Match::Abstain
+                ),
+                "{title} / {sub_title:?} / {category}"
+            );
         }
     }
 

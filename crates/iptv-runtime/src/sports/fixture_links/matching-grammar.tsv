@@ -84,15 +84,18 @@ date-yearless-day-first	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Genera
 date-yearless-dash	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay | 03-17 17:47 UTC		0	live	-
 date-weekday-contradicts	abstain	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay Mon @ Mar 18 17:47 UTC		0	live	wrong
 # College gender, team identity, abbreviations and age qualifiers
-gender-umbrella-w	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State vs Cinder Bay (W)		0	live	missed
+gender-umbrella-w	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State vs Cinder Bay (W)		0	live	-
 gender-umbrella-m	confirmed	other-gender	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State vs Cinder Bay (M)		0	live	-
-gender-bracketed-w	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	(NCAAB) (w): Bracken State vs Cinder Bay		0	live	missed
-gender-before-matchup	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Women: Bracken State at Cinder Bay		0	live	missed
-gender-localized-f	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State at Cinder Bay (F)		0	live	missed+wrong
-gender-localized-feminino	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB Feminino: Bracken State at Cinder Bay		0	live	missed+wrong
-gender-localized-femenina	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB Femenina: Bracken State at Cinder Bay		0	live	missed+wrong
-gender-with-broadcast-parenthetical	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State (W) at Cinder Bay (4K)		0	live	missed
+gender-bracketed-w	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	(NCAAB) (w): Bracken State vs Cinder Bay		0	live	-
+gender-before-matchup	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Women: Bracken State at Cinder Bay		0	live	-
+gender-localized-f	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State at Cinder Bay (F)		0	live	-
+gender-localized-feminino	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB Feminino: Bracken State at Cinder Bay		0	live	-
+gender-localized-femenina	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB Femenina: Bracken State at Cinder Bay		0	live	-
+gender-with-broadcast-parenthetical	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State (W) at Cinder Bay (4K)		0	live	-
 gender-umbrella-no-marker	abstain	other-gender	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAA Basketball: Bracken State vs Cinder Bay		0	live	-
+gender-ncaab-no-marker	abstain	other-gender	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State vs Cinder Bay		0	live	-
+gender-disagree-within-title	abstain	other-gender	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State (M) at Cinder Bay (F)		0	live	-
+gender-explicit-men-conflicts	abstain	other-gender	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAM: Bracken State vs Cinder Bay (W)		0	live	-
 gender-w-mens-only	abstain	ordinary	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State vs Cinder Bay (W)		0	live	-
 gender-w-hockey-mens-only	abstain	ordinary	ncaah	Bracken State	Cinder Bay	Generated Grammar Feed	Ice Hockey (W): Bracken State at Cinder Bay		0	live	-
 shared-nickname-qualified	confirmed	mascot-collision	ncaaf	Bracken State Kestrels|Bracken State|Bracken State|Kestrels	Cinder Bay	Generated Grammar Feed	Bracken State Kestrels at Cinder Bay		0	live	-
