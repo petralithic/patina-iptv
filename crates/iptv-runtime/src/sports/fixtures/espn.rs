@@ -527,7 +527,6 @@ mod tests {
             "nhl",
             "premier-league",
             "champions-league",
-            "world-cup",
             "ncaab",
             "ncaawb",
             "europa-league",

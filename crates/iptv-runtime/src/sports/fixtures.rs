@@ -10,10 +10,12 @@ mod tests;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use super::fixture_links::FixtureLinkApproval;
-pub(super) use artwork::TeamLogoSource;
+#[cfg(all(test, feature = "native"))]
+pub(super) use artwork::assert_retained_logo_cache_reuse;
 pub use artwork::{
     ArtworkCache, ArtworkPolicy, ArtworkProbe, ArtworkVisibility, TeamLogo, VettedArtwork,
 };
+pub(super) use artwork::{TeamLogoObservation, TeamLogoSource};
 pub(crate) use cache::Cache;
 #[cfg(any(test, feature = "test-support"))]
 pub use scoreboard::{ProviderTeam, ScoreboardMock, parse_scoreboard, parse_teams};
@@ -102,7 +104,7 @@ pub enum Role {
 }
 
 /// A discovered logo reference. The host needs independent rights and transport policy to use it.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct LogoCandidate {
     /// Identity of the team with this suggested mark.
     pub team: TeamKey,
@@ -169,6 +171,8 @@ pub(super) struct Observations {
     // Owner-validated proof can outlast display freshness, and a partial response
     // does not renew retained rows.
     pub fresh_authority: Option<BTreeSet<FixtureRef>>,
+    // A partial response can retain a record without renewing its artwork.
+    pub retained_artwork: BTreeSet<FixtureRef>,
 }
 
 impl Observations {

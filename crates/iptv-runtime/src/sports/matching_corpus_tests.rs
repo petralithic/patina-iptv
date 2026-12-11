@@ -356,11 +356,15 @@ fn score_case(case: &Case<'_>, score: &mut Score) -> &'static str {
         case.id
     );
     let retrieval = super::retrieval::Retrieval::new(observed.fresh_records());
-    let (mut snapshot, channels) =
-        local::project_with_fixtures(case.evidence(now), window, now, &retrieval, |_| {
-            Ok::<_, Infallible>(false)
-        })
-        .unwrap();
+    let (mut snapshot, channels) = local::project_with_fixtures(
+        case.evidence(now),
+        window,
+        now,
+        &retrieval,
+        |_| true,
+        |_| Ok::<_, Infallible>(false),
+    )
+    .unwrap();
     let games = fixture_links::broadcasters::games(&observed, now);
     let hints = fixture_links::broadcasters::collect(games, &channels, &snapshot.options);
     // Mirror a successful owner ledger write before publishing the fixture links.
@@ -551,9 +555,14 @@ fn xmltv_category_refines_fixture_scope_without_overriding_a_conflict() {
     let watch = |case: &Case<'_>, category| {
         let evidence = case.evidence_with_category(now, Some(category));
         assert_eq!(evidence.airings[0].category, category);
-        local::project_with_fixtures(evidence, window, now, &retrieval, |_| {
-            Ok::<_, Infallible>(false)
-        })
+        local::project_with_fixtures(
+            evidence,
+            window,
+            now,
+            &retrieval,
+            |_| true,
+            |_| Ok::<_, Infallible>(false),
+        )
         .unwrap()
         .0
         .options

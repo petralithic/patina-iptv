@@ -35,6 +35,7 @@ struct AiringMetadata<'a> {
     channel: &'a str,
     sub_title: Option<&'a str>,
     description: Option<&'a str>,
+    category: Option<&'a str>,
     broadcast: Broadcast,
 }
 
@@ -131,6 +132,7 @@ impl App {
                         title,
                         sub_title: metadata.and_then(|item| item.sub_title),
                         desc: metadata.and_then(|item| item.description),
+                        category: metadata.and_then(|item| item.category),
                         broadcast: metadata.map_or_else(
                             || {
                                 if [FIRST, NEXT, NBA_BASKETBALL, NFL_FOOTBALL].contains(&title) {
@@ -295,6 +297,65 @@ fn ordinary_programs_do_not_crowd_out_games_on_later_guide_channels() {
     assert_eq!(snapshot.options[0].option.channel.channel, last);
     assert_eq!(snapshot.options[0].option.airing.start(), NOW);
     assert_eq!(snapshot.options[0].option.status, WatchStatus::Confirmed);
+}
+
+#[test]
+fn world_cup_is_omitted_from_sports_guide_search_and_follows() {
+    let mut app = App::new();
+    app.store
+        .set_sports_follow(
+            &iptv_library::inspection::SportsPreference::League("world-cup".into()),
+            true,
+        )
+        .unwrap();
+
+    for (title, category, sub_title) in [
+        (
+            "FIFA World Cup: Copper Coast vs Pine Island",
+            "Soccer",
+            None,
+        ),
+        (
+            "Soccer: Copper Coast vs Pine Island",
+            "FIFA World Cup",
+            None,
+        ),
+        (
+            "Soccer: Copper Coast vs Pine Island",
+            "Soccer",
+            Some("FIFA World Cup: Copper Coast vs Pine Island"),
+        ),
+    ] {
+        app.publish_with_guide(
+            &[
+                (ARENA[0], NOW, Some(NOW + 2 * HOUR), FIRST),
+                (ARENA[1], NOW, Some(NOW + 2 * HOUR), title),
+            ],
+            [MatchKind::TvgId; 2],
+            NOW,
+            None,
+            &[AiringMetadata {
+                channel: ARENA[1],
+                sub_title,
+                description: Some("Generated soccer fixture"),
+                category: Some(category),
+                broadcast: Broadcast::Unknown,
+            }],
+        );
+
+        let snapshot = app.query(NOW + 1);
+        assert_eq!(snapshot.search("northport").len(), 1);
+        assert!(snapshot.search("copper coast").is_empty(), "{title}");
+        assert_eq!(snapshot.events.len(), 1, "{title}");
+        assert_eq!(snapshot.options.len(), 1, "{title}");
+        assert!(snapshot.follows.leagues.is_empty());
+    }
+    assert!(
+        block_on(app.owner.list_sports_follows())
+            .unwrap()
+            .leagues
+            .is_empty()
+    );
 }
 
 #[test]
@@ -1682,12 +1743,14 @@ fn fixture_retrieval_rechecks_the_stored_listing_and_fresh_schedule() {
                     channel: ARENA[0],
                     sub_title: None,
                     description: Some(description),
+                    category: None,
                     broadcast: Broadcast::Live,
                 },
                 AiringMetadata {
                     channel: ARENA[1],
                     sub_title: None,
                     description: Some(description),
+                    category: None,
                     broadcast: Broadcast::Unknown,
                 },
             ],
@@ -1830,6 +1893,7 @@ fn fixture_matching_uses_subtitles_and_revalidates_them() {
                 channel: ARENA[0],
                 sub_title,
                 description: None,
+                category: None,
                 broadcast: Broadcast::Live,
             }],
         );

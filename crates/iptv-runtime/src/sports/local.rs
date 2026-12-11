@@ -23,6 +23,7 @@ pub(super) fn project_with_fixtures<E>(
     window: Interval,
     now: i64,
     retrieval: &Retrieval<'_>,
+    league_enabled: impl Fn(&str) -> bool,
     mut dismissed: impl FnMut(&SportsDismissal) -> Result<bool, E>,
 ) -> Result<(SportsSnapshot, Vec<SportsChannel>), E> {
     let coverage = if evidence.complete {
@@ -42,6 +43,21 @@ pub(super) fn project_with_fixtures<E>(
         let Some(airing_interval) = Interval::new(airing.from, airing.to) else {
             continue;
         };
+        // Explicit paused leagues can otherwise fall through to a generic guide event.
+        let paused = |label| matches!(label, directory::GuideLeague::Competition(league) if !league_enabled(league.key));
+        let paused_title = |text: &str| {
+            let folded = directory::fold_matchup(text);
+            let title = directory::strip_title_markers(&folded);
+            let title = directory::strip_new_league_prefix(title);
+            directory::title_league(title).is_some_and(|(league, _)| paused(league))
+        };
+        let category = iptv_search::fold(&airing.category);
+        if paused_title(&airing.title)
+            || airing.sub_title.as_deref().is_some_and(paused_title)
+            || directory::category_league(&category).is_some_and(paused)
+        {
+            continue;
+        }
         let local = from_guide(&airing, airing_interval, now);
         let local_event = local.as_ref().map(|(event, _)| event.key.clone());
         let found = retrieval.find(
@@ -99,6 +115,9 @@ pub(super) fn project_with_fixtures<E>(
                 (event, kind, None)
             }
         };
+        if !league_enabled(&event.league.0) {
+            continue;
+        }
         if snapshot.options.len() >= MAX_DISCOVERY {
             snapshot.coverage = GuideCoverage::Unknown;
             break;
@@ -143,6 +162,9 @@ pub(super) fn project_with_fixtures<E>(
         let Some(listing) = directory::channel_listing(&channel.name) else {
             continue;
         };
+        if !league_enabled(&listing.league.0) {
+            continue;
+        }
         if snapshot.options.len() >= MAX_DISCOVERY {
             snapshot.coverage = GuideCoverage::Unknown;
             break;

@@ -99,7 +99,10 @@ pub(super) fn pending_automatic_approvals(
 }
 
 pub(super) fn project(snapshot: &mut SportsSnapshot, fixtures: fixtures::Observations, now: i64) {
-    use fixtures::FixtureCoverage::{Complete, Partial};
+    use fixtures::{
+        FixtureCoverage::{Complete, Partial, Stale},
+        TeamLogoObservation,
+    };
 
     snapshot.fixture_coverage = fixtures.summary();
     snapshot.complete_fixture_leagues = fixtures
@@ -224,10 +227,13 @@ pub(super) fn project(snapshot: &mut SportsSnapshot, fixtures: fixtures::Observa
         .collect();
     for record in fixtures.records {
         let fixture_event = &record.event;
-        let artwork_current = matches!(
-            fixtures.coverage.get(&fixture_event.league),
-            Some(Complete | Partial)
-        );
+        let artwork_observation = match fixtures.coverage.get(&fixture_event.league) {
+            Some(Complete | Partial) if !fixtures.retained_artwork.contains(&record.identity) => {
+                Some(TeamLogoObservation::Current)
+            }
+            Some(Complete | Partial | Stale) => Some(TeamLogoObservation::Retained),
+            _ => None,
+        };
         let canonical = links
             .canonical(&fixture_event.key)
             .unwrap_or(&fixture_event.key);
@@ -240,8 +246,13 @@ pub(super) fn project(snapshot: &mut SportsSnapshot, fixtures: fixtures::Observa
                 published_mappings.get(&(record.identity.clone(), canonical.clone()))
             {
                 local.scores = scores_in_display_order(&record, mapping, &local.participants);
-                if artwork_current {
-                    publish_team_logos(&mut snapshot.team_logos, &record, Some(mapping));
+                if let Some(observation) = artwork_observation {
+                    publish_team_logos(
+                        &mut snapshot.team_logos,
+                        &record,
+                        Some(mapping),
+                        observation,
+                    );
                 }
                 snapshot.fixture_events.insert(canonical.clone());
                 snapshot
@@ -254,8 +265,8 @@ pub(super) fn project(snapshot: &mut SportsSnapshot, fixtures: fixtures::Observa
                     ));
             }
         } else {
-            if artwork_current {
-                publish_team_logos(&mut snapshot.team_logos, &record, None);
+            if let Some(observation) = artwork_observation {
+                publish_team_logos(&mut snapshot.team_logos, &record, None, observation);
             }
             if let Some(label) = record.event_label {
                 let mut words =
@@ -319,6 +330,7 @@ fn publish_team_logos(
     catalog: &mut std::collections::HashMap<TeamKey, Vec<fixtures::TeamLogo>>,
     fixture: &fixtures::FixtureRecord,
     mapping: Option<&TeamMapping<'_>>,
+    observation: fixtures::TeamLogoObservation,
 ) {
     use fixtures::{TeamLogo, TeamLogoSource};
 
@@ -347,17 +359,35 @@ fn publish_team_logos(
             } else {
                 &candidate.team
             };
-            let mut candidate = candidate.clone();
-            candidate.team = display_key.clone();
-            let Some(logo) = TeamLogo::new(&fixture.identity.provider, candidate, source) else {
+            // A verified link changes where art is displayed. The asset key
+            // stays with the provider team when that link expires.
+            let Some(logo) = TeamLogo::new(
+                &fixture.identity.provider,
+                candidate.clone(),
+                source,
+                observation,
+            ) else {
                 continue;
             };
             let marks = catalog.entry(display_key.clone()).or_default();
+            if let Some(existing) = marks.iter_mut().find(|candidate| {
+                candidate.source() == source && candidate.cache_identity() == logo.cache_identity()
+            }) {
+                if logo.has_current_metadata() {
+                    *existing = logo;
+                }
+                continue;
+            }
             if marks.iter().filter(|logo| logo.source() == source).count()
                 < MAX_CANDIDATES_PER_SOURCE
-                && !marks.contains(&logo)
             {
                 marks.push(logo);
+            } else if logo.has_current_metadata()
+                && let Some(retained) = marks.iter_mut().rev().find(|candidate| {
+                    candidate.source() == source && !candidate.has_current_metadata()
+                })
+            {
+                *retained = logo;
             }
         }
     }

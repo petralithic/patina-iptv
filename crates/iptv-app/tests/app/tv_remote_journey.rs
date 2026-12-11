@@ -1463,6 +1463,83 @@ fn a_held_strip_or_details_key_does_nothing_more_until_released() {
     persistent(app, &lifetime, player);
 }
 
+#[test]
+fn held_info_closing_details_does_not_zap() {
+    const DETAILS: &str = "id:description-scroll >> text:/\\S/";
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, _) = tv(home, |settings| {
+        settings
+            .set(
+                keys::KEY_OVERRIDES.as_str(),
+                Value::KeyBindings(vec![
+                    KeyBinding::new(Some("player"), "info", PressKind::Short, "channel_up"),
+                    KeyBinding::new(Some("player"), "record", PressKind::Short, "show_details"),
+                ]),
+            )
+            .unwrap();
+    });
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+    step(app.remote_tap(RemoteKey::Record));
+    step(app.wait_for(DETAILS));
+    let zaps = logged("action=Some(ChannelUp)");
+    hold(app, RemoteKey::Info, 700, true);
+    step(app.wait_for_gone(DETAILS, Duration::from_secs(2)));
+    assert_eq!(logged("action=Some(ChannelUp)"), zaps);
+}
+
+#[test]
+fn long_back_closing_details_guards_release_after_timeout() {
+    const DETAILS: &str = "id:description-scroll >> text:/\\S/";
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, _) = tv(home, |settings| {
+        settings
+            .set(
+                keys::KEY_OVERRIDES.as_str(),
+                Value::KeyBindings(vec![
+                    KeyBinding::new(Some("player"), "back", PressKind::Long, "show_details"),
+                    KeyBinding::new(Some("player"), "record", PressKind::Short, "show_details"),
+                ]),
+            )
+            .unwrap();
+    });
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+    for repeats in [true, false] {
+        step(app.remote_tap(RemoteKey::Record));
+        step(app.wait_for(DETAILS));
+        if repeats {
+            step(app.remote_phase_timed(RemoteKey::Back, KeyPhase::Down, 1_000));
+            step(app.run_for(Duration::from_millis(450)));
+            step(app.remote_phase_timed(RemoteKey::Back, KeyPhase::Repeat, 1_450));
+        } else {
+            step(app.remote_phase(RemoteKey::Back, KeyPhase::Down));
+            step(app.run_for(Duration::from_millis(700)));
+        }
+        step(app.wait_for_gone(DETAILS, Duration::from_secs(2)));
+        step(app.run_for(Duration::from_secs(6)));
+        let before = logged("released after a long back; no step back");
+        if repeats {
+            step(app.remote_phase_timed(RemoteKey::Back, KeyPhase::Up, 7_450));
+        } else {
+            step(app.remote_phase(RemoteKey::Back, KeyPhase::Up));
+        }
+        step(app.back());
+        assert_eq!(
+            logged("released after a long back; no step back"),
+            before + 1
+        );
+    }
+    let before = logged("released after a long back; no step back");
+    step(app.remote_blur());
+    step(app.back());
+    assert_eq!(
+        logged("released after a long back; no step back"),
+        before,
+        "a released key must not arm the guard again on blur"
+    );
+}
+
 /// Over the info card Info showed, Hold OK opens the play bar, as it does
 /// over the play bar: the strip is for the video alone (#770).
 #[test]

@@ -114,7 +114,7 @@ fn reversed_local_feeds_keep_scores_bound_to_team_identity() {
         .unwrap()
         .row
     };
-    let projected = |alternate_review| {
+    let projected = |alternate_review, coverage| {
         let mut snapshot = SportsSnapshot {
             events: vec![shown.clone()],
             options: vec![primary.clone(), alternate.clone()],
@@ -130,7 +130,7 @@ fn reversed_local_feeds_keep_scores_bound_to_team_identity() {
                 LeagueKey("generated-league".into()),
                 fixtures::FixtureSnapshot {
                     records: vec![fixture.clone()],
-                    coverage: fixtures::FixtureCoverage::Complete,
+                    coverage,
                     observed_at: Some(11_000),
                 },
             )]),
@@ -139,7 +139,10 @@ fn reversed_local_feeds_keep_scores_bound_to_team_identity() {
         snapshot
     };
 
-    let accepted = projected(["fixture-b", "fixture-a"]);
+    let accepted = projected(
+        ["fixture-b", "fixture-a"],
+        fixtures::FixtureCoverage::Complete,
+    );
     assert_eq!(accepted.events.len(), 1);
     assert_eq!(accepted.events[0].key, shown.key);
     assert_eq!(accepted.events[0].scores, Some([23, 17]));
@@ -156,7 +159,26 @@ fn reversed_local_feeds_keep_scores_bound_to_team_identity() {
         0
     );
 
-    let contradictory = projected(["fixture-a", "fixture-b"]);
+    #[cfg(feature = "native")]
+    {
+        let stale = projected(["fixture-b", "fixture-a"], fixtures::FixtureCoverage::Stale);
+        let current = accepted
+            .team_logos(&TeamKey("local-a".into()), true)
+            .next()
+            .unwrap();
+        let retained = stale
+            .team_logos(&TeamKey("fixture-a".into()), true)
+            .next()
+            .unwrap();
+        assert!(current.has_current_metadata());
+        assert!(!retained.has_current_metadata());
+        fixtures::assert_retained_logo_cache_reuse(current, retained);
+    }
+
+    let contradictory = projected(
+        ["fixture-a", "fixture-b"],
+        fixtures::FixtureCoverage::Complete,
+    );
     assert_eq!(contradictory.events.len(), 2);
     let local = contradictory
         .events
@@ -178,9 +200,12 @@ fn reversed_local_feeds_keep_scores_bound_to_team_identity() {
     );
 }
 
-#[test]
-fn team_artwork_prefers_the_scoreboard_and_usable_variants_across_records() {
-    let fixture = |event: &str, logos, directory_logos| fixtures::FixtureRecord {
+fn artwork_fixture(
+    event: &str,
+    logos: Vec<fixtures::LogoCandidate>,
+    directory_logos: Vec<fixtures::LogoCandidate>,
+) -> fixtures::FixtureRecord {
+    fixtures::FixtureRecord {
         identity: FixtureRef {
             provider: "generated-provider".into(),
             sport: "generated-sport".into(),
@@ -197,8 +222,12 @@ fn team_artwork_prefers_the_scoreboard_and_usable_variants_across_records() {
         broadcasts: Vec::new(),
         logos,
         directory_logos,
-    };
-    let earlier = fixture(
+    }
+}
+
+#[test]
+fn team_artwork_prefers_the_scoreboard_and_usable_variants_across_records() {
+    let earlier = artwork_fixture(
         "generated-earlier",
         vec![logo("wrong-team", "wrong.png", None)],
         vec![
@@ -207,7 +236,7 @@ fn team_artwork_prefers_the_scoreboard_and_usable_variants_across_records() {
             logo("local-a", "directory.png", None),
         ],
     );
-    let later = fixture(
+    let later = artwork_fixture(
         "generated-later",
         vec![
             logo("local-a", "score-light.png", Some("light")),
@@ -233,7 +262,7 @@ fn team_artwork_prefers_the_scoreboard_and_usable_variants_across_records() {
     let paths = |dark| {
         snapshot
             .team_logos(&TeamKey("local-a".into()), dark)
-            .map(|logo| logo.location().1.rsplit('/').next().unwrap())
+            .map(|logo| logo.cache_identity().1.href.rsplit('/').next().unwrap())
             .collect::<Vec<_>>()
     };
     assert_eq!(
@@ -255,21 +284,102 @@ fn team_artwork_prefers_the_scoreboard_and_usable_variants_across_records() {
             .count(),
         0
     );
+    let stale_records = [earlier, later];
     let mut stale = SportsSnapshot::default();
     project(
         &mut stale,
         fixtures::Observations::collect([(
             LeagueKey("generated-league".into()),
             fixtures::FixtureSnapshot {
-                records: vec![earlier, later],
+                records: stale_records.to_vec(),
                 coverage: fixtures::FixtureCoverage::Stale,
                 observed_at: Some(11_000),
             },
         )]),
         12_000,
     );
+    let retained_paths = stale
+        .team_logos(&TeamKey("local-a".into()), true)
+        .map(|logo| {
+            assert!(!logo.has_current_metadata());
+            logo.cache_identity().1.href.rsplit('/').next().unwrap()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(retained_paths, paths(true));
+
+    let mut current = artwork_fixture(
+        "generated-current",
+        Vec::new(),
+        vec![
+            logo("local-a", "score-dark.png", None),
+            logo("local-a", "score-neutral.png", None),
+        ],
+    );
+    let current_league = LeagueKey("generated-current-league".into());
+    current.event.league = current_league.clone();
+    current.identity.league = current_league.0.clone();
+    let mut mixed = SportsSnapshot::default();
+    project(
+        &mut mixed,
+        fixtures::Observations::collect([
+            (
+                LeagueKey("generated-league".into()),
+                fixtures::FixtureSnapshot {
+                    records: stale_records.into(),
+                    coverage: fixtures::FixtureCoverage::Stale,
+                    observed_at: Some(11_000),
+                },
+            ),
+            (
+                current_league,
+                fixtures::FixtureSnapshot {
+                    records: vec![current],
+                    coverage: fixtures::FixtureCoverage::Complete,
+                    observed_at: Some(12_000),
+                },
+            ),
+        ]),
+        12_000,
+    );
+    let observations = |file: &str, dark| {
+        mixed
+            .team_logos(&TeamKey("local-a".into()), dark)
+            .filter(|logo| logo.cache_identity().1.href.ends_with(file))
+            .map(fixtures::TeamLogo::has_current_metadata)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(observations("/score-dark.png", true), [false, true]);
+    assert_eq!(observations("/score-dark.png", false), [true]);
+    assert_eq!(observations("/score-neutral.png", true), [true]);
+}
+
+#[test]
+fn reobserving_a_retained_logo_at_capacity_preserves_other_fallbacks() {
+    use fixtures::TeamLogoObservation::{Current, Retained};
+
+    let candidates = (0..12)
+        .map(|index| logo("local-a", &format!("generated-{index}.png"), None))
+        .collect();
+    let retained = artwork_fixture("generated-retained", candidates, Vec::new());
+    let current = artwork_fixture(
+        "generated-current",
+        vec![retained.logos[0].clone()],
+        Vec::new(),
+    );
+    let mut snapshot = SportsSnapshot::default();
+    publish_team_logos(&mut snapshot.team_logos, &retained, None, Retained);
+    publish_team_logos(&mut snapshot.team_logos, &current, None, Current);
+
+    let selected = snapshot
+        .team_logos(&TeamKey("local-a".into()), true)
+        .collect::<Vec<_>>();
+    assert_eq!(selected.len(), 12);
     assert_eq!(
-        stale.team_logos(&TeamKey("local-a".into()), true).count(),
-        0
+        selected
+            .iter()
+            .filter(|logo| logo.has_current_metadata())
+            .map(|logo| logo.cache_identity().1.href.rsplit('/').next().unwrap())
+            .collect::<Vec<_>>(),
+        ["generated-0.png"]
     );
 }

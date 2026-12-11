@@ -49,6 +49,7 @@ enum State {
     SportsGuide,
     SportsLogos,
     SportsLargeText,
+    SportsScores,
     SettingsGeneral,
     SettingsSports,
     SettingsFontSize,
@@ -70,6 +71,7 @@ const STATES: &[(&str, State)] = &[
     ("guide-assign-filtered", State::GuideFiltered),
     ("sports-guide", State::SportsGuide),
     ("sports-guide-logos", State::SportsLogos),
+    ("sports-guide-scores", State::SportsScores),
     ("sports-guide-large-text", State::SportsLargeText),
     ("settings-general", State::SettingsGeneral),
     ("settings-sports", State::SettingsSports),
@@ -147,7 +149,7 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
     let input = if idiom() == nsh_core::platform::Idiom::Tv
         || matches!(
             state,
-            State::SportsGuide | State::SportsLogos | State::SportsLargeText
+            State::SportsGuide | State::SportsLogos | State::SportsLargeText | State::SportsScores
         ) {
         Input::Keys
     } else {
@@ -171,10 +173,16 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
                 State::GuideMatched | State::GuideNoData | State::GuideFiltered => {
                     mount_guide(state, kit, touch).into_element()
                 }
-                State::SportsGuide | State::SportsLogos | State::SportsLargeText => {
-                    sports_page::mount(kit, touch, matches!(state, State::SportsLogos))
-                        .into_element()
-                }
+                State::SportsGuide
+                | State::SportsLogos
+                | State::SportsLargeText
+                | State::SportsScores => sports_page::mount(
+                    kit,
+                    touch,
+                    matches!(state, State::SportsLogos),
+                    matches!(state, State::SportsScores),
+                )
+                .into_element(),
                 State::SettingsGeneral
                 | State::SettingsSports
                 | State::SettingsFontSize

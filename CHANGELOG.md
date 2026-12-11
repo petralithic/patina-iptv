@@ -38,6 +38,9 @@ is below 1.0, a minor release may change behavior.
 - Sports can match games listed in a TV guide subtitle, even when the title only names the sport.
 - Sports recognizes men's and women's markers in college basketball guide listings.
 - Tapping a guide row during a channel list refresh no longer plays another channel.
+- Held remote keys no longer change channels or navigate back after closing program details.
+- The remote editor shows TV-only bindings as defaults on other devices.
+
 - On Linux and Windows, Patina no longer sometimes crashes as it quits.
 - Turning the only playlist back on in Settings restores its channels in the guide.
 - With **Channel numbers** turned off, channel numbers no longer appear in the
