@@ -315,12 +315,17 @@ def _changelog_section(changelog, heading):
     return "\n".join(lines).strip()
 
 
-def summary(changelog, version):
-    """The plain text of CHANGELOG.md's section for `version`, at most
-    SUMMARY_LIMIT characters. Markdown links keep their text only."""
+def summary(changelog, version, required=False):
+    """The plain text of CHANGELOG.md's exact section for `version`, at most
+    SUMMARY_LIMIT characters. Markdown links keep their text only; HTML
+    comments (the release-notes citations and skip records) are dropped.
+    A beta needs its own section too: `## [Unreleased]` is never used. With
+    `required`, a missing or empty section is an error."""
     text = _changelog_section(changelog, version)
-    if not text and "-beta." in version:
-        text = _changelog_section(changelog, "Unreleased")
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    text = "\n".join(line.rstrip() for line in text.splitlines()).strip()
+    if required and not text:
+        raise ValueError(f"CHANGELOG.md has no nonempty [{version}] section")
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"^#{3,6}\s*", "", text, flags=re.M)
     text = re.sub(r"^(\s*)[-*]\s+", r"\1• ", text, flags=re.M)

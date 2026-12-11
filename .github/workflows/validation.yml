@@ -146,6 +146,19 @@ jobs:
           filter: blob:none
       - name: Test tier selection and failure propagation
         run: python3 tools/ci/test-validation-plan.py
+      # Only a release-prep PR (a release/* branch of this repository) edits
+      # CHANGELOG.md, and it must cover every PR merged since the last tag
+      # (docs/release.md, Release notes). Git only: no token, no build.
+      - name: Keep CHANGELOG.md to release-prep pull requests
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+          SAME_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: >-
+          python3 tools/ci/changelog-sources.py guard --base "$BASE_SHA" --head "$HEAD_SHA"
+          --branch "$HEAD_REF" --same-repository "$SAME_REPOSITORY"
       - name: Lint workflow definitions
         if: needs.plan.outputs.actionlint == 'true'
         timeout-minutes: 3

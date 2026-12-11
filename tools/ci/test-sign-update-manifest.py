@@ -289,6 +289,18 @@ class Records(unittest.TestCase):
         self.assertEqual(manifest.summary(changelog, "9.8.7"),
                          "Fixed\n\n• Playback starts sooner (#1).\n• Uses less memory.")
         self.assertEqual(manifest.summary(changelog, "9.9.9"), "")
+        # A beta never falls back to [Unreleased]; required makes that an error.
+        beta = "## [Unreleased]\n\n- Not yet.\n\n## [9.8.6]\n\n- Older.\n"
+        self.assertEqual(manifest.summary(beta, "9.8.7-beta.1"), "")
+        with self.assertRaisesRegex(ValueError, r"\[9\.8\.7-beta\.1\]"):
+            manifest.summary(beta, "9.8.7-beta.1", required=True)
+        # Citations and skip records are HTML comments: never in the summary.
+        cited = ("## [9.8.7-beta.1] - 2026-12-01\n\n### Fixed\n\n- Playback starts sooner. <!-- #12 #13 -->\n"
+                 "- Uses less\n  memory. <!-- #14 -->\n\n<!-- skipped:\n#15 tests only\n#16 CI only\n-->\n")
+        self.assertEqual(manifest.summary(cited, "9.8.7-beta.1", required=True),
+                         "Fixed\n\n• Playback starts sooner.\n• Uses less\n  memory.")
+        with self.assertRaises(ValueError):
+            manifest.summary("## [9.8.7-beta.1]\n\n<!-- skipped:\n#15 tests only\n-->\n", "9.8.7-beta.1", required=True)
         long = "## [9.8.7]\n\n" + "- word " * 200
         text = manifest.summary(long, "9.8.7")
         self.assertLessEqual(len(text), manifest.SUMMARY_LIMIT)
@@ -354,6 +366,12 @@ class Workflow(unittest.TestCase):
         # A signature without a committed key is a mistake, not a release.
         (self.work / "manifest/update.json.minisig").write_text("synthetic")
         self.assertNotEqual(self.adopt().returncode, 0)
+
+    def test_a_release_without_its_own_changelog_section_is_refused(self):
+        self.changelog.write_text("## [Unreleased]\n\n- Synthetic change.\n")
+        result = self.stage()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("[9.8.7]", result.stderr)
 
     def test_a_committed_key_or_a_rehearsal_signs(self):
         self.list_key()

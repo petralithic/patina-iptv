@@ -81,7 +81,9 @@ def signed_states(directory):
 def stage(arguments):
     released = arguments.released or datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     tag = release_tag(arguments.tag)
-    text = manifest.summary(Path(arguments.changelog).read_text(), tag.removeprefix("v"))
+    # A rehearsal packages an unreleased version, which may have no section yet.
+    text = manifest.summary(Path(arguments.changelog).read_text(), tag.removeprefix("v"),
+                            required=os.environ.get("REHEARSAL") != "true")
     value = manifest.manifest(Path(arguments.dist), arguments.repository, tag, arguments.commit,
                               signed_states(arguments.signing), released, text)
     out = Path(arguments.out)

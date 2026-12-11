@@ -39,7 +39,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: ${{ inputs.promote_tag && '0' || '1' }}
+          # A tag push reads the history since the previous tag for the
+          # release-notes coverage check; a promotion reads its tag's commit.
+          fetch-depth: ${{ (inputs.promote_tag || github.event_name == 'push') && '0' || '1' }}
       # Refuses, before anything is built: a manual run outside master that is
       # not a rehearsal, and a rehearsal of anything but Android and desktop
       # (iOS cannot be signed without release credentials).
@@ -52,6 +54,11 @@ jobs:
           PROMOTE_TAG: ${{ inputs.promote_tag }}
           VALIDATION_RUN: ${{ inputs.validation_run }}
         run: python3 tools/ci/release-plan.py
+      # Every PR merged since the previous tag has an entry or a skip record
+      # in this version's section (docs/release.md, Release notes).
+      - name: Require release notes covering every merged pull request
+        if: github.event_name == 'push'
+        run: python3 tools/ci/changelog-sources.py check
       # Packaging fetches only published native releases: stop here, naming
       # the pin, rather than deep in a build.
       - name: Require every native pin to be published
