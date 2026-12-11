@@ -22,6 +22,9 @@ is below 1.0, a minor release may change behavior.
 - **The guide opens on** setting (**Settings → Appearance → Categories**,
   **All channels** by default). Choose **Favorites** to start on your favorite
   channels; without any favorites, the guide opens on All channels.
+- A Stalker portal can now be added with the box's serial number, for portals
+  that check it ("Serial Number mismatch"). It is under **Serial number, name
+  and guide link (optional)** in Add playlist.
 
 ### Changed
 
