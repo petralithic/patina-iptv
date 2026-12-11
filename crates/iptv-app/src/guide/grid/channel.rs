@@ -33,7 +33,7 @@ pub(super) fn cell(
     store: GuideStore,
     (kit, touch): (Kit, TouchHook),
     at: Position,
-    channel: Memo<Option<usize>>,
+    (channel, key): (Memo<Option<usize>>, Memo<Option<String>>),
     (column, size): (fn() -> f32, Scale),
     number_w: Memo<f32>,
     (editing, order_ready): (Memo<Option<bool>>, Memo<bool>),
@@ -67,6 +67,7 @@ pub(super) fn cell(
     // Only the resolved draft has rows that can be picked up and moved.
     let grips = move || order_ready.get() && crate::drag_editing();
     view()
+        .test_id("guide-channel")
         .accessible(true)
         .label(move || {
             (store.hooks().guide_data)();
@@ -134,9 +135,12 @@ pub(super) fn cell(
             }
             (store.hooks().forgo_preview)();
             let view = (store.hooks().list_view)();
+            let Some(row) = super::tapped_row(&view, key.get_untracked().as_deref()) else {
+                return;
+            };
             let now = store.focus_now_untracked();
             store.command(GuideCommand::Tap {
-                row: at.index(),
+                row,
                 minute: now,
                 view,
             });
