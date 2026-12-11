@@ -378,7 +378,7 @@ fn without_all_channels_a_resumed_channel_skips_a_group_that_filters_it_out() {
     to_guide(&mut app);
     lands_in(&mut app, "All channels", "Local C");
     window.release();
-    step(app.wait_for("role:grid[All channels] >> id:guide-row >> text:Refreshed channel"));
+    step(app.wait_for_import("role:grid[All channels] >> id:guide-row >> text:Refreshed channel"));
     assert!(
         channel_selected(&app, "Local C"),
         "{:?}",
