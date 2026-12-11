@@ -10,10 +10,10 @@ mod tests;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use super::fixture_links::FixtureLinkApproval;
-pub(super) use artwork::TeamLogoSource;
 pub use artwork::{
     ArtworkCache, ArtworkPolicy, ArtworkProbe, ArtworkVisibility, TeamLogo, VettedArtwork,
 };
+pub(super) use artwork::{TeamLogoObservation, TeamLogoSource};
 pub(crate) use cache::Cache;
 #[cfg(any(test, feature = "test-support"))]
 pub use scoreboard::{ProviderTeam, ScoreboardMock, parse_scoreboard, parse_teams};

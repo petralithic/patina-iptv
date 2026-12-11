@@ -267,8 +267,9 @@ fn team_artwork_prefers_the_scoreboard_and_usable_variants_across_records() {
         )]),
         12_000,
     );
-    assert_eq!(
-        stale.team_logos(&TeamKey("local-a".into()), true).count(),
-        0
-    );
+    let retained_paths = stale
+        .team_logos(&TeamKey("local-a".into()), true)
+        .map(|logo| logo.location().1.rsplit('/').next().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(retained_paths, paths(true));
 }

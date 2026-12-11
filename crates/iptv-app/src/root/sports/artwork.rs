@@ -78,23 +78,24 @@ impl Artwork {
         });
         let artwork = Rc::clone(self);
         effect(move || {
-            shown.set(None);
-            if !artwork.visible.get() {
-                return;
-            }
-            let mut logos = logos.get();
-            let Some(cache) = artwork.cache.get() else {
+            let visible = artwork.visible.get();
+            let Some(cache) = artwork.cache.get().filter(|_| visible) else {
+                shown.set(None);
                 return;
             };
+            let mut logos = logos.get();
             let now = crate::kit::clock::wall_unix();
-            if let Some((priority, image)) = logos
+            let cached = logos
                 .iter()
                 .enumerate()
-                .find_map(|(at, logo)| cache.cached_team_logo(logo, now).map(|image| (at, image)))
-            {
-                shown.set(Some(
-                    crate::kit::content_image::data_uri(image.bytes()).into(),
-                ));
+                .find_map(|(at, logo)| cache.cached_team_logo(logo, now).map(|image| (at, image)));
+            // Keep the image mounted when a refresh still refers to the same cached bytes.
+            shown.set(
+                cached
+                    .as_ref()
+                    .map(|(_, image)| crate::kit::content_image::data_uri(image.bytes()).into()),
+            );
+            if let Some((priority, _)) = cached {
                 logos.truncate(priority);
             }
             if logos.is_empty() {
