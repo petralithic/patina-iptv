@@ -1,7 +1,14 @@
 [CmdletBinding()]
 param([switch]$Check, [switch]$Release, [switch]$Run,
-      [ValidateSet("full", "native")][string]$Tier = "full")
+      [ValidateSet("full", "native")][string]$Tier = "full",
+      [ValidateSet("all", "core", "app")][string]$Part = "all")
 $ErrorActionPreference = 'Stop'
+if ($Part -ne 'all' -and (!$Check -or $Tier -ne 'native')) {
+    throw 'A check part requires -Check -Tier native.'
+}
+if ($Part -eq 'core' -and $Run) {
+    throw 'The core part does not build the app. Use -Part app with -Run.'
+}
 $root = Split-Path $PSScriptRoot -Parent
 Push-Location $root
 try {
@@ -41,12 +48,16 @@ try {
         # named libtest output as tools/check.sh. Platform extras stay here.
         & python "$PSScriptRoot/ci/pins.py" check-nsh
         if ($LASTEXITCODE -ne 0) { throw 'The NSH checkout is not at the commit in nsh.rev' }
-        & cargo test --locked --timings -p nsh-platform-windows --lib chrome::tests -- --format=pretty
-        if ($LASTEXITCODE -ne 0) { throw 'Windows pointer regression failed' }
+        if ($Part -ne 'app') {
+            & cargo test --locked --timings -p nsh-platform-windows --lib chrome::tests -- --format=pretty
+            if ($LASTEXITCODE -ne 0) { throw 'Windows pointer regression failed' }
+        }
         $checkArgs = @("$PSScriptRoot/ci/check-plan.py", 'run', '--tier', $Tier, '--host', 'windows')
+        if ($Part -ne 'all') { $checkArgs += @('--part', $Part) }
         if ($Release) { $checkArgs += '--release' }
         & python @checkArgs
         if ($LASTEXITCODE -ne 0) { throw 'Shared Rust validation failed' }
+        if ($Part -eq 'core') { return }
     }
     $buildArgs = @('build', '--locked', '--timings', '-p', 'iptv-app')
     if ($Release) { $buildArgs += '--release' }

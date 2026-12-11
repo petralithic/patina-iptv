@@ -123,7 +123,9 @@ class Workflows(unittest.TestCase):
         self.assertIn("name: app-scenario-timings-macos-${{ github.run_attempt }}", packages)
         # Every host/Windows/package check-plan runner wires IPTV_CI_FAILURE_SUMMARY and uploads an attempt-scoped artifact.
         self.assertIn("IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}\\patina-failure-summary.json", windows)
-        self.assertIn("name: failure-summary-windows-${{ github.run_attempt }}", windows)
+        suffix = "${{ matrix.part != 'all' && format('-{0}', matrix.part) || '' }}"
+        self.assertIn(f"name: failure-summary-windows{suffix}-${{{{ github.run_attempt }}}}", windows)
+        self.assertIn(f"name: rust-timings-windows{suffix}", windows)
         self.assertIn("IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}/patina-failure-summary.json", ci)
         self.assertIn(
             "name: failure-summary-${{ matrix.os }}${{ matrix.part && format('-{0}', matrix.part) || '' }}"
@@ -132,6 +134,16 @@ class Workflows(unittest.TestCase):
         )
         self.assertIn("IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}/patina-failure-summary.json", packages)
         self.assertIn("name: failure-summary-macos-package-${{ github.run_attempt }}", packages)
+
+    def test_windows_pull_requests_split_native_checks(self):
+        windows = (ROOT / ".github/workflows/windows.yml").read_text()
+        self.assertIn(
+            """fromJSON(github.event_name == 'pull_request' && inputs.tier == 'native' && '["core","app"]' || '["all"]')""",
+            windows,
+        )
+        self.assertIn("WINDOWS_CHECK_PART: ${{ matrix.part }}", windows)
+        self.assertIn("-Part $env:WINDOWS_CHECK_PART", windows)
+        self.assertIn("Verify Windows executable icon and generated runner lock\n        if: matrix.part != 'core'", windows)
 
     def test_diagnostic_and_timing_artifacts_are_attempt_scoped(self):
         def parse_yaml_scalar(raw: str) -> str:
