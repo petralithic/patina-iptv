@@ -11,5 +11,8 @@ license.workspace = true
 serde = { version = "1", features = ["derive"] }
 zeroize = "1.8"
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [lints]
 workspace = true
