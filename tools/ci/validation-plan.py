@@ -911,7 +911,7 @@ MACOS_HOST_JOB = "host / host-tests (macos-15)"
 DRAFT_REUSABLE = {
     "host-linux": ("host / host-tests (ubuntu-24.04, *", (LINUX_CORE_JOB, "host / host-tests (ubuntu-24.04, app)")),
     "macos-host": (MACOS_HOST_JOB, (MACOS_HOST_JOB,)),
-    "windows": ("windows / *", ("windows / windows",)),
+    "windows": ("windows / *", ("windows / windows (core)", "windows / windows (app)")),
     "android": ("android / *", ("android / android-check",)),
     "stress": ("stress / *", ("stress / memory",)),
     "ios": ("ios / *", ("ios / compile",)),

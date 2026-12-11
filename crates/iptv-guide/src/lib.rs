@@ -550,6 +550,31 @@ impl EpgSchedule {
     /// Checks a published listing against exact UTC evidence, without querying storage.
     /// A lazy page or placeholder cannot verify a viewing action.
     pub fn has_airing(&self, channel: usize, from: UnixTime, to: UnixTime, title: &str) -> bool {
+        self.matches_airing(channel, from, to, title, |_| true)
+    }
+
+    /// Checks both the published title and subtitle for a viewing proof.
+    pub fn has_airing_with_subtitle(
+        &self,
+        channel: usize,
+        from: UnixTime,
+        to: UnixTime,
+        title: &str,
+        sub_title: Option<&str>,
+    ) -> bool {
+        self.matches_airing(channel, from, to, title, |published| {
+            published.filter(|value| !value.trim().is_empty()) == sub_title
+        })
+    }
+
+    fn matches_airing(
+        &self,
+        channel: usize,
+        from: UnixTime,
+        to: UnixTime,
+        title: &str,
+        subtitle_matches: impl FnOnce(Option<&str>) -> bool,
+    ) -> bool {
         let Some(key) = self.key(channel) else {
             return false;
         };
@@ -567,6 +592,7 @@ impl EpgSchedule {
                 program.start() == from_stored
                     && program.stop() == to_stored
                     && program.title() == title
+                    && subtitle_matches(program.sub_title())
             })
         })
         .unwrap_or(false)
