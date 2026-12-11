@@ -131,6 +131,21 @@ fn remote_skips_certified_gap_and_returns_to_the_same_game() {
 }
 
 #[test]
+fn selecting_a_future_team_keeps_its_game_in_view_after_details_close() {
+    let Some(_home) = isolated!() else { return };
+    let mut app = open(Idiom::Desktop);
+    step(app.press_key("right"));
+    let team = "id:sports-timeline >> role:button[Summit]";
+    step(app.wait_for(team));
+    step(app.press(team));
+    wait_text(&mut app, "sports-details-title", "Northport – Summit");
+
+    step(app.press("id:sports-details >> role:button[Back]"));
+    step(app.wait_for_gone("id:sports-details", Duration::from_secs(3)));
+    step(app.wait_for("id:sports-timeline >> role:cell[/Northport – Summit/]"));
+}
+
+#[test]
 fn scores_toggle_shows_scores_in_the_timeline_and_hides_them_again() {
     let Some(_home) = isolated!() else { return };
     let mut app = open(Idiom::Desktop);

@@ -102,11 +102,18 @@ impl SportsStore {
         if let Some(event) = live {
             focus.select(&row, event);
         } else {
-            focus.now(&[row], now);
+            focus.now(std::slice::from_ref(&row), now);
         }
         let event = focus.event.clone()?;
-        self.focus.set(focus);
-        self.request_pan(None);
+        let start = row
+            .events
+            .iter()
+            .find(|candidate| candidate.key == event)
+            .and_then(|candidate| candidate.interval.map(Interval::start));
+        batch(|| {
+            self.focus.set(focus);
+            self.request_pan(start);
+        });
         Some(event)
     }
 
