@@ -370,7 +370,12 @@ fn publish_team_logos(
                 continue;
             };
             let marks = catalog.entry(display_key.clone()).or_default();
-            if marks.contains(&logo) {
+            if let Some(existing) = marks.iter_mut().find(|candidate| {
+                candidate.source() == source && candidate.cache_identity() == logo.cache_identity()
+            }) {
+                if logo.has_current_metadata() {
+                    *existing = logo;
+                }
                 continue;
             }
             if marks.iter().filter(|logo| logo.source() == source).count()

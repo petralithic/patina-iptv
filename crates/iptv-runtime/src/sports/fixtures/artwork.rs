@@ -175,8 +175,8 @@ impl TeamLogo {
         )
     }
 
-    pub(in crate::sports) fn location(&self) -> (&str, &str) {
-        (&self.provider, &self.candidate.href)
+    pub(in crate::sports) fn cache_identity(&self) -> (&str, &LogoCandidate) {
+        (&self.provider, &self.candidate)
     }
 
     pub(in crate::sports) fn source(&self) -> TeamLogoSource {

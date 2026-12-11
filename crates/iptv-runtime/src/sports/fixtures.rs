@@ -104,7 +104,7 @@ pub enum Role {
 }
 
 /// A discovered logo reference. The host needs independent rights and transport policy to use it.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct LogoCandidate {
     /// Identity of the team with this suggested mark.
     pub team: TeamKey,
