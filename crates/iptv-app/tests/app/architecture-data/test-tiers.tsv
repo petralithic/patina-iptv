@@ -81,11 +81,14 @@ page	tests/app/page_states.rs	guide_assign_no_data_can_switch_to_automatic
 page	tests/app/page_states.rs	settings_font_size_updates_in_memory
 page	tests/app/page_states.rs	settings_general_can_open_appearance
 page	tests/app/page_states.rs	settings_history_can_cancel_confirmation
+page	tests/app/page_states.rs	sports_guide_details_opens_the_game_drawer_on_mount
+page	tests/app/page_states.rs	sports_guide_scores_displays_the_live_score_on_mount
 page	tests/app/page_states.rs	sync_import_shows_its_number_and_the_devices_nearby
 page	tests/app/page_states.rs	sync_share_shows_the_code_and_can_copy_it
 page	tests/app/page_states.rs	vod_empty_offers_a_refresh
 page	tests/app/page_states.rs	vod_error_can_recover
 page	tests/app/page_states.rs	vod_loaded_opens_title_details
+page	tests/app/page_states.rs	vod_sports_shows_the_sports_destination_and_movie_catalog
 page	tests/app/sports_ui.rs	group_and_team_menus_reorder_hide_and_restore_entries_by_identity
 page	tests/app/sports_ui.rs	hidden_scores_offer_start_over_before_preview
 page	tests/app/sports_ui.rs	portrait_details_scroll_with_back_in_view_and_keep_the_selected_game

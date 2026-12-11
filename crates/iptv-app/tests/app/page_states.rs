@@ -1,4 +1,4 @@
-//! VOD, Guide Assign, Settings, and Sync devices mounted independently of the shell.
+//! VOD, Sports, Guide Assign, Settings, and Sync devices mounted independently of the shell.
 
 use std::time::Duration;
 
@@ -24,7 +24,7 @@ fn open_at(state: &str, marker: &str, idiom: Idiom, width: f32, height: f32) -> 
     if idiom == Idiom::Tv {
         config.environment.os = Os::Android;
     }
-    let mut app = Headless::start(config).unwrap();
+    let mut app = Headless::start_controlled(config).unwrap();
     app.wait_for(marker).unwrap();
     app
 }
@@ -50,6 +50,13 @@ fn vod_loaded_opens_title_details() {
     app.wait_for("text:Play from beginning").unwrap();
     app.wait_for("text:A synthetic film for trying the title details view.")
         .unwrap();
+}
+
+#[test]
+fn vod_sports_shows_the_sports_destination_and_movie_catalog() {
+    let Some(_home) = isolated!() else { return };
+    let mut app = open("vod-sports", "id:vod-screen >> role:tab[Sports]");
+    app.wait_for(VOD_TITLE).unwrap();
 }
 
 #[test]
@@ -97,6 +104,24 @@ fn guide_assign_filter_keeps_only_matching_candidates() {
     assert_eq!(app.screen().count("text:Pilot Channel HD").unwrap(), 0);
     app.press("text:Spare Channel").unwrap();
     app.wait_for_gone(GUIDE_TITLE, GONE).unwrap();
+}
+
+#[test]
+fn sports_guide_scores_displays_the_live_score_on_mount() {
+    let Some(_home) = isolated!() else { return };
+    let mut app = open("sports-guide-scores", "id:sports-screen >> text:/68–64/");
+    app.wait_for("role:button[Hide scores]").unwrap();
+}
+
+#[test]
+fn sports_guide_details_opens_the_game_drawer_on_mount() {
+    let Some(_home) = isolated!() else { return };
+    let mut app = open(
+        "sports-guide-details",
+        "id:sports-details >> text:Northport – Lake City",
+    );
+    app.wait_for("id:sports-details >> role:button[Watch on Local feed 1]")
+        .unwrap();
 }
 
 #[test]
