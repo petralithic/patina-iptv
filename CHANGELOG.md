@@ -25,6 +25,15 @@ is below 1.0, a minor release may change behavior.
 
 ### Changed
 
+- Sports is available from the Movies and Shows sidebars when enabled. Its own
+  rail highlights Sports, and Right on Sports in the Live TV rail opens the hub.
+- Sports uses **Favorites** for saved teams and leagues. Use the context menus
+  to favorite, hide, or reorder leagues and team rows, and to restore hidden items.
+- Select a Sports team or live game to preview its best verified feed.
+  Use **More options** to choose another feed, or **Full screen** on the
+  preview to enlarge the current stream.
+- FIFA World Cup is temporarily omitted from Sports.
+
 - Sports finds the channel for many more games. It reads more ways guides
   write a game: the league before the teams, a dash or "@" between them, a
   ranking before a college team, or the teams named only in the description.
@@ -35,6 +44,9 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- **Show scores** displays available verified scores in the Sports timeline.
+  Sports keeps approved team logos available during fixture refreshes and
+  when you return to the hub in the same session.
 - Turning the only playlist back on in Settings restores its channels in the guide.
 - With **Channel numbers** turned off, channel numbers no longer appear in the
   channel list over the video, the banner and info card, the play bar,

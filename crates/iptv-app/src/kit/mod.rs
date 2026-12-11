@@ -15,6 +15,7 @@ pub mod layout;
 pub(crate) mod list_rows;
 pub(crate) mod listing_labels;
 pub(crate) mod mode;
+pub(crate) mod navigation_rail;
 pub(crate) mod organization_words;
 pub(crate) mod overlay;
 pub(crate) mod playback_words;

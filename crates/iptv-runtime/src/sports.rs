@@ -531,6 +531,27 @@ impl Runtime {
         }
     }
 
+    /// Reads the saved Sports group and team layout.
+    pub async fn sports_browse_preferences(
+        &self,
+    ) -> Result<iptv_core::sports::BrowsePreferences, Error> {
+        Ok(self
+            .services()
+            .call(|store| store.sports_browse_preferences())
+            .await?)
+    }
+
+    /// Persists the Sports group and team layout on the writer lane.
+    pub async fn save_sports_browse_preferences(
+        &self,
+        preferences: iptv_core::sports::BrowsePreferences,
+    ) -> Result<(), Error> {
+        Ok(self
+            .services()
+            .call(move |store| store.save_sports_browse_preferences(&preferences))
+            .await?)
+    }
+
     /// Reads saved Sports follows independently of the guide and fixture window.
     pub fn list_sports_follows(
         &self,

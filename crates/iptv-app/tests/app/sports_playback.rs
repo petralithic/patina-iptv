@@ -113,7 +113,7 @@ fn wait_open(app: &mut Headless, before: u64) {
 }
 
 #[test]
-fn portrait_touch_opens_game_details_and_only_explicit_watch_starts_playback() {
+fn portrait_tap_plays_a_game_and_more_options_leaves_the_preview_in_place() {
     fn here() {}
     let Some(home) = crate::isolated::run_with_env(
         std::any::type_name_of_val(&here),
@@ -133,13 +133,13 @@ fn portrait_touch_opens_game_details_and_only_explicit_watch_starts_playback() {
     step(app.press(entry));
     let game = "id:sports-agenda-events >> role:button[Northport – Lake City]";
     step(app.wait_for(game));
-    step(app.press(game));
+    step(app.press("role:button[More options for Northport – Lake City]"));
     wait_text(app, "sports-details-title", CURRENT_GAME);
     assert_eq!(iptv_app::main_tune_requests(), requests);
+    step(app.press("id:sports-details >> role:button[Back]"));
+    step(app.wait_for_gone("id:sports-details", WAIT));
 
-    let watch = "id:sports-details >> role:button[Watch on Local feed 1]";
-    step(app.wait_for(watch));
-    step(app.press(watch));
+    step(app.press(game));
     step(app.run_for(DELAY));
     wait_open(app, before);
     assert_eq!(iptv_app::main_tune_requests(), requests + 1);
@@ -232,7 +232,7 @@ fn watching_a_verified_airing_previews_then_promotes_and_back_restores_the_game(
     assert!(has_text(app.screen(), "sports-focused-event", CURRENT_GAME));
     assert_eq!(crate::vod_library::player(app), surface);
 
-    step(app.press_key("enter"));
+    step(app.press("id:sports-preview-fullscreen"));
     step(app.wait_for_gone("id:sports-screen", WAIT));
     assert_eq!(iptv_app::player_opens(0), sports);
     // Back dismisses the standard playing panel before returning to browse.
@@ -272,6 +272,15 @@ fn back_cancels_an_explicit_sports_choice_during_the_switch_delay() {
     assert_eq!(iptv_app::main_tune_requests(), requests);
     assert_eq!(iptv_app::player_opens(0), opens);
     assert!(iptv_app::player_has_source(0));
+
+    open_rail_item(app, "Sports");
+    wait_text(app, "sports-focused-event", CURRENT_GAME);
+    step(app.press_key("enter"));
+    step(app.press("id:sports-screen >> role:button[Game details]"));
+    wait_text(app, "sports-details-title", CURRENT_GAME);
+    step(app.run_for(DELAY));
+    assert_eq!(iptv_app::main_tune_requests(), requests);
+    assert_eq!(iptv_app::player_opens(0), opens);
 }
 
 #[test]
@@ -600,7 +609,7 @@ fn a_due_sports_reminder_opens_its_game_and_cancel_retires_the_notification() {
     let back = "id:sports-details >> role:button[Back]";
     step(app.press(back));
     step(app.wait_for_gone("id:sports-details-title", WAIT));
-    step(app.press("id:sports-agenda-events >> role:button[Northport – Lake City]"));
+    step(app.press("role:button[More options for Northport – Lake City]"));
     wait_text(app, "sports-details-title", CURRENT_GAME);
     step(app.press(back));
     step(app.wait_for_gone("id:sports-details-title", WAIT));
@@ -658,7 +667,7 @@ fn a_due_sports_reminder_opens_its_game_and_cancel_retires_the_notification() {
 }
 
 #[test]
-fn following_a_team_updates_the_following_group_and_persists_the_exact_team() {
+fn adding_a_team_to_favorites_updates_the_group_and_persists_the_exact_team() {
     use iptv_library::inspection::SportsPreference;
 
     fn here() {}
@@ -674,8 +683,8 @@ fn following_a_team_updates_the_following_group_and_persists_the_exact_team() {
     open_rail_item(app, "Sports");
     wait_text(app, "sports-focused-event", CURRENT_GAME);
     let details = "id:sports-screen >> role:button[Game details]";
-    let follow = "id:sports-details >> role:button[Follow Northport]";
-    let unfollow = "id:sports-details >> role:button[Unfollow Northport]";
+    let follow = "id:sports-details >> role:button[Add Northport to Favorites]";
+    let unfollow = "id:sports-details >> role:button[Remove Northport from Favorites]";
     step(app.press(details));
     step(app.press(follow));
     step(app.wait_for(unfollow));
@@ -690,10 +699,10 @@ fn following_a_team_updates_the_following_group_and_persists_the_exact_team() {
     let close = "id:sports-details >> role:button[Back]";
     step(app.press(close));
     step(app.wait_for_gone("id:sports-details-title", WAIT));
-    let following = "id:sports-groups >> role:tab[Following]";
+    let following = "id:sports-groups >> role:tab[Favorites]";
     step(app.press(following));
     step(
-        app.wait_until("the Following tab is selected", WAIT, |screen| {
+        app.wait_until("the Favorites tab is selected", WAIT, |screen| {
             screen
                 .accessibility_state(following)
                 .is_ok_and(|state| state.selected)
@@ -706,7 +715,7 @@ fn following_a_team_updates_the_following_group_and_persists_the_exact_team() {
     assert!(follows().is_empty());
     step(app.press(close));
     step(app.wait_for_gone("id:sports-details-title", WAIT));
-    wait_text(app, "sports-focused-event", "Following");
+    wait_text(app, "sports-focused-event", "Favorites");
 }
 
 #[test]
