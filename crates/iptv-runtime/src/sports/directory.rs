@@ -381,6 +381,25 @@ pub(super) fn parse(raw_title: &str, raw_category: &str, broadcast: Broadcast) -
         }
         league_and_body(unmarked.strip_prefix("new ")?, &category)
     })?;
+    let genders = [gender(raw_title, &title), gender(raw_category, &category)];
+    let title_label = title_league(unmarked).map(|(label, _)| label);
+    let category_label = category_league(&category);
+    let college = Some(GuideLeague::CollegeBasketball);
+    let college_listing = (title_label == college || category_label == college)
+        && [title_label, category_label]
+            .into_iter()
+            .flatten()
+            .all(|label| Some(label) == college);
+    let league = if league == OTHER && college_listing {
+        let mut cues = genders.into_iter().flatten();
+        match cues.next().filter(|first| cues.all(|cue| cue == *first)) {
+            Some(Gender::Women) => "ncaawb",
+            Some(Gender::Men) => "ncaab",
+            _ => OTHER,
+        }
+    } else {
+        league
+    };
     let kind = listing_kind(&title, &category, broadcast);
     let body = strip_title_markers(body);
     let identify_pair = |body: &str| {
@@ -391,7 +410,7 @@ pub(super) fn parse(raw_title: &str, raw_category: &str, broadcast: Broadcast) -
             (away.key != home.key).then_some([away, home])
         })
     };
-    let gender_conflict = [gender(raw_title, &title), gender(raw_category, &category)]
+    let gender_conflict = genders
         .into_iter()
         .flatten()
         .any(|hint| !hint.allows_league(league));
@@ -456,6 +475,24 @@ pub(super) fn listing_kind(title: &str, category: &str, broadcast: Broadcast) ->
     match airing_kind(category, Broadcast::Unknown) {
         kind @ (AiringKind::Replay | AiringKind::Studio | AiringKind::Placeholder) => kind,
         _ => airing_kind(title, broadcast),
+    }
+}
+
+pub(super) fn subtitle_exclusion(raw: &str) -> Option<AiringKind> {
+    let title = fold_matchup(raw);
+    // Subtitle text often names a tournament such as a classic. Treat
+    // only explicit broadcast markers as evidence of non-live coverage.
+    if has_word(&title, &["replay", "encore", "rebroadcast", "rerun"]) {
+        Some(AiringKind::Replay)
+    } else if has_word(
+        &title,
+        &["highlight", "highlights", "pregame", "postgame", "recap"],
+    ) {
+        Some(AiringKind::Studio)
+    } else if airing_kind(&title, Broadcast::Unknown) == AiringKind::Placeholder {
+        Some(AiringKind::Placeholder)
+    } else {
+        None
     }
 }
 
@@ -555,6 +592,19 @@ fn has_word(title: &str, words: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn college_basketball_guide_display_uses_explicit_gender() {
+        for (title, key) in [
+            ("NCAAB: Northport at Lake City", OTHER),
+            ("NCAAB: Northport at Lake City (W)", "ncaawb"),
+            ("NCAAB: Northport at Lake City (M)", "ncaab"),
+            ("NCAAB: Northport (W) at Lake City (M)", OTHER),
+        ] {
+            let listing = parse(title, "", Broadcast::Live).unwrap();
+            assert_eq!(listing.league.0, key);
+        }
+    }
 
     #[test]
     fn league_neutral_labels_need_a_unique_team_pair() {

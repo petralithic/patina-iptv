@@ -246,7 +246,11 @@ fn fixture_airing_kind(airing: &SportsAiring, names: NameEvidence) -> AiringKind
     let kind = directory::listing_kind(&title, &category, airing.broadcast);
     if is_placeholder(airing) {
         AiringKind::Placeholder
-    } else if let Some(excluded) = excluded_subtitle_kind(airing) {
+    } else if let Some(excluded) = airing
+        .sub_title
+        .as_deref()
+        .and_then(directory::subtitle_exclusion)
+    {
         excluded
     } else if matches!(kind, AiringKind::Unknown | AiringKind::FirstRun) {
         let multiple_games = |text: &str| text.contains(['•', '∙', '·']);
@@ -263,18 +267,13 @@ fn fixture_airing_kind(airing: &SportsAiring, names: NameEvidence) -> AiringKind
     }
 }
 
-fn excluded_subtitle_kind(airing: &SportsAiring) -> Option<AiringKind> {
-    let subtitle = directory::fold_matchup(airing.sub_title.as_deref()?);
-    let kind = directory::listing_kind(&subtitle, "", iptv_epg::Broadcast::Unknown);
-    matches!(
-        kind,
-        AiringKind::Replay | AiringKind::Studio | AiringKind::Placeholder
-    )
-    .then_some(kind)
-}
-
 fn from_guide(airing: &SportsAiring, interval: Interval, now: i64) -> Option<(Event, AiringKind)> {
-    if excluded_subtitle_kind(airing).is_some() {
+    if airing
+        .sub_title
+        .as_deref()
+        .and_then(directory::subtitle_exclusion)
+        .is_some()
+    {
         return None;
     }
     let listing = directory::parse(&airing.title, &airing.category, airing.broadcast)?;

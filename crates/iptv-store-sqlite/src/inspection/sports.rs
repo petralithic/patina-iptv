@@ -73,7 +73,8 @@ impl Store {
         let program_query = format!(
             "SELECT p.start, p.stop, substr(p.title,1,?6), substr(p.category,1,?6),
                     p.flags, length(p.title), p.channel_id,
-                    CASE WHEN length(CAST(p.sub_title AS BLOB))<=?6 THEN p.sub_title END
+                    CASE WHEN length(CAST(p.sub_title AS BLOB))<=?6 THEN p.sub_title END,
+                    COALESCE(length(CAST(p.sub_title AS BLOB)), 0)>?6
              FROM epg_bindings b JOIN epg_programs p ON p.channel_id=b.epg_channel_id
              WHERE b.source_id=?1 AND b.channel_key=?4 AND p.stop>?2 AND p.start<?3
                AND {}
@@ -517,7 +518,9 @@ impl Collect<'_> {
             let explicit_end = flags & PROGRAM_EXPLICIT_END != 0;
             let broadcast = program_broadcast(flags);
             let length = row.get::<_, i64>(5)?;
+            let oversized_subtitle = row.get::<_, bool>(8)?;
             self.output.complete &= explicit_end
+                && !oversized_subtitle
                 && from <= cursor
                 && to > from
                 && usable_title(&title, &selected.name)
@@ -531,6 +534,11 @@ impl Collect<'_> {
                 continue;
             }
             listed |= !title.trim().is_empty();
+            // An unread subtitle could contradict the title or mark a
+            // replay. It cannot provide evidence for this airing.
+            if oversized_subtitle {
+                continue;
+            }
             let sub_title: Option<String> = row.get(7)?;
             let sub_title = sub_title.filter(|value| !value.trim().is_empty());
             let description =

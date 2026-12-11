@@ -43,7 +43,7 @@ punctuation-curly-apostrophe	confirmed	ordinary	championship	D'Arlen Town	Cinder
 native-spelling	confirmed	ordinary	bundesliga	Maerensbruck	Cinder Bay	Generated Grammar Feed	Maerensbrück vs Cinder Bay		0	live	-
 numeric-team-name	confirmed	ordinary	bundesliga	Bracken 04	Cinder Bay	Generated Grammar Feed	Bracken 04 vs Cinder Bay		0	live	-
 ranked-college-hash	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	College Football: #7 Bracken State at #19 Cinder Bay		0	live	-
-ranked-college-bare	confirmed	ordinary	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB 044: 7 Bracken State @ 19 Cinder Bay		0	live	-
+ranked-college-bare	confirmed	ordinary	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAM 044: 7 Bracken State @ 19 Cinder Bay		0	live	-
 ranked-college-parens	confirmed	ordinary	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	(7) Bracken State vs (19) Cinder Bay		0	live	-
 college-postseason-round	confirmed	ordinary	ncaaf	Bracken State	Cinder Bay	Generated Grammar Feed	Bracken State at Cinder Bay (First Round)		0	live	-
 nfl-daypart-before-teams	confirmed	ordinary	nfl	Bracken State	Cinder Bay	Generated Grammar Feed	NFL | 07 - SNF 5:47pm Bracken State at Cinder Bay		0	live	-
@@ -94,6 +94,8 @@ gender-localized-femenina	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay
 gender-with-broadcast-parenthetical	confirmed	other-gender	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State (W) at Cinder Bay (4K)		0	live	-
 gender-umbrella-no-marker	abstain	other-gender	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAA Basketball: Bracken State vs Cinder Bay		0	live	-
 gender-ncaab-no-marker	abstain	other-gender	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State vs Cinder Bay		0	live	-
+gender-unmarked-only-ncaab	abstain	ordinary	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State vs Cinder Bay		0	live	-
+gender-unmarked-only-ncaawb	abstain	ordinary	ncaawb	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State vs Cinder Bay		0	live	-
 gender-disagree-within-title	abstain	other-gender	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State (M) at Cinder Bay (F)		0	live	-
 gender-explicit-men-conflicts	abstain	other-gender	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAM: Bracken State vs Cinder Bay (W)		0	live	-
 gender-w-mens-only	abstain	ordinary	ncaab	Bracken State	Cinder Bay	Generated Grammar Feed	NCAAB: Bracken State vs Cinder Bay (W)		0	live	-

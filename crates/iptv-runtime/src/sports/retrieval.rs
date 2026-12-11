@@ -154,8 +154,8 @@ impl<'a> Retrieval<'a> {
                     .0
                     .is_empty()
                 || self.has_near_kickoff(start)
-                    && matchup_subtitle(sub_title).is_some_and(|subtitle| {
-                        self.paired_games(&subtitle)
+                    && sub_title.is_some_and(|subtitle| {
+                        self.paired_games(&Matchup::new(subtitle, ""))
                             .iter()
                             .any(|game| game.near(start))
                     }))
@@ -170,7 +170,10 @@ impl<'a> Retrieval<'a> {
     ) -> bool {
         if !self.has_near_kickoff(start)
             || !has_matchup_delimiter(title)
-            || matchup_subtitle(sub_title).is_some()
+            || sub_title.is_some_and(|subtitle| {
+                has_matchup_delimiter(subtitle)
+                    && !self.paired_games(&Matchup::new(subtitle, "")).is_empty()
+            })
         {
             return false;
         }
@@ -188,66 +191,82 @@ impl<'a> Retrieval<'a> {
         description: Option<&str>,
         start: i64,
     ) -> Match<'a> {
-        let subtitle = matchup_subtitle(sub_title);
-        if !has_matchup_delimiter(title) && subtitle.is_none() {
+        if !has_matchup_delimiter(title)
+            && sub_title.is_none_or(|text| !has_matchup_delimiter(text))
+        {
             return Match::Unknown;
         }
         let matchup = Matchup::new(title, category);
+        let subtitle = sub_title.map(|text| Matchup::new(text, ""));
         let channel = iptv_search::fold(station);
         let channel_gender = directory::gender(station, &channel);
+        let guide_league = matchup.competition();
         if matchup.has_explicit_conflict(channel_gender)
-            || subtitle
-                .as_ref()
-                .is_some_and(|subtitle| subtitle.has_explicit_conflict(channel_gender))
+            || subtitle.as_ref().is_some_and(|subtitle| {
+                subtitle.has_explicit_conflict(channel_gender)
+                    || guide_league.is_some_and(|key| !subtitle.allows(key, channel_gender))
+                    || subtitle
+                        .competition()
+                        .is_some_and(|key| !matchup.allows(key, channel_gender))
+                    || !matchup.genders_agree(subtitle, channel_gender)
+            })
         {
             return Match::Abstain;
         }
-        let title_has_pair = matchup.pairs().next().is_some();
-        if self.by_name.is_empty() {
-            // An explicit second matchup must agree even when the title
-            // would otherwise be enough to authorize a guide-only choice.
-            if title_has_pair
-                && subtitle.as_ref().is_some_and(|subtitle| {
-                    if let LeagueHint::League(GuideLeague::Competition(league)) = matchup.league
-                        && !subtitle.allows(league.key, channel_gender)
-                    {
-                        return true;
-                    }
-                    !matchup.pairs().any(|(first, second)| {
-                        subtitle
-                            .pairs()
-                            .any(|(a, b)| (a, b) == (first, second) || (b, a) == (first, second))
-                    })
-                })
-            {
-                return Match::Abstain;
-            }
-            return Match::Unknown;
+        let scopes = std::iter::once(&matchup).chain(subtitle.as_ref());
+        if scopes
+            .clone()
+            .any(|field| field.league == LeagueHint::League(GuideLeague::CollegeBasketball))
+            && !scopes.clone().any(|field| {
+                field.competition().is_some() || field.gender_cues(channel_gender).next().is_some()
+            })
+        {
+            // The visible fixture window can cover only one competition.
+            // Require scope evidence before picking a college game from an umbrella tag.
+            return Match::Abstain;
         }
-        let (candidates, evidence) = if let Some(subtitle) = &subtitle {
-            let games = self.paired_games(subtitle);
-            if title_has_pair {
-                // Both fields assert a matchup. The subtitle can only
-                // corroborate the title, never replace either of its sides.
-                let TitleSearch::Resolved(mut title_games) = self.title_search(&matchup, start)
-                else {
-                    return Match::Abstain;
-                };
-                title_games.retain(|title_game| {
-                    games
-                        .iter()
-                        .any(|game| game.record.identity == title_game.record.identity)
-                });
-                if title_games.is_empty() {
-                    return Match::Abstain;
+        let (candidates, evidence) =
+            if let Some((text, subtitle)) = sub_title.zip(subtitle.as_ref()) {
+                let games = self.paired_games(subtitle);
+                let guide_pair = guide_league.and_then(|key| subtitle.guide_pair(key));
+                let asserts_match = !games.is_empty()
+                    || guide_pair.is_some()
+                    || subtitle.pairs().next().is_some() && has_versus(text)
+                    || subtitle.pairs().any(|(first, second)| {
+                        !self.side_names(first).is_empty() && !self.side_names(second).is_empty()
+                    });
+                if asserts_match && matchup.pairs().next().is_some() {
+                    let mut title_games = match self.title_search(&matchup, start) {
+                        TitleSearch::Resolved(games) => games,
+                        TitleSearch::Missing(_) => Vec::new(),
+                    };
+                    if title_games.is_empty()
+                        && games.is_empty()
+                        && guide_league.is_some_and(|key| {
+                            guide_pair.is_some() && guide_pair == matchup.guide_pair(key)
+                        })
+                    {
+                        // An unrelated or empty schedule cannot discredit an
+                        // exact, independently verified guide matchup.
+                        return Match::Unknown;
+                    }
+                    title_games.retain(|title_game| {
+                        games
+                            .iter()
+                            .any(|game| game.record.identity == title_game.record.identity)
+                    });
+                    if title_games.is_empty() {
+                        return Match::Abstain;
+                    }
+                    (title_games, NameEvidence::Title)
+                } else if asserts_match {
+                    (games, NameEvidence::Subtitle)
+                } else {
+                    self.candidates(&matchup, description, start)
                 }
-                (title_games, NameEvidence::Title)
             } else {
-                (games, NameEvidence::Subtitle)
-            }
-        } else {
-            self.candidates(&matchup, description, start)
-        };
+                self.candidates(&matchup, description, start)
+            };
         if candidates.is_empty() {
             return Match::Unknown;
         }
@@ -299,10 +318,22 @@ impl<'a> Retrieval<'a> {
     }
 
     fn paired_games(&self, matchup: &Matchup) -> Vec<&Scheduled<'a>> {
+        let known_side = |side| {
+            if self.by_name.contains_key(side) {
+                side
+            } else {
+                subtitle_team(side)
+            }
+        };
         matchup
             .pairs()
             .flat_map(|(first, second)| {
-                self.pair(&self.side_names(first), &self.side_names(second))
+                let (first, second) = (known_side(first), known_side(second));
+                if self.by_name.contains_key(first) && self.by_name.contains_key(second) {
+                    self.pair(&[first], &[second])
+                } else {
+                    Vec::new()
+                }
             })
             .collect()
     }
@@ -613,6 +644,30 @@ impl Matchup {
             .flatten()
     }
 
+    fn genders_agree(&self, subtitle: &Self, station: Option<directory::Gender>) -> bool {
+        let mut cues = self.gender_cues(station).chain(subtitle.gender_cues(None));
+        cues.next().is_none_or(|first| cues.all(|cue| cue == first))
+    }
+
+    fn competition(&self) -> Option<&'static str> {
+        match self.league {
+            LeagueHint::League(GuideLeague::Competition(league)) => Some(league.key),
+            _ => None,
+        }
+    }
+
+    fn guide_pair(&self, league: &str) -> Option<[iptv_core::sports::TeamKey; 2]> {
+        self.pairs().find_map(|(first, second)| {
+            let resolve = |name| {
+                directory::team_from_name(league, name)
+                    .or_else(|| directory::team_from_name(league, subtitle_team(name)))
+            };
+            let mut keys = [resolve(first)?.key, resolve(second)?.key];
+            keys.sort_unstable();
+            (keys[0] != keys[1]).then_some(keys)
+        })
+    }
+
     fn pairs(&self) -> impl Iterator<Item = (&str, &str)> {
         self.bodies.iter().flat_map(|body| {
             let body = directory::strip_title_markers(body);
@@ -624,11 +679,34 @@ impl Matchup {
     }
 }
 
-fn matchup_subtitle(text: Option<&str>) -> Option<Matchup> {
-    let text = text.filter(|text| has_matchup_delimiter(text))?;
-    let matchup = Matchup::new(text, "");
-    matchup.pairs().next()?;
-    Some(matchup)
+fn has_versus(text: &str) -> bool {
+    text.split_whitespace().any(|word| {
+        ["vs", "vs.", "versus"]
+            .iter()
+            .any(|token| word.eq_ignore_ascii_case(token))
+    })
+}
+
+fn subtitle_team(mut side: &str) -> &str {
+    // Preserve the actual team words. A shared city or nickname alone
+    // cannot erase the rest of a subtitle's team name.
+    let metadata = |word: &str| {
+        matches!(
+            word,
+            "w" | "f" | "m" | "women" | "men" | "hd" | "fhd" | "uhd" | "4k" | "1080p" | "720p"
+        )
+    };
+    while let Some((word, rest)) = side.split_once(' ')
+        && metadata(word)
+    {
+        side = rest;
+    }
+    while let Some((rest, word)) = side.rsplit_once(' ')
+        && metadata(word)
+    {
+        side = rest;
+    }
+    side
 }
 
 fn has_matchup_delimiter(title: &str) -> bool {
@@ -766,17 +844,60 @@ mod tests {
 
     #[test]
     fn guide_only_matchups_abstain_on_conflicting_subtitles() {
-        let retrieval = Retrieval::new([]);
+        let unrelated = fixture("generated-unrelated", "nhl", ["Windmere", "Cinder Bay"]);
         let title = "NBA: Northport vs Lake City";
-        for subtitle in ["NHL: Northport at Lake City", "Northport at Cinder Bay"] {
-            assert!(matches!(
-                retrieval.find(title, Some(subtitle), "", "", None, KICKOFF),
-                Match::Abstain
-            ));
+        for retrieval in [Retrieval::new([]), Retrieval::new([&unrelated])] {
+            for subtitle in [
+                "NHL: Northport at Lake City",
+                "Northport vs Cinder Bay",
+                "Bayview at Lake City",
+                "NHL",
+            ] {
+                assert!(
+                    matches!(
+                        retrieval.find(title, Some(subtitle), "", "", None, KICKOFF),
+                        Match::Abstain
+                    ),
+                    "{subtitle}"
+                );
+            }
+            for subtitle in [
+                "Northport at Lake City",
+                "LC at NP",
+                "Coverage at the arena",
+                "Game 1 - Main Feed",
+            ] {
+                assert!(
+                    matches!(
+                        retrieval.find(title, Some(subtitle), "", "", None, KICKOFF),
+                        Match::Unknown
+                    ),
+                    "{subtitle}"
+                );
+            }
         }
+    }
+
+    #[test]
+    fn subtitle_commentary_preserves_a_match_and_shared_city_cannot_corroborate_it() {
+        let mut game = fixture("generated-nba", "nba", ["Northport Badgers", "Lake City"]);
+        game.matchup_names = vec![vec!["Northport".into()], Vec::new()];
+        let retrieval = Retrieval::new([&game]);
+        let title = "NBA: Northport Badgers at Lake City";
         assert!(matches!(
-            retrieval.find(title, Some("Northport at Lake City"), "", "", None, KICKOFF),
-            Match::Unknown
+            retrieval.find(title, Some("Game 7 at Lake City"), "", "", None, KICKOFF),
+            Match::Unique(_, NameEvidence::Title)
+        ));
+        assert!(matches!(
+            retrieval.find(
+                title,
+                Some("Northport Swans at Lake City"),
+                "",
+                "",
+                None,
+                KICKOFF
+            ),
+            Match::Abstain
         ));
     }
 
@@ -913,6 +1034,23 @@ mod tests {
         let pro = fixture("generated-pro", "nba", ["Northport", "Lake City"]);
         let search = Retrieval::new([&women, &men, &pro]);
         let pair = "Northport at Lake City";
+        for subtitle in ["(F)", "Women's College Basketball"] {
+            assert!(matches!(
+                search.find("NCAAB: Northport at Lake City", Some(subtitle), "", "", None, KICKOFF),
+                Match::Unique(record, NameEvidence::Title) if record.event.key == women.event.key
+            ));
+            assert!(matches!(
+                Retrieval::new([&men]).find(
+                    "NCAAB: Northport at Lake City",
+                    Some(subtitle),
+                    "",
+                    "",
+                    None,
+                    KICKOFF,
+                ),
+                Match::Abstain
+            ));
+        }
         assert!(matches!(
             search.find("NCAAB", Some("Northport at Lake City (F)"), "Basketball", "", None, KICKOFF),
             Match::Unique(record, NameEvidence::Subtitle) if record.event.key == women.event.key

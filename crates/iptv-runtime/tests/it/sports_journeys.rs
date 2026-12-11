@@ -1828,13 +1828,13 @@ fn fixture_matching_uses_subtitles_and_revalidates_them() {
             None,
             &[AiringMetadata {
                 channel: ARENA[0],
-                sub_title: Some(sub_title),
+                sub_title,
                 description: None,
                 broadcast: Broadcast::Live,
             }],
         );
     };
-    publish(&mut app, GENERIC, BADGERS);
+    publish(&mut app, GENERIC, Some(BADGERS));
     let original = app.query(now);
     let [choice] = original.options.as_slice() else {
         panic!(
@@ -1851,8 +1851,9 @@ fn fixture_matching_uses_subtitles_and_revalidates_them() {
     ))
     .unwrap();
     assert!(app.owner.sports_live_row(&admission, now).is_ok());
+    assert!(app.owner.sports_can_start_over(choice, now));
 
-    publish(&mut app, GENERIC, SWANS);
+    publish(&mut app, GENERIC, Some(SWANS));
     let refreshed = app.query(now);
     let [current] = refreshed.options.as_slice() else {
         panic!("expected the new matchup's watch option");
@@ -1866,6 +1867,7 @@ fn fixture_matching_uses_subtitles_and_revalidates_them() {
         ),
         Err(InspectionError::StaleEvidence)
     ));
+    assert!(!app.owner.sports_can_start_over(choice, now));
     assert!(matches!(
         app.owner.sports_live_row(&admission, now),
         Err(InspectionError::StaleEvidence)
@@ -1879,7 +1881,7 @@ fn fixture_matching_uses_subtitles_and_revalidates_them() {
             "Replay: Copperville Badgers at Brine County Herons",
         ),
     ] {
-        publish(&mut app, title, subtitle);
+        publish(&mut app, title, Some(subtitle));
         assert!(
             app.query(now)
                 .options
@@ -1888,4 +1890,38 @@ fn fixture_matching_uses_subtitles_and_revalidates_them() {
             "{title} | {subtitle}"
         );
     }
+    for subtitle in ["Coverage at the arena", "Generated Winter Classic"] {
+        publish(&mut app, BADGERS, Some(subtitle));
+        assert!(
+            app.query(now).options.iter().any(|choice| {
+                choice.option.event == first && choice.option.status == WatchStatus::Confirmed
+            }),
+            "{subtitle}"
+        );
+    }
+
+    publish(&mut app, BADGERS, None);
+    let title_only = app.query(now);
+    let confirmed = title_only
+        .options
+        .iter()
+        .find(|option| {
+            option.option.event == first && option.option.status == WatchStatus::Confirmed
+        })
+        .unwrap();
+    let replay = format!("Replay: {BADGERS} {}", "generated ".repeat(60));
+    publish(&mut app, BADGERS, Some(&replay));
+    assert!(matches!(
+        block_on(
+            app.owner
+                .revalidate_sports(confirmed.clone(), now, InspectionControl::default())
+        ),
+        Err(InspectionError::StaleEvidence)
+    ));
+    assert!(
+        app.query(now)
+            .options
+            .iter()
+            .all(|choice| choice.option.status != WatchStatus::Confirmed)
+    );
 }

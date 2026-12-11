@@ -775,11 +775,12 @@ impl Runtime {
 
     fn sports_exact_listing(schedule: &dyn Schedule, row: usize, proof: &LocalProof) -> bool {
         iptv_guide::combined::epg_channel(schedule, row).is_some_and(|(epg, local)| {
-            epg.has_airing(
+            epg.has_airing_with_subtitle(
                 local,
                 proof.airing.start(),
                 proof.airing.end(),
                 &proof.title,
+                proof.sub_title.as_deref(),
             )
         })
     }
