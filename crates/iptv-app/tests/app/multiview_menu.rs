@@ -811,7 +811,12 @@ fn account_streams(home: &crate::isolated::Home, scenario: AccountScenario) {
             },
         ));
     } else if native_primary {
-        step(app.wait_for_within(first, IMPORT));
+        // Native Channel is stored, so it shows before Alpha's import adds
+        // its channels above it. A press while that list lands goes to the
+        // row's place, which then holds Test Channel One (#785's Windows
+        // run): wait for the imported rows first.
+        step(app.wait_for_import("id:guide-row >> text:/^Test Channel One$/"));
+        step(app.wait_for(first));
     } else {
         // The cached playlist can dismiss the splash while the Xtream import
         // still needs its progress timer to publish the channels.
