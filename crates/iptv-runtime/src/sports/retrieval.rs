@@ -615,7 +615,8 @@ impl Matchup {
     fn new(title: &str, category: &str) -> Self {
         let folded_title = directory::fold_matchup(title);
         let context = iptv_search::fold(category);
-        let unmarked = directory::strip_title_markers(&folded_title);
+        let unmarked =
+            directory::strip_new_league_prefix(directory::strip_title_markers(&folded_title));
         let title_league = directory::title_league(unmarked).map(|(league, _)| league);
         let league = LeagueHint::from_title_and_category(title_league, unmarked, &context);
         let sports_listing = league != LeagueHint::Unspecified
@@ -624,7 +625,8 @@ impl Matchup {
             .split(['•', '∙', '·'])
             .map(|segment| {
                 let folded = directory::fold_matchup(segment);
-                let trimmed = directory::strip_title_markers(&folded);
+                let trimmed =
+                    directory::strip_new_league_prefix(directory::strip_title_markers(&folded));
                 if let Some((_, body)) = directory::title_league(trimmed) {
                     return body.to_owned();
                 }
@@ -1170,6 +1172,17 @@ mod tests {
                 None,
                 "",
                 "NCAAB 4 (M)",
+                None,
+                KICKOFF,
+            ),
+            Match::Abstain
+        ));
+        assert!(matches!(
+            Retrieval::new([&women]).find(
+                "New: NCAAB: Northport at Lake City",
+                None,
+                "Sports",
+                "",
                 None,
                 KICKOFF,
             ),

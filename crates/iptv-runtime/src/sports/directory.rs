@@ -274,6 +274,13 @@ pub(super) fn title_league(title: &str) -> Option<(GuideLeague, &str)> {
         })
 }
 
+pub(super) fn strip_new_league_prefix(title: &str) -> &str {
+    title
+        .strip_prefix("new ")
+        .filter(|candidate| title_league(candidate).is_some())
+        .unwrap_or(title)
+}
+
 pub(super) fn college_basketball_station(station: &str) -> bool {
     COLLEGE_BASKETBALL_ALIASES
         .iter()
@@ -381,13 +388,12 @@ pub(super) fn parse(raw_title: &str, raw_category: &str, broadcast: Broadcast) -
     let title = fold_matchup(raw_title);
     let category = iptv_search::fold(raw_category);
     let unmarked = strip_title_markers(&title);
-    let scope = |candidate| league_and_body(candidate, &category).map(|value| (candidate, value));
-    let (scoped_title, (league, body)) = scope(unmarked).or_else(|| {
-        if broadcast != Broadcast::New {
-            return None;
-        }
-        scope(unmarked.strip_prefix("new ")?)
-    })?;
+    let scoped_title = if broadcast == Broadcast::New {
+        strip_new_league_prefix(unmarked)
+    } else {
+        unmarked
+    };
+    let (league, body) = league_and_body(scoped_title, &category)?;
     let genders = [gender(raw_title, &title), gender(raw_category, &category)];
     let title_label = title_league(scoped_title).map(|(label, _)| label);
     let category_label = category_league(&category);
@@ -610,8 +616,10 @@ mod tests {
         ] {
             let listing = parse(title, "", Broadcast::Live).unwrap();
             assert_eq!(listing.league.0, key);
-            let marked_new = parse(&format!("New: {title}"), "", Broadcast::New).unwrap();
-            assert_eq!(marked_new.league.0, key);
+            for category in ["", "Sports"] {
+                let marked_new = parse(&format!("New: {title}"), category, Broadcast::New).unwrap();
+                assert_eq!(marked_new.league.0, key);
+            }
         }
     }
 
