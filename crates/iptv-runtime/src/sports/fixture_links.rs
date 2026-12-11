@@ -357,11 +357,14 @@ fn publish_team_logos(
             } else {
                 &candidate.team
             };
-            let mut candidate = candidate.clone();
-            candidate.team = display_key.clone();
-            let Some(logo) =
-                TeamLogo::new(&fixture.identity.provider, candidate, source, observation)
-            else {
+            // A verified link changes where art is displayed. The asset key
+            // stays with the provider team when that link expires.
+            let Some(logo) = TeamLogo::new(
+                &fixture.identity.provider,
+                candidate.clone(),
+                source,
+                observation,
+            ) else {
                 continue;
             };
             let marks = catalog.entry(display_key.clone()).or_default();

@@ -822,7 +822,7 @@ impl Runtime {
 }
 
 #[cfg(all(test, feature = "native"))]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::network::{Body, Chunks, NetFuture};
     use crate::{Ports, model::DatabaseKey};
@@ -1028,8 +1028,6 @@ mod tests {
 
     #[test]
     fn retained_logo_reuses_vetted_bytes_after_reopening_without_fetching_on_a_miss() {
-        let (_directory, owner, executor) = runtime();
-        let (cache, mut observe) = setup(&owner, vec![Script::Ready(Response::good())]);
         let item = candidate("generated-team.png");
         let current = TeamLogo::new(
             PROVIDER,
@@ -1046,19 +1044,33 @@ mod tests {
         )
         .unwrap();
 
+        assert_retained_logo_cache_reuse(&current, &retained);
+    }
+
+    pub(in crate::sports) fn assert_retained_logo_cache_reuse(
+        current: &TeamLogo,
+        retained: &TeamLogo,
+    ) {
+        let (_directory, owner, executor) = runtime();
+        let (cache, mut observe) = setup(&owner, vec![Script::Ready(Response::good())]);
+        cache.set_policy(ArtworkPolicy::new(
+            &current.provider,
+            "generated-review",
+            &[ORIGIN],
+        ));
         executor.block_on(async {
-            assert_eq!(cache.fetch_team_logo(&retained, NOW).await, Ok(None));
+            assert_eq!(cache.fetch_team_logo(retained, NOW).await, Ok(None));
             assert!(observe.try_recv().is_err());
 
-            let loaded = cache.fetch_team_logo(&current, NOW).await.unwrap();
+            let loaded = cache.fetch_team_logo(current, NOW).await.unwrap();
             assert!(loaded.is_some());
             assert_eq!(started(&mut observe).await.url, current.candidate.href);
             cache.set_visibility(ArtworkVisibility::Hidden);
             cache.set_visibility(ArtworkVisibility::Visible);
 
-            assert_eq!(cache.fetch_team_logo(&retained, NOW + 1).await, Ok(loaded));
+            assert_eq!(cache.fetch_team_logo(retained, NOW + 1).await, Ok(loaded));
             assert_eq!(
-                cache.fetch_team_logo(&retained, NOW + SUCCESS_TTL).await,
+                cache.fetch_team_logo(retained, NOW + SUCCESS_TTL).await,
                 Ok(None)
             );
             assert!(observe.try_recv().is_err());

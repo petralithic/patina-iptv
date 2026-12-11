@@ -113,7 +113,7 @@ fn reversed_local_feeds_keep_scores_bound_to_team_identity() {
         .unwrap()
         .row
     };
-    let projected = |alternate_review| {
+    let projected = |alternate_review, coverage| {
         let mut snapshot = SportsSnapshot {
             events: vec![shown.clone()],
             options: vec![primary.clone(), alternate.clone()],
@@ -129,7 +129,7 @@ fn reversed_local_feeds_keep_scores_bound_to_team_identity() {
                 LeagueKey("generated-league".into()),
                 fixtures::FixtureSnapshot {
                     records: vec![fixture.clone()],
-                    coverage: fixtures::FixtureCoverage::Complete,
+                    coverage,
                     observed_at: Some(11_000),
                 },
             )]),
@@ -138,7 +138,10 @@ fn reversed_local_feeds_keep_scores_bound_to_team_identity() {
         snapshot
     };
 
-    let accepted = projected(["fixture-b", "fixture-a"]);
+    let accepted = projected(
+        ["fixture-b", "fixture-a"],
+        fixtures::FixtureCoverage::Complete,
+    );
     assert_eq!(accepted.events.len(), 1);
     assert_eq!(accepted.events[0].key, shown.key);
     assert_eq!(accepted.events[0].scores, Some([23, 17]));
@@ -155,7 +158,26 @@ fn reversed_local_feeds_keep_scores_bound_to_team_identity() {
         0
     );
 
-    let contradictory = projected(["fixture-a", "fixture-b"]);
+    #[cfg(feature = "native")]
+    {
+        let stale = projected(["fixture-b", "fixture-a"], fixtures::FixtureCoverage::Stale);
+        let current = accepted
+            .team_logos(&TeamKey("local-a".into()), true)
+            .next()
+            .unwrap();
+        let retained = stale
+            .team_logos(&TeamKey("fixture-a".into()), true)
+            .next()
+            .unwrap();
+        assert!(current.has_current_metadata());
+        assert!(!retained.has_current_metadata());
+        fixtures::assert_retained_logo_cache_reuse(current, retained);
+    }
+
+    let contradictory = projected(
+        ["fixture-a", "fixture-b"],
+        fixtures::FixtureCoverage::Complete,
+    );
     assert_eq!(contradictory.events.len(), 2);
     let local = contradictory
         .events
