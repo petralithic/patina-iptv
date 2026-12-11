@@ -163,7 +163,7 @@ impl SportsStore {
                     toggle_follow(follows.teams.contains(key)),
                 ));
                 if editable {
-                    if self.hooks.with(|hooks| (hooks.agenda)()) {
+                    if self.agenda.get() {
                         let focused = self.focus();
                         if self
                             .group_events(&focused.group)

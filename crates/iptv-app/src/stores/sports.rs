@@ -249,6 +249,7 @@ pub(crate) struct SportsStore {
     now: Signal<i64>,
     window: Signal<Interval>,
     today: Signal<Interval>,
+    agenda: Memo<bool>,
     scores: Signal<Scores>,
     snapshot: Signal<Rc<Snapshot>>,
     loading: Signal<bool>,
@@ -268,7 +269,8 @@ pub(crate) struct SportsStore {
 impl SportsStore {
     pub(crate) fn new(hooks: Hooks, now: i64, today: Interval, window: Interval) -> Self {
         let organization = signal(hooks.organization.clone().map(Rc::new));
-        Self {
+        let agenda = computed(hooks.agenda);
+        let store = Self {
             hooks: stored(hooks),
             open: signal(false),
             panel: signal(Pane::Grid),
@@ -276,6 +278,7 @@ impl SportsStore {
             now: signal(now),
             window: signal(window),
             today: signal(today),
+            agenda,
             scores: signal(Scores::Hidden),
             snapshot: signal(Rc::new(Snapshot::default())),
             loading: signal(false),
@@ -290,13 +293,23 @@ impl SportsStore {
             fixture_supported: signal(false),
             fixture_enabled: signal(false),
             search_origin: signal(None),
-        }
+        };
+        effect(move || {
+            let _ = agenda.get();
+            if store.open.get_untracked() {
+                untracked(|| store.reconcile());
+            }
+        });
+        store
     }
 
     pub(crate) fn show(self) {
         if !self.open.get_untracked() {
-            self.panel.set(Pane::Grid);
-            self.open.set(true);
+            batch(|| {
+                self.reconcile();
+                self.panel.set(Pane::Grid);
+                self.open.set(true);
+            });
         }
     }
 
@@ -592,7 +605,7 @@ impl SportsStore {
         let snapshot = self.snapshot();
         let today = self.today.get();
         let preferences = self.organization.get();
-        let agenda = self.hooks.with(|hooks| (hooks.agenda)());
+        let agenda = self.agenda.get();
         snapshot
             .guide_events()
             .filter(|event| {

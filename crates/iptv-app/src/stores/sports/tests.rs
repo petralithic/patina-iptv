@@ -483,3 +483,91 @@ fn team_activation_uses_the_first_verified_feed_on_the_current_lineup() {
         },
     );
 }
+
+#[test]
+fn failed_layout_write_keeps_the_group_visible_and_the_action_retryable() {
+    let tasks = Rc::new(Tasks::default());
+    let save_attempts = Rc::new(Cell::new(0));
+    let recorded = Rc::clone(&save_attempts);
+    with_store(
+        Hooks {
+            spawn: tasks.spawn(),
+            save_organization: Rc::new(move |_| {
+                let attempt = recorded.get() + 1;
+                recorded.set(attempt);
+                Box::pin(async move { attempt == 2 })
+            }),
+            ..Hooks::default()
+        },
+        |store| {
+            let game = event("generated-live", -120, EventStatus::Live);
+            let group = GroupKey::League(game.league.clone());
+            store.publish(Some(Snapshot {
+                events: vec![game],
+                ..Snapshot::default()
+            }));
+            store.open_group_options(group.clone());
+            let hide = |store: SportsStore| {
+                store
+                    .menu_choices()
+                    .into_iter()
+                    .find(|choice| choice.action == super::OptionAction::Hide)
+                    .expect("Hide is available for the selected league")
+            };
+            let pending = hide(store);
+            store.apply_option(pending.clone());
+            store.apply_option(pending);
+            let mut task = tasks.take_one();
+            assert_eq!(poll(&mut task), Poll::Ready(()));
+            assert!(store.groups().contains(&group));
+            assert_eq!(save_attempts.get(), 1);
+
+            store.apply_option(hide(store));
+            let mut task = tasks.take_one();
+            assert_eq!(poll(&mut task), Poll::Ready(()));
+            assert!(!store.groups().contains(&group));
+            assert_eq!(save_attempts.get(), 2);
+        },
+    );
+}
+
+#[test]
+fn a_league_refresh_cannot_turn_a_focused_move_action_into_hide() {
+    let tasks = Rc::new(Tasks::default());
+    with_store(
+        Hooks {
+            spawn: tasks.spawn(),
+            ..Hooks::default()
+        },
+        |store| {
+            let first = event("generated-first", -120, EventStatus::Live);
+            let mut second = event("generated-second", 900, EventStatus::Scheduled);
+            second.league = LeagueKey("league-later".into());
+            let group = GroupKey::League(first.league.clone());
+            store.publish(Some(Snapshot {
+                events: vec![first.clone(), second],
+                ..Snapshot::default()
+            }));
+            store.open_group_options(group.clone());
+            store.key(Action::MoveDown);
+            store.key(Action::MoveDown);
+            assert_eq!(
+                store.pane(),
+                Pane::Options(
+                    super::OptionsTarget::Group(group.clone()),
+                    Some(super::OptionAction::Later)
+                )
+            );
+            store.publish(Some(Snapshot {
+                events: vec![first],
+                ..Snapshot::default()
+            }));
+            store.key(Action::Select);
+            assert!(store.groups().contains(&group));
+            assert!(
+                tasks.0.borrow().is_empty(),
+                "an obsolete action cannot write preferences"
+            );
+        },
+    );
+}
