@@ -59,6 +59,10 @@ fn apply_visibility(owner: &Rc<Runtime>, id: SourceId, enabled: bool) -> Result<
                 None => owner.emit(crate::RuntimeEvent::OpenPlaylists),
             }
         }
+    } else if owner.catalog.shown_source().is_none()
+        && let Some(source) = crate::library::load(owner, id)
+    {
+        run_import(owner, source, Purpose::Switch, false);
     }
     Ok(())
 }
