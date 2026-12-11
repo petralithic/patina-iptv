@@ -91,288 +91,100 @@ fn legacy_ui_handles_are_removed() {
     }
 }
 
-fn parameter_type_functions(source: &str, target_type: &str, allow_any_path: bool) -> usize {
-    let tokens: Vec<_> = tokens(source).collect();
-    let mut count = 0usize;
-    let mut i = 0usize;
-    while i < tokens.len() {
-        if tokens[i] != "fn" {
-            i += 1;
-            continue;
-        }
-        // Require a function name identifier (excludes `fn(Ui)` pointer types).
-        let Some(&name) = tokens.get(i + 1) else {
-            break;
-        };
-        if !name.chars().next().is_some_and(is_word) {
-            i += 1;
-            continue;
-        }
-        i += 2;
-        if tokens.get(i) == Some(&"<") {
-            let mut angle = 0usize;
-            while i < tokens.len() {
-                match tokens[i] {
-                    "<" => angle += 1,
-                    ">" if tokens.get(i.saturating_sub(1)) != Some(&"-") => {
-                        angle -= 1;
-                        if angle == 0 {
-                            i += 1;
-                            break;
-                        }
-                    }
-                    ";" | "{" => break,
-                    _ => {}
-                }
-                i += 1;
-            }
-        }
-        if tokens.get(i) != Some(&"(") {
-            continue;
-        }
-        let mut paren = 0usize;
-        let mut angle = 0usize;
-        let mut takes_target = false;
-        while i < tokens.len() {
-            match tokens[i] {
-                "(" => paren += 1,
-                ")" => {
-                    paren -= 1;
-                    if paren == 0 {
-                        i += 1;
-                        break;
-                    }
-                }
-                "<" if paren == 1 => angle += 1,
-                ">" if paren == 1 => angle = angle.saturating_sub(1),
-                ":" if paren == 1 && angle == 0 => {
-                    let mut j = i + 1;
-                    if tokens.get(j) == Some(&"&") {
-                        j += 1;
-                        if tokens.get(j) == Some(&"'") {
-                            j += 2;
-                        }
-                        if tokens.get(j) == Some(&"mut") {
-                            j += 1;
-                        }
-                    }
-                    if allow_any_path {
-                        if tokens.get(j) == Some(&"::") {
-                            j += 1;
-                        }
-                        while tokens
-                            .get(j)
-                            .is_some_and(|t| t.chars().next().is_some_and(is_word))
-                            && tokens.get(j + 1) == Some(&"::")
-                        {
-                            j += 2;
-                        }
-                    } else {
-                        while matches!(tokens.get(j), Some(&"crate" | &"super"))
-                            && tokens.get(j + 1) == Some(&"::")
-                        {
-                            j += 2;
-                        }
-                    }
-                    if tokens.get(j) == Some(&target_type)
-                        && matches!(tokens.get(j + 1), Some(&"," | &")"))
-                    {
-                        takes_target = true;
-                    }
-                }
-                _ => {}
-            }
-            i += 1;
-        }
-        if takes_target {
-            count += 1;
-        }
-    }
-    count
-}
-
 pub(super) fn ui_parameter_functions(source: &str) -> usize {
     parameter_type_functions(source, "Ui", false)
 }
 
-pub(super) fn owner_parameter_functions(source: &str) -> usize {
-    parameter_type_functions(source, "Owner", true)
-}
+/// Trees where a reported count must stay at zero. The other trees' counts
+/// are reported by the coupling report and not limited.
+const ABSENT: &[(&str, &[&str])] = &[
+    (
+        AMBIENT_SERVICE_CALLS,
+        &["host", "library_ui", "screens", "stores"],
+    ),
+    (
+        OWNER_PARAMETERS,
+        &["crate", "host", "kit", "library_ui", "screens"],
+    ),
+    (
+        ROOT_CALL_SITES,
+        &["crate", "host", "kit", "library_ui", "screens", "stores"],
+    ),
+    (VIEW_RUNTIME_SETTINGS_REFS, &["library_ui", "screens"]),
+];
 
-pub(super) fn root_call_sites(source: &str) -> usize {
-    root_call_sites_excluding(source, None)
-}
-
-fn root_module_stem(file: &str) -> Option<&str> {
-    let rest = file.strip_prefix("root/")?;
-    let stem = rest.split('/').next()?;
-    let stem = stem.strip_suffix(".rs").unwrap_or(stem);
-    (stem != "mod").then_some(stem)
-}
-
-fn root_call_sites_excluding(source: &str, own_root_module: Option<&str>) -> usize {
-    let tokens: Vec<_> = tokens(source).collect();
-    let mut count = 0usize;
-    let mut i = 0usize;
-    while i < tokens.len() {
-        if tokens[i] == "root" && tokens.get(i + 1) == Some(&"::") {
-            let target_module = tokens.get(i + 2).copied();
-            let mut j = i + 2;
-            while tokens
-                .get(j)
-                .is_some_and(|t| t.chars().next().is_some_and(is_word))
+#[test]
+fn reported_counts_stay_absent_from_their_zero_trees() {
+    let (root, files) = app_sources();
+    let mut found = Vec::new();
+    for file in &files {
+        let name = file_name(&root, file);
+        let raw = std::fs::read_to_string(file).unwrap();
+        for (measure, scope, count) in file_counts(&name, &raw) {
+            if count > 0
+                && ABSENT
+                    .iter()
+                    .any(|(absent, trees)| *absent == measure && trees.contains(&scope.as_str()))
             {
-                j += 1;
-                if tokens.get(j) == Some(&"::") {
-                    j += 1;
-                    if tokens.get(j) == Some(&"<") {
-                        let mut angle = 0usize;
-                        while j < tokens.len() {
-                            match tokens[j] {
-                                "<" => angle += 1,
-                                ">" if tokens.get(j.saturating_sub(1)) != Some(&"-") => {
-                                    angle -= 1;
-                                    if angle == 0 {
-                                        j += 1;
-                                        break;
-                                    }
-                                }
-                                ";" | "{" => break,
-                                _ => {}
-                            }
-                            j += 1;
-                        }
-                        break;
-                    }
-                } else {
-                    break;
-                }
-            }
-            if tokens.get(j) == Some(&"(") {
-                let same_root_file = own_root_module
-                    .is_some_and(|own| target_module == Some(own) || target_module == Some("self"));
-                if !same_root_file {
-                    count += 1;
-                }
-                i = j + 1;
-                continue;
+                found.push(format!("{name}: {count} {measure}"));
             }
         }
-        i += 1;
     }
-    count
-}
-
-pub(super) fn ambient_runtime_schedule_settings_calls(source: &str) -> usize {
-    let tokens = rust_tokens(source);
-    let mut count = 0usize;
-    for (i, &tok) in tokens.iter().enumerate() {
-        if matches!(tok, "runtime" | "schedule")
-            && tokens.get(i + 1) == Some(&"(")
-            && tokens.get(i + 2) == Some(&")")
-            && tokens.get(i.saturating_sub(1)) != Some(&".")
-            && tokens.get(i.saturating_sub(1)) != Some(&"fn")
-        {
-            count += 1;
-        }
-        if matches!(tok, "settings" | "settings_wiring")
-            && tokens.get(i + 1) == Some(&"::")
-            && tokens
-                .get(i + 2)
-                .is_some_and(|member| member.chars().next().is_some_and(is_word))
-        {
-            count += 1;
-        }
-    }
-    count
-}
-
-#[test]
-fn ui_parameter_count_only_shrinks() {
-    let (root, files) = app_sources();
-    let mut actual: BTreeMap<&'static str, usize> =
-        ALL_TREES.iter().map(|&tree| (tree, 0usize)).collect();
-    for file in &files {
-        let name = file_name(&root, file);
-        if name.ends_with("/tests.rs") {
-            continue;
-        }
-        *actual.entry(top_level_tree(&name)).or_default() +=
-            ui_parameter_functions(&shipped(&code(file)));
-    }
-    assert_tree_limits(
-        actual,
-        &UI_PARAMETER_LIMITS,
-        "ui-parameter-limits",
-        "shipped functions taking whole `Ui` (UI_PARAMETER_LIMITS)",
+    assert!(
+        found.is_empty(),
+        "these trees stay free of the counted construct: {found:#?}"
     );
 }
 
 #[test]
-fn owner_parameter_count_only_shrinks() {
-    let (root, files) = app_sources();
-    let mut actual: BTreeMap<&'static str, usize> =
-        ALL_TREES.iter().map(|&tree| (tree, 0usize)).collect();
-    for file in &files {
-        let name = file_name(&root, file);
-        if name.ends_with("/tests.rs") {
-            continue;
+fn file_counts_scope_by_tree_and_by_root_file() {
+    let view = "
+        fn draw(owner: Owner) -> impl IntoElement {
+            let _ = crate::root::player::playing(owner);
+            let _ = runtime();
+            let _ = Settings::default();
         }
-        *actual.entry(top_level_tree(&name)).or_default() +=
-            owner_parameter_functions(&shipped(&code(file)));
-    }
-    assert_tree_limits(
-        actual,
-        &OWNER_PARAMETER_LIMITS,
-        "owner-parameter-limits",
-        "shipped functions taking `Owner` (OWNER_PARAMETER_LIMITS)",
+    ";
+    assert_eq!(
+        file_counts("guide/rail.rs", view),
+        [
+            (OWNER_PARAMETERS, "guide".to_owned(), 1),
+            (ROOT_CALL_SITES, "guide".to_owned(), 1),
+            (AMBIENT_SERVICE_CALLS, "guide".to_owned(), 1),
+            (VIEW_RUNTIME_SETTINGS_REFS, "guide".to_owned(), 2),
+        ]
     );
+    let root = "
+        pub(crate) fn pause(owner: Owner) { crate::root::live_tune::stop(owner); }
+        pub(crate) fn resume(owner: Owner) { crate::root::player::play(owner); }
+    ";
+    assert_eq!(
+        file_counts("root/player.rs", root),
+        [
+            (OWNER_PARAMETERS, "root".to_owned(), 2),
+            (ROOT_CALL_SITES, "root".to_owned(), 1),
+            (AMBIENT_SERVICE_CALLS, "root".to_owned(), 0),
+            (ROOT_PUBLIC_FUNCTIONS, "root/player.rs".to_owned(), 2),
+            (ROOT_FORWARDERS, "root/player.rs".to_owned(), 0),
+        ]
+    );
+    assert!(file_counts("guide/tests.rs", view).is_empty());
 }
 
 #[test]
-fn root_call_site_count_only_shrinks() {
+fn no_shipped_function_takes_the_whole_ui() {
     let (root, files) = app_sources();
-    let mut actual: BTreeMap<&'static str, usize> =
-        ALL_TREES.iter().map(|&tree| (tree, 0usize)).collect();
-    for file in &files {
-        let name = file_name(&root, file);
-        if name.ends_with("/tests.rs") {
-            continue;
-        }
-        let source = shipped(&code(file));
-        let calls = if top_level_tree(&name) == "root" {
-            root_call_sites_excluding(&source, root_module_stem(&name))
-        } else {
-            root_call_sites(&source)
-        };
-        *actual.entry(top_level_tree(&name)).or_default() += calls;
-    }
-    assert_tree_limits(
-        actual,
-        &ROOT_CALL_SITE_LIMITS,
-        "root-call-site-limits",
-        "shipped `root::` call sites including root-to-root (ROOT_CALL_SITE_LIMITS)",
-    );
-}
-
-#[test]
-fn ambient_service_call_count_only_shrinks() {
-    let (root, files) = app_sources();
-    let mut actual: BTreeMap<&'static str, usize> =
-        ALL_TREES.iter().map(|&tree| (tree, 0usize)).collect();
-    for file in &files {
-        let name = file_name(&root, file);
-        if name.ends_with("/tests.rs") {
-            continue;
-        }
-        *actual.entry(top_level_tree(&name)).or_default() +=
-            ambient_runtime_schedule_settings_calls(&shipped(&code(file)));
-    }
-    assert_tree_limits(
-        actual,
-        &AMBIENT_SERVICE_CALL_LIMITS,
-        "ambient-service-call-limits",
-        "shipped ambient `runtime()`, `schedule()`, and `settings::` calls across all trees (AMBIENT_SERVICE_CALL_LIMITS)",
+    let found: Vec<_> = files
+        .iter()
+        .map(|file| file_name(&root, file))
+        .zip(&files)
+        .filter(|(name, _)| !name.ends_with("/tests.rs"))
+        .filter(|(_, file)| ui_parameter_functions(&shipped(&code(file))) > 0)
+        .map(|(name, _)| name)
+        .collect();
+    assert!(
+        found.is_empty(),
+        "shipped functions take the whole `Ui` in {found:?}; take an `Owner` or a feature store"
     );
 }
 

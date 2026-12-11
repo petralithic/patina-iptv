@@ -18,6 +18,7 @@ class RevisionReport(NamedTuple):
     lines: list[str]
     architecture: dict[str, int]
     inventory: dict[tuple[str, str, str], str] | None
+    counts: dict[tuple[str, str], int] | None = None
 
 
 def git(*args):
@@ -117,8 +118,27 @@ def heading(out, title, headers, rows):
     out.extend(["", f"### {title}", "", *table(headers, rows)])
 
 
-def counts(ref, name):
-    return sum(int(count) for _, count in load_rows(ref, name, 2, required=True, key_columns=1))
+def architecture_counts(ref):
+    """Read the scanner's counts per tree and per root file, absent without a scan."""
+    rows = load_rows(ref, "architecture-counts", 3, key_columns=2)
+    if rows is None:
+        return None
+    return {(measure, scope): int(count) for measure, scope, count in rows}
+
+
+def count_measures(counts):
+    """Sum the reported counts into the architecture measures."""
+    def total(measure, scopes=lambda scope: True):
+        return sum(count for (name, scope), count in counts.items() if name == measure and scopes(scope))
+    return [
+        ("Owner parameters", total("owner-parameters")),
+        ("Root call sites outside root", total("root-call-sites", lambda tree: tree != "root")),
+        ("Root-to-root call sites", counts.get(("root-call-sites", "root"), 0)),
+        ("Root public functions", total("root-public-functions")),
+        ("Root forwarders", total("root-forwarders")),
+        ("View runtime and settings references", total("view-runtime-settings-refs")),
+        ("Ambient runtime, schedule and settings calls", total("ambient-service-calls")),
+    ]
 
 
 def crossing_inventory(ref):
@@ -245,12 +265,10 @@ def render(ref, label, *, required=False):
     stores = load_rows(ref, "store-owners", 1)
     if stores is None:
         stores = load_rows(ref, "converted-stores", 4, required=True, key_columns=1)
-    roots = load_rows(ref, "root-file-limits", 4, required=True, key_columns=1)
     edges = load_rows(ref, "store-root-operation-edges", 2, required=True)
     lateral = load_rows(ref, "cross-screen-imports", 2, required=True)
     windows = load_rows(ref, "window-stores-outside-shell-and-root", 1, required=True)
-    root_calls = load_rows(ref, "root-call-site-limits", 2, required=True, key_columns=1)
-    ambient = load_rows(ref, "ambient-service-call-limits", 2, key_columns=1)
+    counts = architecture_counts(ref)
     inventory = crossing_inventory(ref)
     consumers = Counter({name: 0 for name, *_ in stores})
     if inventory is None:
@@ -268,20 +286,14 @@ def render(ref, label, *, required=False):
         ("Checked-in needs" if inventory is None else "Scanned crossings",
          len(needs) if inventory is None else len(inventory)),
         ("Files outside shell, root and stores that name WindowStores", len(windows)),
-        ("Owner parameters", counts(ref, "owner-parameter-limits")),
-        ("Root call sites outside root", sum(int(count) for tree, count in root_calls if tree != "root")),
-        ("Root public functions", sum(int(public) for _, public, _, _ in roots)),
-        ("Root forwarders", sum(int(forwarders) for _, _, _, forwarders in roots)),
         ("Store and root operation edges", len(edges)),
         ("Lateral import pairs", len(lateral)),
-        ("View runtime and settings references", counts(ref, "view-runtime-settings-ref-limits")),
-        ("Functions taking the whole Ui", counts(ref, "ui-parameter-limits")),
-        ("External signal writes", counts(ref, "external-signal-write-limits")),
     ]
-    if ambient is not None:
-        # The same ratchet revision added root-to-root calls and ambient calls.
-        architecture.append(("Root-to-root call sites", int(dict(root_calls)["root"])))
-        architecture.append(("Ambient runtime, schedule and settings calls", sum(int(count) for _, count in ambient)))
+    if counts is None:
+        # Only a fresh scan counts; the checked-in limits of older revisions are not read.
+        out.append("Architecture counts are not available without a scan of this revision.")
+    else:
+        architecture.extend(count_measures(counts))
     heading(out, "Architecture", ("Measure", "Count"), architecture)
     heading(out, "Needs by consumer", ("Consumer", "Needs"), sorted(consumers.items()))
     heading(out, "Needs by owner", ("Owner", "Needs"), sorted(owners.items()))
@@ -298,7 +310,7 @@ def render(ref, label, *, required=False):
         heading(out, "Playback operations on chooser", ("Playback files", "Playback root files", "Sum", "Distinct"), [
             playback_chooser,
         ])
-    return RevisionReport(out, dict(architecture), inventory)
+    return RevisionReport(out, dict(architecture), inventory, counts)
 
 
 def scenario_timings(directory):
@@ -321,10 +333,25 @@ def record_details(output, appendix):
         ])
 
 
+def count_changes(out, head, base):
+    """List each tree or root file whose count changed."""
+    if head is None or base is None:
+        out.extend(["", "Architecture counts are not available for both revisions."])
+        return
+    rows = []
+    for key in sorted(head.keys() | base.keys()):
+        current, previous = head.get(key, 0), base.get(key, 0)
+        if current != previous:
+            rows.append((*key, current, previous, f"{current - previous:+d}"))
+    if rows:
+        heading(out, "Architecture count changes", ("Measure", "Tree or file", "Head", "Merge base", "Delta"), rows)
+
+
 def compare(head, base, head_label, base_label):
     parts = [f"## {head_label} · {base_label}"]
     crossing_changes(parts, head.inventory, base.inventory)
     architecture_changes(parts, head.architecture, base.architecture)
+    count_changes(parts, head.counts, base.counts)
     for label, report in ((head_label, head), (base_label, base)):
         parts.extend(["", f"<details><summary>{label} details</summary>", "", *report.lines[2:], "", "</details>"])
     return parts

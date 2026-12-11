@@ -8,6 +8,7 @@
 - [ ] **Checks pass:** Ran the [quick pre-PR checks](https://github.com/teng-lin/patina-iptv/blob/master/CONTRIBUTING.md#check-before-you-send-a-change) locally. CI runs the full validation plan.
 - [ ] **Portable core:** Portable crates (`iptv-core`, `iptv-presentation`, `iptv-nav`, `iptv-settings`, `iptv-providers`, `iptv-epg`, `iptv-guide`, `iptv-import`, `iptv-search`, `iptv-library`) do not depend on NSH or platform APIs and build for `wasm32-unknown-unknown`.
 - [ ] **Independent design:** No code, artwork, icons, fonts, layouts, or wording copied from reference APKs. The original Patina palette and UX design are preserved.
+- [ ] **Flaky-test fixes:** Names the matching category in `docs/test-stability.md` (or adds a new one there), with fail-before/pass-after evidence (`IPTV_TEST_BOUNDARY_DELAY_MS` where it applies). Skip if this PR fixes no flaky test.
 
 ### Device verification (if applicable)
 

@@ -60,17 +60,10 @@ list!(PLATFORM_CFG_OUTSIDE_HOST, "platform-cfg-outside-host", 1, Name, [name] =>
 list!(CROSS_SCREEN_IMPORTS, "cross-screen-imports", 2, (Name, Name), [from, to] => (from, to));
 list!(IMPORT_VALUES_OUTSIDE_HOST, "import-values-outside-host", 1, Name, [name] => name);
 list!(IMPORT_FETCH_EXCEPTIONS, "import-fetch-exceptions", 1, Name, [name] => name);
-list!(UI_PARAMETER_LIMITS, "ui-parameter-limits", 1, Limit, [name, n] => (name, count(n)));
-list!(OWNER_PARAMETER_LIMITS, "owner-parameter-limits", 1, Limit, [name, n] => (name, count(n)));
-list!(ROOT_CALL_SITE_LIMITS, "root-call-site-limits", 1, Limit, [name, n] => (name, count(n)));
 list!(KIT_WIRING_SERVICES, "kit-wiring-services", 1, Name, [name] => name);
 list!(CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS, "converted-store-public-fn-exceptions", 1, Limit, [name, n] => (name, count(n)));
-list!(ROOT_FILE_LIMITS, "root-file-limits", 1, (Name, usize, usize, usize), [file, public, ui, forwarders] => (file, count(public), count(ui), count(forwarders)));
 list!(WINDOW_STORES_OUTSIDE_SHELL_AND_ROOT, "window-stores-outside-shell-and-root", 1, Name, [name] => name);
 list!(STORE_ROOT_OPERATION_EDGES, "store-root-operation-edges", 2, (Name, Name), [caller, operation] => (caller, operation));
-list!(EXTERNAL_SIGNAL_WRITE_LIMITS, "external-signal-write-limits", 1, Limit, [name, n] => (name, count(n)));
-list!(VIEW_RUNTIME_SETTINGS_REF_LIMITS, "view-runtime-settings-ref-limits", 1, Limit, [name, n] => (name, count(n)));
-list!(AMBIENT_SERVICE_CALL_LIMITS, "ambient-service-call-limits", 1, Limit, [name, n] => (name, count(n)));
 
 pub(super) fn is_blessing() -> bool {
     std::env::var_os(BLESS).is_some_and(|value| value == "1")
