@@ -61,6 +61,7 @@ sweeps.
   step(app.press("label:/^Generated Voyage ·/"));
   ```
 - **Menu enabled state:** Target `role:menuitem[...]` (not `text:...`) when checking `accessibility_state(...).is_ok_and(|s| !s.disabled)`.
+- **Startup refresh:** The guide shows a stored source's channels before its startup refresh lands, so a stored row on screen does not mean the refresh is done. A Stalker channel has no portal session until then. Before choosing one, wait for something only the refresh brings: for example, store one channel and wait for the second one the portal serves (`stalker_cancel.rs`).
 - **Historical examples:** `vod_episode_end.rs`, `pane_collapse.rs`, `tablet_journey.rs`, `combined_playlists.rs`, `tablet_gestures.rs`, `personalization_order.rs`, `window_store_workflows.rs`, `guide_player_windows.rs`, `guide_nav.rs`.
 
 ### 2. Fixed `.idle(...)` or `settle()` waiting for async teardown (`iptv-app`)
