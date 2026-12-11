@@ -21,6 +21,7 @@ use fixture_links::broadcasters;
 use iptv_core::guide::{Schedule, unix_of};
 use iptv_core::sports::{
     Event, EventKey, Interval, LeagueKey, TeamKey, WatchOption, WatchStatus, identity::EventLinks,
+    leagues::WORLD_CUP,
 };
 use iptv_library::SourceId;
 use iptv_search::ChannelId;
@@ -71,7 +72,7 @@ impl From<Vec<SportsPreference>> for SportsFollows {
         for preference in preferences {
             match preference {
                 SportsPreference::League(key) => {
-                    if key != iptv_core::sports::leagues::WORLD_CUP {
+                    if key != WORLD_CUP {
                         follows.leagues.insert(LeagueKey(key));
                     }
                 }
@@ -410,10 +411,14 @@ impl Runtime {
                     Ok(evidence) => evidence,
                     Err(error) => return Ok(Err(error)),
                 };
-                let (mut snapshot, channels) =
-                    local::project_with_fixtures(evidence, window, now, &retrieval, |dismissal| {
-                        store.sports_dismissed(dismissal)
-                    })?;
+                let (mut snapshot, channels) = local::project_with_fixtures(
+                    evidence,
+                    window,
+                    now,
+                    &retrieval,
+                    |league| league != WORLD_CUP,
+                    |dismissal| store.sports_dismissed(dismissal),
+                )?;
                 let hints = broadcasters::collect(broadcasts, &channels, &snapshot.options);
                 if include_fixtures {
                     snapshot.fixture_approvals = store.sports_fixture_approvals()?;

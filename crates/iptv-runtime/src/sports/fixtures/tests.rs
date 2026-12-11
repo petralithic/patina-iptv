@@ -618,6 +618,7 @@ fn live_airing_proof_survives_refresh_handoff_until_the_schedule_changes() {
             scope.interval(),
             now,
             &retrieval,
+            |_| true,
             |_| Ok::<_, std::convert::Infallible>(false),
         )
         .unwrap()
