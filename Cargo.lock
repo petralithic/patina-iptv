@@ -2947,6 +2947,8 @@ dependencies = [
 name = "iptv-core"
 version = "0.2.4-beta.1"
 dependencies = [
+ "chrono",
+ "regex",
  "serde",
  "serde_json",
  "zeroize",
