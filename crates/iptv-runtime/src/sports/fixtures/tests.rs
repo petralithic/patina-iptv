@@ -632,6 +632,7 @@ fn live_airing_proof_survives_refresh_handoff_until_the_schedule_changes() {
             scope.interval(),
             now,
             &retrieval,
+            |_| true,
             |_| Ok::<_, std::convert::Infallible>(false),
         )
         .unwrap()
@@ -933,7 +934,6 @@ fn espn_discovers_by_day_and_shares_only_same_league_days_and_team_directory() {
         ("nhl", "hockey/nhl", ""),
         ("premier-league", "soccer/eng.1", ""),
         ("champions-league", "soccer/uefa.champions", ""),
-        ("world-cup", "soccer/fifa.world", ""),
         ("ncaab", "basketball/mens-college-basketball", "&groups=50"),
         (
             "ncaawb",
@@ -968,6 +968,15 @@ fn espn_discovers_by_day_and_shares_only_same_league_days_and_team_directory() {
         .map(|scope| scope.league().0.clone())
         .collect();
     assert_eq!(enabled, leagues.map(|(key, _, _)| key.to_owned()));
+    let paused = FixtureWindow::new(
+        LeagueKey(iptv_core::sports::leagues::WORLD_CUP.to_owned()),
+        window().interval(),
+    )
+    .unwrap();
+    assert_eq!(
+        block_on_ui(owner.refresh_sports_fixtures(paused, NOW)),
+        Err(FixtureError::Unsupported)
+    );
 
     let server = std::thread::spawn(move || {
         let mut requests = std::collections::BTreeSet::new();

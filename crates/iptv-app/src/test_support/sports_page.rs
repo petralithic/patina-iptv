@@ -18,7 +18,7 @@ use nsh_core::prelude::*;
 use crate::{
     kit::facts::{Kit, TouchHook},
     screens::sports_view::{self, Preview},
-    stores::sports::{Choice, Hooks, Snapshot, SportsStore},
+    stores::sports::{Choice, Hooks, Snapshot, SportsControl, SportsStore},
 };
 
 const HOUR: i64 = 3600;
@@ -26,7 +26,7 @@ const DAY: i64 = 24 * HOUR;
 // Wednesday, December 9, 2026 at 23:00 UTC (18:00 EST).
 const NOW: i64 = 1_796_857_200;
 
-pub(super) fn mount(kit: Kit, touch: TouchHook, logos: bool) -> impl IntoElement {
+pub(super) fn mount(kit: Kit, touch: TouchHook, logos: bool, scores: bool) -> impl IntoElement {
     let league = LeagueKey("nba".to_owned());
     let window = interval(NOW - 90 * 60, NOW + 3 * DAY + 4 * HOUR);
     let today = interval(NOW - HOUR, NOW + 6 * HOUR);
@@ -76,12 +76,17 @@ pub(super) fn mount(kit: Kit, touch: TouchHook, logos: bool) -> impl IntoElement
     };
     for (id, home, away, start, status, channel) in fixture {
         let key = EventKey(id.to_owned());
-        let airing = interval(start, start + 135 * 60);
+        let extent = interval(start, start + 135 * 60);
+        let airing = if id == "northport-lake" {
+            interval(start, start + 105 * 60)
+        } else {
+            extent
+        };
         snapshot.events.push(Event {
             key: key.clone(),
             league: league.clone(),
             participants: vec![team(home), team(away)],
-            interval: Some(airing),
+            interval: Some(extent),
             scores: (status == EventStatus::Live).then_some([68, 64]),
             status,
         });
@@ -116,6 +121,9 @@ pub(super) fn mount(kit: Kit, touch: TouchHook, logos: bool) -> impl IntoElement
     }
     store.publish(Some(snapshot));
     store.show();
+    if scores {
+        store.control(SportsControl::Scores);
+    }
     store.select_group(GroupKey::League(league));
     store.focus_event(
         &RowKey::Team(TeamKey("nba/northport".to_owned())),
