@@ -26,11 +26,13 @@ const DAY: i64 = 24 * HOUR;
 // Wednesday, December 9, 2026 at 23:00 UTC (18:00 EST).
 const NOW: i64 = 1_796_857_200;
 
-pub(super) fn mount(kit: Kit, touch: TouchHook, logos: bool) -> impl IntoElement {
+pub(super) fn mount(kit: Kit, touch: TouchHook, logos: bool, details: bool) -> impl IntoElement {
     let league = LeagueKey("nba".to_owned());
     let window = interval(NOW - 90 * 60, NOW + 3 * DAY + 4 * HOUR);
     let today = interval(NOW - HOUR, NOW + 6 * HOUR);
+    let owner = Owner::current();
     let hooks = Hooks {
+        spawn: Rc::new(move |task| owner.run(|| drop(spawn(task)))),
         team_image: logos.then(|| Rc::new(|team, _| signal(generated_logo(&team))) as Rc<_>),
         ..Hooks::default()
     };
@@ -121,6 +123,9 @@ pub(super) fn mount(kit: Kit, touch: TouchHook, logos: bool) -> impl IntoElement
         &RowKey::Team(TeamKey("nba/northport".to_owned())),
         &EventKey("northport-lake".to_owned()),
     );
+    if details {
+        store.key(Action::ShowMenu);
+    }
     for (key, action) in [
         ("left", Action::MoveLeft),
         ("right", Action::MoveRight),

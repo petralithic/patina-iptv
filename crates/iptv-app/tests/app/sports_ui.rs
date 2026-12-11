@@ -158,7 +158,7 @@ fn portrait_details_scroll_with_back_in_view_and_keep_the_selected_game() {
     step(app.set_viewport(Size::new(px(360.0), px(420.0))));
     let game = "id:sports-agenda-events >> role:button[Northport – Lake City]";
     step(app.wait_for(game));
-    step(app.press(game));
+    step(app.long_press(game));
     wait_text(&mut app, "sports-details-title", "Northport – Lake City");
 
     let actions = app
@@ -187,6 +187,49 @@ fn portrait_details_scroll_with_back_in_view_and_keep_the_selected_game() {
     step(app.press(back));
     step(app.wait_for_gone("id:sports-details", Duration::from_secs(3)));
     assert!(app.screen().accessibility_state(game).unwrap().selected);
+}
+
+#[test]
+fn group_and_team_menus_reorder_hide_and_restore_entries_by_identity() {
+    let Some(_home) = isolated!() else { return };
+    let mut app = open(Idiom::Desktop);
+    let team = "role:button[Northport]";
+    let group = "id:sports-groups >> role:tab[NBA]";
+    let favorites = "id:sports-groups >> role:tab[Favorites]";
+    let options = |label| format!("id:sports-options >> role:menuitem[{label}]");
+    let y = |app: &Headless, selector: &str| {
+        app.screen()
+            .layout(selector)
+            .unwrap()
+            .unwrap()
+            .bounds
+            .origin
+            .y
+    };
+
+    step(app.wait_for(favorites));
+    step(app.wait_for(team));
+    let before = y(&app, team);
+    step(app.right_click(team));
+    step(app.press(&options("Move up")));
+    step(app.wait_for_gone("id:sports-options", Duration::from_secs(3)));
+    assert!(y(&app, team) < before);
+    step(app.long_press(team));
+    step(app.press(&options("Hide team")));
+    step(app.wait_for_gone(team, Duration::from_secs(3)));
+
+    step(app.right_click(group));
+    step(app.press(&options("Hide group")));
+    step(app.wait_for_gone(group, Duration::from_secs(3)));
+    step(app.long_press(favorites));
+    step(app.press(&options("Manage hidden items")));
+    step(app.press(&options("Show NBA")));
+    step(app.wait_for(group));
+    step(app.long_press(favorites));
+    step(app.press(&options("Manage hidden items")));
+    step(app.press(&options("Show Northport")));
+    step(app.press(group));
+    step(app.wait_for(team));
 }
 
 #[test]

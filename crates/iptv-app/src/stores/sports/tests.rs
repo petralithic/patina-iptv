@@ -1,7 +1,7 @@
 use super::{
-    Choice, DetailsAction, FixtureConsent, FixtureCoverage, FollowState, GroupKey, GuideCoverage,
-    Hooks, OpenEventFrom, Pane, PlaybackIntent, ReminderEdit, Scores, Snapshot, SportsControl,
-    SportsFollow, SportsFollows, SportsStore,
+    AgendaAction, Choice, DetailsAction, FixtureConsent, FixtureCoverage, FollowState, GroupKey,
+    GuideCoverage, Hooks, OpenEventFrom, Pane, PlaybackIntent, ReminderEdit, Scores, Snapshot,
+    SportsControl, SportsFollow, SportsFollows, SportsStore,
 };
 use crate::stores::ports::BoxFuture;
 use iptv_core::{
@@ -252,19 +252,19 @@ fn dismissal_failure_stays_with_its_game_when_the_viewer_moves_on() {
                 options: vec![option.clone()],
                 ..Snapshot::default()
             }));
-            assert!(store.open_event(&first.key, OpenEventFrom::Agenda));
+            assert!(store.open_event(&first.key, OpenEventFrom::Agenda(AgendaAction::Details)));
             let dismiss = DetailsAction::Dismiss(option.option.clone());
             store.details_action(dismiss.clone());
             let mut task = tasks.take_one();
             assert_eq!(poll(&mut task), Poll::Pending);
-            assert!(store.open_event(&second.key, OpenEventFrom::Agenda));
+            assert!(store.open_event(&second.key, OpenEventFrom::Agenda(AgendaAction::Details)));
             let before = store.refresh_id();
             finish.send(false).expect("dismiss task is pending");
             assert_eq!(poll(&mut task), Poll::Ready(()));
             assert_eq!(store.pane(), Pane::Details(second.key, None, false));
             assert_eq!(store.refresh_id(), before + 1);
 
-            assert!(store.open_event(&first.key, OpenEventFrom::Agenda));
+            assert!(store.open_event(&first.key, OpenEventFrom::Agenda(AgendaAction::Details)));
             store.details_action(dismiss);
             assert_eq!(poll(&mut tasks.take_one()), Poll::Ready(()));
             assert_eq!(store.pane(), Pane::Details(first.key, None, true));
@@ -436,6 +436,50 @@ fn fixture_consent_uses_the_saved_result_and_disabling_hides_fixture_data() {
             assert!(!store.fixture_enabled());
             assert_eq!(store.event(&next.key), None);
             assert!(store.groups().contains(&GroupKey::League(next.league)));
+        },
+    );
+}
+
+#[test]
+fn team_activation_uses_the_first_verified_feed_on_the_current_lineup() {
+    let plays = Rc::new(RefCell::new(Vec::new()));
+    let recorded = Rc::clone(&plays);
+    with_store(
+        Hooks {
+            play: Rc::new(move |option, intent| recorded.borrow_mut().push((option, intent))),
+            ..Hooks::default()
+        },
+        |store| {
+            let game = event("generated-game", -120, EventStatus::Live);
+            let mut other_playlist = choice(&game, "Generated remote lineup");
+            other_playlist.in_schedule = false;
+            let mut possible = choice(&game, "Generated unverified feed");
+            possible.option.status = WatchStatus::Possible;
+            let first = choice(&game, "Generated first feed");
+            let second = choice(&game, "Generated alternate feed");
+            store.publish(Some(Snapshot {
+                options: vec![other_playlist, possible, first.clone(), second.clone()],
+                events: vec![game.clone()],
+                ..Snapshot::default()
+            }));
+            store.activate_team(&game.participants[0].key);
+            assert_eq!(
+                *plays.borrow(),
+                [(first.option, PlaybackIntent::Live)],
+                "use the ranked, verified local feed without opening a chooser"
+            );
+            store.open_team_options(game.participants[0].key.clone());
+            let details = store
+                .menu_choices()
+                .into_iter()
+                .find(|choice| matches!(choice.action, super::OptionAction::GameDetails(_)))
+                .expect("team menu opens the chosen game's details");
+            store.apply_option(details);
+            assert!(
+                store
+                    .details_actions(&game.key)
+                    .contains(&DetailsAction::Watch(second.option))
+            );
         },
     );
 }

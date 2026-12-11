@@ -48,6 +48,7 @@ enum State {
     SportsGuide,
     SportsLogos,
     SportsLargeText,
+    SportsDetails,
     SettingsGeneral,
     SettingsSports,
     SettingsFontSize,
@@ -58,7 +59,7 @@ enum State {
 }
 
 /// Every page state by name, in the order [`page_state_names`] lists them.
-const STATES: [(&str, State); 16] = [
+const STATES: &[(&str, State)] = &[
     ("vod-empty", State::VodEmpty),
     ("vod-loaded", State::VodLoaded),
     ("vod-error", State::VodError),
@@ -68,6 +69,7 @@ const STATES: [(&str, State); 16] = [
     ("sports-guide", State::SportsGuide),
     ("sports-guide-logos", State::SportsLogos),
     ("sports-guide-large-text", State::SportsLargeText),
+    ("sports-guide-details", State::SportsDetails),
     ("settings-general", State::SettingsGeneral),
     ("settings-sports", State::SettingsSports),
     ("settings-font-size", State::SettingsFontSize),
@@ -167,10 +169,16 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
                 State::GuideMatched | State::GuideNoData | State::GuideFiltered => {
                     mount_guide(state, kit, touch).into_element()
                 }
-                State::SportsGuide | State::SportsLogos | State::SportsLargeText => {
-                    sports_page::mount(kit, touch, matches!(state, State::SportsLogos))
-                        .into_element()
-                }
+                State::SportsGuide
+                | State::SportsLogos
+                | State::SportsLargeText
+                | State::SportsDetails => sports_page::mount(
+                    kit,
+                    touch,
+                    matches!(state, State::SportsLogos),
+                    matches!(state, State::SportsDetails),
+                )
+                .into_element(),
                 State::SettingsGeneral
                 | State::SettingsSports
                 | State::SettingsFontSize

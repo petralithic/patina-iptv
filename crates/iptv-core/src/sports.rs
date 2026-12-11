@@ -30,6 +30,20 @@ pub struct LeagueKey(pub String);
 )]
 pub struct TeamKey(pub String);
 
+/// Profile-wide visibility and ordering of the Sports browser's leagues and team rows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct BrowsePreferences {
+    /// Explicitly ordered league keys. Newly discovered leagues follow this list.
+    pub league_order: Vec<LeagueKey>,
+    /// Leagues omitted from the browser.
+    pub hidden_leagues: std::collections::BTreeSet<LeagueKey>,
+    /// Explicitly ordered team keys. Newly discovered teams follow this list.
+    pub team_order: Vec<TeamKey>,
+    /// Hidden team identities and their last display names, for restoring them off-season.
+    pub hidden_teams: std::collections::BTreeMap<TeamKey, String>,
+}
+
 /// A team's display data and its stable canonical key.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Team {
