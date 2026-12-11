@@ -5,10 +5,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use iptv_core::guide::Schedule;
+use iptv_core::organization::Block;
 use iptv_presentation::capabilities::Reason;
 use iptv_presentation::play_bar::Control;
 use iptv_presentation::play_bar::PlayBar;
 use iptv_presentation::play_bar::layout::Arrangement as Layout;
+use iptv_presentation::play_bar::strip::{self, Item, Pick, Row, Strip};
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;
 
@@ -36,7 +38,27 @@ pub(crate) enum PlayBarCommand {
     SetIdleMs(u64),
     Hold(bool),
     FocusControl(Control),
-    MoveFocus { delta: isize, enabled: Vec<Control> },
+    MoveFocus {
+        delta: isize,
+        enabled: Vec<Control>,
+    },
+    /// The recently watched strip in the bar's place (a TV's Long OK).
+    OpenStrip,
+    /// The remote moves along the strip.
+    MoveStrip(isize),
+    /// OK on the strip's focus, or a press on an item (a screen reader's).
+    PickStrip(Option<Item>),
+}
+
+/// What the strip's OK asks of the app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StripPick {
+    /// The guide over the video.
+    Guide,
+    /// That channel, live.
+    Channel(usize),
+    /// The recently watched list emptied.
+    Clear,
 }
 
 /// Typed destination for the play bar's back button (no prose).
@@ -103,7 +125,15 @@ pub(crate) struct PlayBarHooks {
     pub(crate) catalog: Rc<dyn Fn() -> Rc<dyn Schedule>>,
     /// The number before a channel's name; none while numbers are hidden.
     pub(crate) channel_number: Rc<dyn Fn(usize) -> Option<u32>>,
+    /// A channel's number whether or not numbers show: what a strip tile
+    /// without a logo shows in its place.
+    pub(crate) tile_number: Rc<dyn Fn(usize) -> u32>,
     pub(crate) channel_name: Rc<dyn Fn(usize) -> String>,
+    /// The recently watched live channels, newest first (the runtime's).
+    pub(crate) recent_channels: Rc<dyn Fn() -> Vec<usize>>,
+    /// Does what OK on the strip picked; the strip has closed for a
+    /// channel or the guide.
+    pub(crate) strip_picked: Rc<dyn Fn(StripPick)>,
 }
 
 /// Per-window store for the play bar's visibility, focus, idle deadline, and measured size.
@@ -111,6 +141,8 @@ pub(crate) struct PlayBarHooks {
 pub(crate) struct PlayBarStore {
     bar: Signal<PlayBar>,
     size: Signal<Option<Size<Points>>>,
+    /// The recently watched strip, while it shows in the bar's place.
+    strip: Signal<Option<Strip>>,
     port: Stored<Rc<dyn PlayBarPort>>,
     hooks: Stored<PlayBarHooks>,
 }
@@ -120,9 +152,101 @@ impl PlayBarStore {
         Self {
             bar: signal(PlayBar::default()),
             size: signal(None),
+            strip: signal(None),
             port: stored(Rc::new(port) as Rc<dyn PlayBarPort>),
             hooks: stored(hooks),
         }
+    }
+
+    /// Whether a live channel plays, for the strip: not a replay, a
+    /// recording, a movie or an episode.
+    pub(crate) fn strip_offered_untracked(self) -> bool {
+        let hooks = self.hooks();
+        untracked(|| {
+            (hooks.playback_kind)() == Playback::Live
+                && !(hooks.on_demand_active)()
+                && (hooks.playing_channel)().is_some()
+        })
+    }
+
+    /// The strip's channels with their keys, in order: none but while a
+    /// live channel plays.
+    ///
+    /// The channel playing is left out; so are blocked channels, which
+    /// zapping skips too. A zap still waiting to tune changes nothing
+    /// here: any other key cancels it, and the strip must not change
+    /// under the remote's focus as that key arrives. The strip follows the
+    /// runtime's list as any window plays a channel or the list is cleared
+    /// (`recent_channels` tracks the shared list version).
+    pub(crate) fn strip_entries(self) -> Vec<(usize, String)> {
+        self.strip_list().0
+    }
+
+    /// [`Self::strip_entries`], and whether the history Clear empties holds
+    /// channels, shown or left out.
+    fn strip_list(self) -> (Vec<(usize, String)>, bool) {
+        let hooks = self.hooks();
+        (hooks.guide_data)();
+        if (hooks.playback_kind)() != Playback::Live || (hooks.on_demand_active)() {
+            return (Vec::new(), false);
+        }
+        let Some(playing) = (hooks.playing_channel)() else {
+            return (Vec::new(), false);
+        };
+        let catalog = (hooks.catalog)();
+        let history = (hooks.recent_channels)();
+        let watched: Vec<usize> = history
+            .iter()
+            .copied()
+            .filter(|&channel| catalog.channel_block(channel) == Block::None)
+            .collect();
+        let entries = strip::channels(&watched, Some(playing))
+            .into_iter()
+            .filter_map(|channel| Some((channel, catalog.channel_key(channel)?)))
+            .collect();
+        (entries, !history.is_empty())
+    }
+
+    /// The strip's channels by key and whether Clear can act.
+    pub(crate) fn strip_row(self) -> Row {
+        let (entries, history) = self.strip_list();
+        Row::new(entries.into_iter().map(|(_, key)| key).collect(), history)
+    }
+
+    /// Whether the strip shows in the bar's place.
+    pub(crate) fn strip_open(self) -> bool {
+        self.strip.with(Option::is_some)
+    }
+
+    pub(crate) fn strip_open_untracked(self) -> bool {
+        self.strip.with_untracked(Option::is_some)
+    }
+
+    /// The remote's focus on `row`, by place (TV Guide 0, the channels
+    /// from 1, Clear last), while the strip shows.
+    pub(crate) fn strip_index(self, row: &Row) -> Option<usize> {
+        self.strip
+            .with(|strip| strip.as_ref().map(|strip| strip.index(row)))
+    }
+
+    /// Keeps the remote's focus on an item of the strip as the strip
+    /// changes: when its channel leaves (it started playing, here or in
+    /// another window) focus takes the first channel, and once the list is
+    /// cleared, TV Guide. What is highlighted is what OK acts on.
+    pub(crate) fn bind_strip(self) {
+        effect(move || {
+            if !self.strip_open() {
+                return;
+            }
+            let row = self.strip_row();
+            untracked(|| {
+                if let Some(mut strip) = self.strip.get_untracked()
+                    && strip.settle(&row)
+                {
+                    self.strip.set(Some(strip));
+                }
+            });
+        });
     }
 
     pub(crate) fn hooks(self) -> PlayBarHooks {
@@ -177,7 +301,52 @@ impl PlayBarStore {
     pub(crate) fn hide(self) {
         if untracked(|| self.bar.try_get()).is_some() {
             self.bar.update(PlayBar::hide);
+            self.close_strip_if_hidden();
         }
+    }
+
+    /// The strip goes with the bar.
+    fn close_strip_if_hidden(self) {
+        if !self.bar.with_untracked(|b| b.shown) {
+            self.close_strip();
+        }
+    }
+
+    fn close_strip(self) {
+        if self.strip.with_untracked(Option::is_some) {
+            self.strip.set(None);
+        }
+    }
+
+    /// OK on the strip: what it picked, its focus first moved to `item`
+    /// when one was pressed. A channel or the guide closes it.
+    fn pick_strip(self, item: Option<Item>) {
+        let (entries, history) = untracked(|| self.strip_list());
+        let row = Row::new(
+            entries.iter().map(|(_, key)| key.clone()).collect(),
+            history,
+        );
+        let Some(mut strip) = self.strip.get_untracked() else {
+            return;
+        };
+        let pick = match item {
+            Some(item) => {
+                let pick = strip.press(item, &row);
+                self.strip.set(Some(strip));
+                pick
+            }
+            None => strip.pick(&row),
+        };
+        let picked = match pick {
+            Some(Pick::Guide) => StripPick::Guide,
+            Some(Pick::Channel(at)) => StripPick::Channel(entries[at].0),
+            Some(Pick::Clear) => StripPick::Clear,
+            None => return,
+        };
+        if picked != StripPick::Clear {
+            self.hide();
+        }
+        (self.hooks().strip_picked)(picked);
     }
 
     pub(crate) fn command(self, cmd: PlayBarCommand) {
@@ -186,6 +355,17 @@ impl PlayBarStore {
         }
         let port = self.port();
         let now = port.now_ms();
+        // The bar's own controls take the strip's place.
+        if matches!(
+            cmd,
+            PlayBarCommand::PointerMoved
+                | PlayBarCommand::Tapped
+                | PlayBarCommand::Remote
+                | PlayBarCommand::FocusControl(_)
+                | PlayBarCommand::MoveFocus { .. }
+        ) {
+            self.close_strip();
+        }
         match cmd {
             PlayBarCommand::PointerMoved => self.bar.update(|b| b.pointer_moved(now)),
             PlayBarCommand::Tapped => self.bar.update(|b| b.tapped(now)),
@@ -218,7 +398,30 @@ impl PlayBarStore {
             PlayBarCommand::MoveFocus { delta, enabled } => {
                 self.bar.update(|b| b.move_focus(delta, &enabled, now))
             }
+            PlayBarCommand::OpenStrip => {
+                let row = untracked(|| self.strip_row());
+                self.bar.update(|b| b.remote(now));
+                self.strip.set(Some(Strip::open(&row)));
+            }
+            PlayBarCommand::MoveStrip(delta) => {
+                let row = untracked(|| self.strip_row());
+                if let Some(mut strip) = self.strip.get_untracked() {
+                    strip.step(delta, &row);
+                    if self
+                        .strip
+                        .with_untracked(|open| open.as_ref() != Some(&strip))
+                    {
+                        self.strip.set(Some(strip));
+                    }
+                }
+                self.bar.update(|b| b.used(now));
+            }
+            PlayBarCommand::PickStrip(item) => {
+                self.bar.update(|b| b.used(now));
+                self.pick_strip(item);
+            }
         }
+        self.close_strip_if_hidden();
         let Some(at) = self.bar.with_untracked(PlayBar::hide_at_ms) else {
             return;
         };
@@ -232,6 +435,7 @@ impl PlayBarStore {
                     self.bar.update(|b| {
                         b.tick(now);
                     });
+                    self.close_strip_if_hidden();
                 }
             }),
         );
@@ -332,7 +536,10 @@ mod tests {
                 ))
             }),
             channel_number: Rc::new(|_| None),
+            tile_number: Rc::new(|_| 0),
             channel_name: Rc::new(|_| String::new()),
+            recent_channels: Rc::new(Vec::new),
+            strip_picked: Rc::new(|_| {}),
         }
     }
 

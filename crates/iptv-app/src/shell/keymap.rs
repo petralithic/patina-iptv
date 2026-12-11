@@ -22,13 +22,29 @@ pub(crate) fn validated(b: &KeyBinding) -> Option<Binding> {
     )
 }
 
+/// The recently watched strip opens on a TV alone (`Keymap::tv`).
+pub(crate) fn strip_offered() -> bool {
+    idiom() == nsh_core::platform::Idiom::Tv
+}
+
+/// The saved bindings that act here. A key bound to the recently watched
+/// strip on a TV keeps its own meaning elsewhere, where the strip never
+/// opens.
+fn effective(bindings: &[KeyBinding]) -> impl Iterator<Item = Binding> + '_ {
+    let strip = strip_offered();
+    bindings
+        .iter()
+        .filter_map(validated)
+        .filter(move |b| strip || b.action != Action::ShowRecent)
+}
+
 pub(crate) fn keymap_for(bindings: &[KeyBinding], record_offered: bool) -> Keymap {
-    let mut map = if idiom() == nsh_core::platform::Idiom::Tv {
+    let mut map = if strip_offered() {
         Keymap::tv()
     } else {
         Keymap::for_profile(crate::shell::input::PROFILE)
     };
-    for b in bindings.iter().filter_map(validated) {
+    for b in effective(bindings) {
         map.set_override(b);
     }
     // Where Record now is not offered, nothing is bound to it by default
@@ -45,10 +61,7 @@ pub fn keymap() -> Keymap {
 }
 
 pub fn overridden(context: Context, key: RemoteKey) -> bool {
-    saved()
-        .iter()
-        .filter_map(validated)
-        .any(|b| b.context == Some(context) && b.key == key)
+    effective(&saved()).any(|b| b.context == Some(context) && b.key == key)
 }
 
 /// Preserve an explicit toggle for the resolved press without changing dedicated media

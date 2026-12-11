@@ -2,11 +2,12 @@
 //!
 //! | Key | Tap | Hold |
 //! | --- | --- | --- |
-//! | OK on TV | play bar | play bar |
+//! | OK on TV | play bar | the recently watched strip (live; else the play bar) |
 //! | Menu | control strip (again: hide) | – |
 //! | Up / Down | next / previous channel (`remote.player_up_down`: the channel list) | repeats |
 //! | Left | channel list over the video | channel list beside it |
 //! | Right | most recent channel | History |
+//! | Info | info card (again, or over the play bar: the program's details) | – |
 //! | Back | hide the panels, then the guide | stop playback |
 //!
 //! Over the card and the strip Left/Right move the focus, OK presses it and
@@ -109,13 +110,20 @@ pub(crate) fn apply(
         }
         Action::ShowPanels if ok_pauses(ui) => {
             crate::playback::player::toggle_pause(ui);
-            crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowInfo);
+            crate::root::panels::command(
+                ui,
+                crate::root::panels::PanelCommand::ShowInfo { by_key: false },
+            );
         }
         Action::ShowPanels => {
             crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowCard)
         }
-        Action::ShowControls if !fullscreen => return false,
-        Action::ShowControls if nsh_core::prelude::idiom() == nsh_core::platform::Idiom::Tv => {
+        // The recently watched strip where it is offered
+        // (`root::play_bar::key`); elsewhere the play bar, as OK.
+        Action::ShowControls | Action::ShowRecent if !fullscreen => return false,
+        Action::ShowControls | Action::ShowRecent
+            if nsh_core::prelude::idiom() == nsh_core::platform::Idiom::Tv =>
+        {
             if key == RemoteKey::Ok && crate::playback::player::failed(ui) {
                 crate::playback::player::retry(ui);
             } else if key == RemoteKey::Ok && crate::playback::seek::pending(ui) {
@@ -127,12 +135,14 @@ pub(crate) fn apply(
         Action::ShowControls if key == RemoteKey::Menu => {
             crate::root::panels::command(ui, crate::root::panels::PanelCommand::ToggleControls)
         }
-        Action::ShowControls => {
+        Action::ShowControls | Action::ShowRecent => {
             crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowControls)
         }
-        Action::ShowInfo if fullscreen => {
-            crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowInfo)
-        }
+        // Info again over the card or the play bar: `root::play_bar::key`.
+        Action::ShowInfo if fullscreen => crate::root::panels::command(
+            ui,
+            crate::root::panels::PanelCommand::ShowInfo { by_key: true },
+        ),
         Action::ShowHistory => crate::wiring::navigation::open_chooser(
             ui,
             crate::wiring::navigation::ChooserKind::History,

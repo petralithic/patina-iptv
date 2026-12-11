@@ -15,6 +15,10 @@ is below 1.0, a minor release may change behavior.
   Resume positions and watched status sync with Emby.
 - Support for XZ-compressed XMLTV program guides and M3U playlists (`.xml.xz`,
   `.m3u.xz`), detected automatically from the file contents.
+- On a TV, hold OK over live TV to open a strip of recently watched channels,
+  with the TV guide first and a button that clears the list last.
+- Press Info again over the info card or the play bar to read the program's
+  details. In Settings → Remote control, any key can open them directly.
 - **The guide opens on** setting (**Settings → Appearance → Categories**,
   **All channels** by default). Choose **Favorites** to start on your favorite
   channels; without any favorites, the guide opens on All channels.

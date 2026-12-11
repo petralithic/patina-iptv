@@ -270,6 +270,7 @@ remote_editor	record_offered
 remote_editor	resolve_effective
 remote_editor	save_bindings
 remote_editor	saved_bindings
+remote_editor	strip_offered
 search	begin_program_index
 search	begin_search
 search	build_program_index
