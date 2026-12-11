@@ -32,11 +32,17 @@ pub(super) struct RowFocus {
     pub selected: Memo<Option<i32>>,
 }
 
+type CellContent = (
+    Memo<Vec<Program>>,
+    Memo<Option<usize>>,
+    Memo<Option<String>>,
+);
+
 pub(super) fn cell(
     store: GuideStore,
     (kit, touch): (Kit, TouchHook),
-    (at, i): (Position, usize),
-    (programs, channel): (Memo<Vec<Program>>, Memo<Option<usize>>),
+    (_at, i): (Position, usize),
+    (programs, channel, key): CellContent,
     focus: RowFocus,
     now: Memo<i32>,
     (pan, size): (Pan, Scale),
@@ -123,7 +129,9 @@ pub(super) fn cell(
     };
     let focus_program = move |p: Program| {
         let view = (store.hooks().list_view)();
-        let row = at.index();
+        let Some(row) = super::tapped_row(&view, key.get_untracked().as_deref()) else {
+            return false;
+        };
         if p.end <= floor_of(&view, row, now.get_untracked()) {
             return false;
         }

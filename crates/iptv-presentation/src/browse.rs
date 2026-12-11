@@ -257,6 +257,9 @@ impl Focus {
                 self.rail = to;
                 Outcome::Moved
             }
+            (Pane::Rail, Move::Right) if self.rail == RailItem::Sports => {
+                Outcome::Open(RailItem::Sports)
+            }
             (Pane::Rail, Move::Right) => {
                 self.pane = Pane::Groups;
                 Outcome::Moved

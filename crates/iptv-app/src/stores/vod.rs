@@ -197,6 +197,8 @@ pub(crate) struct VodHooks {
     pub(crate) where_watched: Rc<dyn Fn(&Key) -> Watched>,
     pub(crate) play_vod: Rc<dyn Fn(Playing, PlaySource, bool)>,
     pub(crate) stop_playback: Rc<dyn Fn()>,
+    pub(crate) open_sports: Rc<dyn Fn()>,
+    pub(crate) sports_offered: Rc<dyn Fn() -> bool>,
     pub(crate) open_recordings: Rc<dyn Fn()>,
     pub(crate) open_add_playlist: Rc<dyn Fn()>,
     pub(crate) open_playlist_on_demand: Rc<dyn Fn(SourceId)>,
@@ -221,6 +223,8 @@ impl Default for VodHooks {
             where_watched: Rc::new(|_| Watched::Elsewhere),
             play_vod: Rc::new(|_, _, _| {}),
             stop_playback: Rc::new(|| {}),
+            open_sports: Rc::new(|| {}),
+            sports_offered: Rc::new(|| false),
             open_recordings: Rc::new(|| {}),
             open_add_playlist: Rc::new(|| {}),
             open_playlist_on_demand: Rc::new(|_| {}),
@@ -601,11 +605,14 @@ impl VodStore {
 
         // 2. Offered navigation destinations.
         let nav_offered = Rc::clone(&deps.hooks.navigation_offered);
-        let offered = computed(move || nav_offered());
+        let sports_offered = Rc::clone(&deps.hooks.sports_offered);
+        let offered = computed(move || (nav_offered(), sports_offered()));
         effect(move || {
-            let (catalogs, recordings) = offered.get();
-            self.screen
-                .update(|s| s.set_navigation(catalogs, recordings));
+            let ((catalogs, recordings), sports) = offered.get();
+            self.screen.update(|screen| {
+                screen.set_navigation(catalogs, recordings);
+                screen.set_sports_navigation(sports);
+            });
         });
 
         // 3. Debounced focused-card preview fetch (only while browser is open without details).
@@ -808,6 +815,12 @@ impl VodStore {
         };
         match self.screen.with_untracked(|s| s.destination) {
             Destination::Live => self.close(),
+            Destination::Sports => {
+                if (deps.hooks.sports_offered)() {
+                    self.close();
+                    (deps.hooks.open_sports)();
+                }
+            }
             Destination::Movies | Destination::Shows => {
                 let kind = if self
                     .screen

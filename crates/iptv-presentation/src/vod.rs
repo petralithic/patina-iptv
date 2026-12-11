@@ -136,6 +136,7 @@ struct Omitted {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Destination {
     Live,
+    Sports,
     #[default]
     Movies,
     Shows,
@@ -207,6 +208,8 @@ pub struct Screen {
     /// What the rail never offers here, set by the shell through
     /// [`Screen::set_navigation`] and kept across [`Screen::begin`].
     omitted: Omitted,
+    /// Whether the main window offers Sports alongside Live TV.
+    sports_offered: bool,
     /// The remote was sent off the empty screen's action because it moved
     /// to another playlist while a read was pending, or went away: the next
     /// settling of the panes must not put it back on the new action
@@ -253,6 +256,7 @@ impl Screen {
             offered: self.library.action().map(EmptyAction::target),
             compact: self.compact,
             omitted: self.omitted,
+            sports_offered: self.sports_offered,
             ..Default::default()
         };
         self.reload()
@@ -270,9 +274,20 @@ impl Screen {
             self.destination = Destination::Live;
         }
     }
+    /// Offers Sports independently of the on-demand catalog and recording support.
+    pub fn set_sports_navigation(&mut self, offered: bool) {
+        self.sports_offered = offered;
+        if !offered && self.destination == Destination::Sports {
+            self.destination = Destination::Live;
+        }
+    }
+
     /// The rail's destinations, in order.
     pub fn destinations(&self) -> Vec<Destination> {
         let mut destinations = vec![Destination::Live];
+        if self.sports_offered {
+            destinations.push(Destination::Sports);
+        }
         if !self.omitted.catalogs {
             destinations.extend([Destination::Movies, Destination::Shows]);
         }
@@ -509,6 +524,7 @@ impl Screen {
             generation: self.generation.wrapping_add(1),
             compact: self.compact,
             omitted: self.omitted,
+            sports_offered: self.sports_offered,
             ..Default::default()
         };
         self.reload()

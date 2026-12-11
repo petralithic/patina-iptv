@@ -152,9 +152,11 @@ Check the individual jobs for failures that need a fix.
   behavior changes.
 - Add or update tests with the change. A bug fix comes with a test that fails
   without it.
-- [CHANGELOG.md](CHANGELOG.md) records only user-facing changes and fixes. Add
-  a line to its Unreleased section when a user would notice the change.
-  Refactors, tests, CI, tooling and documentation get no entry.
+- Do not edit [CHANGELOG.md](CHANGELOG.md): it is written when a release is
+  prepared ([Release notes](docs/release.md#release-notes)), and CI fails a
+  PR that changes it. When a user would notice the change, write one
+  plain-language sentence in the PR's **Release note** section; otherwise
+  write `none`.
 - Dependency changes update `Cargo.lock` on purpose, and the runner lock with
   it; see [Locked package builds](docs/release.md#locked-package-builds).
 

@@ -111,7 +111,7 @@ fn schedule_abbreviations_require_upstream_evidence() {
     assert_eq!(participants[1].initials, "GLC");
     let retrieval = Retrieval::new(&generated.records);
     assert!(matches!(
-        retrieval.find("GN vs GLC", "", "Generated Arena", None, kickoff),
+        retrieval.find("GN vs GLC", None, "", "Generated Arena", None, kickoff),
         Match::Unknown
     ));
 
@@ -121,7 +121,7 @@ fn schedule_abbreviations_require_upstream_evidence() {
     let supplied = parse_scoreboard(&json_board(vec![game], true), &window()).unwrap();
     let retrieval = Retrieval::new(&supplied.records);
     assert!(matches!(
-        retrieval.find("GN vs GLC", "", "Generated Arena", None, kickoff),
+        retrieval.find("GN vs GLC", None, "", "Generated Arena", None, kickoff),
         Match::Unique(_, NameEvidence::Title)
     ));
 }
@@ -380,6 +380,17 @@ fn partial_and_failed_refresh_keep_last_good_fixtures_then_complete_absence_repl
         &window(),
     )
     .unwrap();
+    let logo_team = generated.records[0].logos[0].team.clone();
+    let logo_is_current = |now| {
+        let mut snapshot = crate::sports::SportsSnapshot::default();
+        let observed = crate::sports::observe_fixtures(
+            &owner.sports_state().fixtures,
+            window().interval(),
+            now,
+        );
+        crate::sports::fixture_links::project(&mut snapshot, observed, now);
+        snapshot.team_logos[&logo_team][0].has_current_metadata()
+    };
     let partial = FixtureBatch {
         records: Vec::new(),
         coverage: FixtureCoverage::Partial,
@@ -397,6 +408,7 @@ fn partial_and_failed_refresh_keep_last_good_fixtures_then_complete_absence_repl
     allow(&owner, Script(responses.clone()));
     let fetch = |now| executor.block_on(owner.refresh_sports_fixtures(window(), now));
     assert_eq!(fetch(NOW).unwrap().records.len(), 1);
+    assert!(logo_is_current(NOW));
     assert_eq!(fetch(NOW + 1).unwrap().records.len(), 1, "use fresh cache");
     let partial = fetch(NOW + 60).unwrap();
     assert_eq!(
@@ -405,6 +417,7 @@ fn partial_and_failed_refresh_keep_last_good_fixtures_then_complete_absence_repl
         "partial absence must retain last good event"
     );
     assert_eq!(partial.coverage, FixtureCoverage::Partial);
+    assert!(!logo_is_current(NOW + 60));
     owner
         .sports_state()
         .fixtures
@@ -597,6 +610,7 @@ fn live_airing_proof_survives_refresh_handoff_until_the_schedule_changes() {
         from: NOW,
         to: NOW + 3_600,
         title: "Generated Northport @ Generated Lake City".into(),
+        sub_title: None,
         category: String::new(),
         description: None,
         explicit_end: true,
@@ -618,6 +632,7 @@ fn live_airing_proof_survives_refresh_handoff_until_the_schedule_changes() {
             scope.interval(),
             now,
             &retrieval,
+            |_| true,
             |_| Ok::<_, std::convert::Infallible>(false),
         )
         .unwrap()
@@ -919,7 +934,6 @@ fn espn_discovers_by_day_and_shares_only_same_league_days_and_team_directory() {
         ("nhl", "hockey/nhl", ""),
         ("premier-league", "soccer/eng.1", ""),
         ("champions-league", "soccer/uefa.champions", ""),
-        ("world-cup", "soccer/fifa.world", ""),
         ("ncaab", "basketball/mens-college-basketball", "&groups=50"),
         (
             "ncaawb",
@@ -954,6 +968,15 @@ fn espn_discovers_by_day_and_shares_only_same_league_days_and_team_directory() {
         .map(|scope| scope.league().0.clone())
         .collect();
     assert_eq!(enabled, leagues.map(|(key, _, _)| key.to_owned()));
+    let paused = FixtureWindow::new(
+        LeagueKey(iptv_core::sports::leagues::WORLD_CUP.to_owned()),
+        window().interval(),
+    )
+    .unwrap();
+    assert_eq!(
+        block_on_ui(owner.refresh_sports_fixtures(paused, NOW)),
+        Err(FixtureError::Unsupported)
+    );
 
     let server = std::thread::spawn(move || {
         let mut requests = std::collections::BTreeSet::new();

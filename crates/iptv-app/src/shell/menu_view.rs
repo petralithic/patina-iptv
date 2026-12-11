@@ -15,9 +15,6 @@ use crate::stores::menu::{MenuPanelView, MenuStore};
 use crate::theme::{LIST_TEXT, RADIUS_LARGE};
 use crate::tint;
 
-/// The panel's width at full size (scaled with the guide).
-const PANEL_W: f32 = 400.0;
-
 /// Main context menu and program description layer (when not showing the
 /// playlist visibility popup).
 pub(crate) fn layer(
@@ -134,7 +131,7 @@ fn menu_layer(
                 .test_id("menu-panel")
                 .w(move || {
                     px(size
-                        .whole(PANEL_W)
+                        .whole(list_rows::CONTEXT_MENU_WIDTH)
                         .min(crate::kit::viewport::size().width.0))
                 })
                 .accessibility_elements_hidden(menu_hidden)

@@ -470,7 +470,6 @@ const SYSTEM_CLOCK_HEADLESS_START_FILES: &[&str] = &[
     "isolated.rs",
     "library_cached_epg.rs",
     "multiview_menu.rs",
-    "page_states.rs",
     "pane_collapse.rs",
     "parental.rs",
     "personalization.rs",

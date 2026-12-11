@@ -139,6 +139,46 @@ class Contract(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "tag"):
                 plan.check_changelog(root, "refs/tags/v9.8.8")
 
+    def test_a_beta_needs_its_own_section_and_unreleased_never_stands_in(self):
+        plan = module("release-plan")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "Cargo.toml").write_text('[workspace.package]\nversion="9.8.7-beta.2"\n')
+            page = root / "CHANGELOG.md"
+            for text in ("## [Unreleased]\n\n- Synthetic.\n\n## [9.8.6] - 2026-01-01\n\n- Earlier.\n",
+                         "## [9.8.7-beta.1] - 2026-01-01\n\n- Synthetic.\n",
+                         "## [9.8.7]\n\n- Synthetic.\n",
+                         "## [9.8.7-beta.2] - 2026-01-02\n\n<!-- skipped:\n#4 tests only\n-->\n"):
+                page.write_text(text)
+                with self.subTest(text=text), self.assertRaisesRegex(ValueError, r"\[9\.8\.7-beta\.2\]"):
+                    plan.check_changelog(root, "refs/tags/v9.8.7-beta.2")
+            page.write_text("## [9.8.7-beta.2] - 2026-01-02\n\n### Fixed\n\n- Synthetic fix. <!-- #5 -->\n\n"
+                            "<!-- skipped:\n#4 tests only\n-->\n\n## [9.8.7-beta.1] - 2026-01-01\n\n- Earlier.\n")
+            plan.check_changelog(root, "refs/tags/v9.8.7-beta.2")
+            plan.check_changelog(root, "refs/heads/master")
+
+    def test_the_release_section_is_read_around_html_comments(self):
+        plan = module("release-plan")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "Cargo.toml").write_text('[workspace.package]\nversion="9.8.7"\n')
+            page = root / "CHANGELOG.md"
+            # A heading or bullet inside a comment is not real: the section
+            # goes on past it, and a commented-out bullet is no entry.
+            page.write_text("## [9.8.7]\n\n<!-- skipped:\n#4 tests only\n-->\n<!--\n## [9.8.6]\n-->\n\n"
+                            "* Synthetic fix. <!-- #5 -->\n")
+            plan.check_changelog(root, "refs/tags/v9.8.7")
+            for text in ("## [9.8.7]\n\n<!--\n- Commented out.\n-->\n",
+                         "## [9.8.7]\n\n- <!-- #5 -->\n",
+                         "## [9.8.7]\n\n- One.\n\n## [9.8.7]\n\n- Two.\n",
+                         # A comment opened on the heading line hides the bullet under it.
+                         "## [9.8.7] <!-- draft\n- Hidden.\n-->\n",
+                         # So does a fenced code block.
+                         "## [9.8.7]\n\n```md\n- Example.\n```\n"):
+                page.write_text(text)
+                with self.subTest(text=text), self.assertRaisesRegex(ValueError, r"\[9\.8\.7\]"):
+                    plan.check_changelog(root, "refs/tags/v9.8.7")
+
     def test_manual_promotion_requires_both_inputs_on_master_without_rehearsal(self):
         plan = module("release-plan")
         valid = ("workflow_dispatch", "refs/heads/master", "android-desktop", "false", "v9.8.7", "17")

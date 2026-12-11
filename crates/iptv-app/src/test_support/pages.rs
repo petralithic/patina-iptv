@@ -41,6 +41,7 @@ mod sports_page;
 enum State {
     VodEmpty,
     VodLoaded,
+    VodSports,
     VodError,
     GuideMatched,
     GuideNoData,
@@ -48,6 +49,8 @@ enum State {
     SportsGuide,
     SportsLogos,
     SportsLargeText,
+    SportsScores,
+    SportsDetails,
     SettingsGeneral,
     SettingsSports,
     SettingsFontSize,
@@ -59,16 +62,19 @@ enum State {
 }
 
 /// Every page state by name, in the order [`page_state_names`] lists them.
-const STATES: [(&str, State); 17] = [
+const STATES: &[(&str, State)] = &[
     ("vod-empty", State::VodEmpty),
     ("vod-loaded", State::VodLoaded),
+    ("vod-sports", State::VodSports),
     ("vod-error", State::VodError),
     ("guide-assign-matched", State::GuideMatched),
     ("guide-assign-no-data", State::GuideNoData),
     ("guide-assign-filtered", State::GuideFiltered),
     ("sports-guide", State::SportsGuide),
     ("sports-guide-logos", State::SportsLogos),
+    ("sports-guide-scores", State::SportsScores),
     ("sports-guide-large-text", State::SportsLargeText),
+    ("sports-guide-details", State::SportsDetails),
     ("settings-general", State::SettingsGeneral),
     ("settings-sports", State::SettingsSports),
     ("settings-font-size", State::SettingsFontSize),
@@ -145,7 +151,7 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
     let input = if idiom() == nsh_core::platform::Idiom::Tv
         || matches!(
             state,
-            State::SportsGuide | State::SportsLogos | State::SportsLargeText
+            State::SportsGuide | State::SportsLogos | State::SportsLargeText | State::SportsScores
         ) {
         Input::Keys
     } else {
@@ -163,16 +169,17 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
         .id("main")
         .content(move || {
             let page = match state {
-                State::VodEmpty | State::VodLoaded | State::VodError => {
+                State::VodEmpty | State::VodLoaded | State::VodSports | State::VodError => {
                     mount_vod(state, tasks, kit, touch).into_element()
                 }
                 State::GuideMatched | State::GuideNoData | State::GuideFiltered => {
                     mount_guide(state, kit, touch).into_element()
                 }
-                State::SportsGuide | State::SportsLogos | State::SportsLargeText => {
-                    sports_page::mount(kit, touch, matches!(state, State::SportsLogos))
-                        .into_element()
-                }
+                State::SportsGuide
+                | State::SportsLogos
+                | State::SportsLargeText
+                | State::SportsScores
+                | State::SportsDetails => sports_page::mount(kit, touch, state).into_element(),
                 State::SettingsGeneral
                 | State::SettingsSports
                 | State::SettingsFontSize
@@ -212,6 +219,7 @@ fn mount_vod(state: State, tasks: FixtureTasks, kit: Kit, touch: TouchHook) -> i
         port,
         tasks,
         VodHooks {
+            sports_offered: Rc::new(move || matches!(state, State::VodSports)),
             source_vods: Rc::new(move |_| {
                 vec![SourceVod {
                     source: 1,

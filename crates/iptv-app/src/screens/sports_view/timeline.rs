@@ -1,9 +1,7 @@
 //! All rows use the same timeline coordinates and common guide chrome.
 
-use std::collections::BTreeMap;
-
-use iptv_core::sports::{Event, EventKey, Interval, TeamKey, WatchStatus};
-use iptv_presentation::sports::{Coverage, RowKey, Scores, Timeline, rows};
+use iptv_core::sports::{Event, EventKey, Interval, TeamKey};
+use iptv_presentation::sports::{Coverage, RowKey, Timeline};
 use nsh_core::prelude::*;
 
 use crate::kit::facts::{Kit, TouchHook};
@@ -40,8 +38,9 @@ struct TeamRow {
 }
 
 impl TeamRow {
-    fn build(events: &[Event]) -> Vec<Self> {
-        rows(events)
+    fn build(store: SportsStore, events: &[Event]) -> Vec<Self> {
+        store
+            .rows(events)
             .into_iter()
             .map(|row| {
                 let mut ends = Vec::new();
@@ -169,26 +168,7 @@ pub(super) fn grid(
     size: Scale,
 ) -> impl IntoElement {
     let group = computed(move || store.focus().group);
-    let events = computed(move || {
-        let mut events = group.with(|group| store.group_events(group));
-        if store.scores() == Scores::Visible {
-            let snapshot = store.snapshot();
-            let mut broadcasts = BTreeMap::new();
-            for choice in &snapshot.options {
-                if choice.option.status == WatchStatus::Confirmed {
-                    broadcasts
-                        .entry(&choice.option.event)
-                        .or_insert(choice.option.airing);
-                }
-            }
-            for event in &mut events {
-                if let Some(airing) = broadcasts.get(&event.key) {
-                    event.interval = Some(*airing);
-                }
-            }
-        }
-        events
-    });
+    let events = computed(move || group.with(|group| store.group_events(group)));
     let projection = computed(move || {
         events.with(|events| {
             Timeline::new(store.window(), store.now(), Coverage::ListedGames, events)
@@ -208,7 +188,7 @@ pub(super) fn grid(
                 })
                 .cloned()
                 .collect::<Vec<_>>();
-            TeamRow::build(&visible)
+            TeamRow::build(store, &visible)
         })
     });
     let list_ref = element_ref();
@@ -528,6 +508,22 @@ fn team_row(
     let key = row.key.clone();
     let selected = computed(move || store.focus().row.as_ref() == Some(&key));
     let name = row.name;
+    let team = stored(match &row.key {
+        RowKey::Team(team) => Some(team.clone()),
+        _ => None,
+    });
+    let select_team = move || {
+        touch.notify();
+        if let Some(team) = team.with(|team| team.clone()) {
+            store.activate_team(&team);
+        }
+    };
+    let team_options = move || {
+        touch.notify();
+        if let Some(team) = team.with(|team| team.clone()) {
+            store.open_team_options(team);
+        }
+    };
     let logo = match (&row.key, row.initials) {
         (RowKey::Team(team), Some(initials)) => Some(team_logo(store, kit, size, team, initials)),
         _ => None,
@@ -537,33 +533,44 @@ fn team_row(
     } else {
         || tr("Other sports")
     };
+    let label = stored(name.unwrap_or_else(|| fallback().to_owned()));
+    let team_column = view()
+        .test_id("sports-team-channel")
+        .w(move || viewport.team_width.get())
+        .h(move || px(size.whole(ROW)))
+        .flex_shrink_0()
+        .overflow_hidden()
+        .px(move || size.px(8.0))
+        .gap(move || size.px(10.0))
+        .flex_row()
+        .items_center()
+        .child(logo)
+        .child(
+            text(move || label.with(|label| label.clone()))
+                .test_id("sports-team-name")
+                .flex_1()
+                .min_w(px(0.0))
+                .font_family(SANS)
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .text_size(move || size.text_px(CHANNEL))
+                .text_color(rgb(BRIGHT_TEXT)),
+        );
+    let team_column = if team.with(|team| team.is_some()) {
+        team_column
+            .role(AccessibilityRole::Button)
+            .label(move || label.with(|label| label.clone()))
+            .on_press(select_team)
+            .on_long_press(team_options)
+            .on_context_menu(move |_: &nsh_core::ContextMenuEvent| team_options())
+    } else {
+        team_column
+    };
     view()
         .test_id("sports-team-row")
         .h(move || px(size.whole(ROW) * row.lanes as f32))
         .flex_row()
-        .child(
-            view()
-                .w(move || viewport.team_width.get())
-                .h(move || px(size.whole(ROW)))
-                .flex_shrink_0()
-                .overflow_hidden()
-                .px(move || size.px(8.0))
-                .gap(move || size.px(10.0))
-                .flex_row()
-                .items_center()
-                .child(logo)
-                .child(
-                    text(move || name.as_deref().unwrap_or_else(fallback).to_owned())
-                        .test_id("sports-team-name")
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .font_family(SANS)
-                        .number_of_lines(1)
-                        .text_overflow(nsh_core::EllipsizeMode::Tail)
-                        .text_size(move || size.text_px(CHANNEL))
-                        .text_color(rgb(BRIGHT_TEXT)),
-                ),
-        )
+        .child(team_column)
         .child(
             view()
                 .test_id("sports-team-programs")
@@ -663,12 +670,25 @@ fn game(
     let title = name.clone();
     let key = cell.event.key.clone();
     let lane = cell.lane;
-    let label = move || format!("{name} · {}", event_time(&cell.event, store.scores()));
+    let details = computed(move || {
+        let scores = store.scores();
+        (
+            event_time(&cell.event, scores),
+            scores.for_event(&cell.event),
+        )
+    });
+    let label = move || details.with(|(time, _)| format!("{name} · {time}"));
     let event_for_menu = key.clone();
     let hover_row = row.clone();
     let hover_key = key.clone();
     let context_row = row.clone();
     let press = move || click(store, touch, &row, &key);
+    let options = move || {
+        touch.notify();
+        if store.focus_event(&context_row, &event_for_menu) {
+            store.show_details(event_for_menu.clone(), false);
+        }
+    };
     look::program_cell(size)
         .test_id("sports-game")
         .role(AccessibilityRole::Cell)
@@ -694,15 +714,16 @@ fn game(
             }
         })
         .on_press(press)
-        .on_context_menu(move |_: &nsh_core::ContextMenuEvent| {
-            touch.notify();
-            if store.focus_event(&context_row, &event_for_menu) {
-                store.show_details(event_for_menu.clone(), false);
-            }
-        })
+        .on_long_press(options.clone())
+        .on_context_menu(move |_: &nsh_core::ContextMenuEvent| options())
         .child(
-            look::program_title(size, move || title.clone())
-                .text_color(move || rgba(color.get().1)),
+            look::program_title(size, move || {
+                details.with(|(_, score)| match score {
+                    Some([first, second]) => format!("{first}–{second} · {title}"),
+                    None => title.clone(),
+                })
+            })
+            .text_color(move || rgba(color.get().1)),
         )
 }
 

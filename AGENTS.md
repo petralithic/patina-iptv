@@ -12,9 +12,11 @@ See [docs/README.md](docs/README.md) for the full documentation map.
 - **Original design only.** Never copy files, code, artwork, icons, fonts,
   layouts, or wording from third-party APKs. `crates/iptv-app/src/theme.rs`
   holds Patina's original palette; preserve its independent design.
-- **Changelog is user-facing only.** `CHANGELOG.md` records only user-facing
-  changes and fixes. Refactors, tests, CI, tooling, and documentation get no
-  entry.
+- **Changelog is written at release time.** Never edit `CHANGELOG.md`
+  outside a release-prep PR (a `release/v<version>` branch; CI fails any
+  other PR that does). Put the user-facing sentence in the PR's **Release
+  note** section, or `none` for refactors, tests, CI, tooling and docs.
+  Preparing a release follows [Release notes](docs/release.md#release-notes).
 
 ## Architecture & Platform Invariants
 

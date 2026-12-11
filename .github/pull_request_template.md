@@ -2,6 +2,12 @@
 
 <!-- Briefly describe the changes and link any related issues or audit finding IDs. -->
 
+## Release note
+
+<!-- Optional. One plain-language sentence a user would notice, for the release's
+changelog, or "none" for CI, tests, refactors and docs. Never edit CHANGELOG.md:
+it is written when a release is prepared (docs/release.md, Release notes). -->
+
 ## Pre-merge Checklist
 
 - [ ] **Synthetic data only:** Confirmed that tests, fixtures, docs, logs, screenshots, and commit messages contain only synthetic/mock data. No real provider URLs, names, channel lists, or credentials.

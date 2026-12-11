@@ -146,6 +146,29 @@ jobs:
           filter: blob:none
       - name: Test tier selection and failure propagation
         run: python3 tools/ci/test-validation-plan.py
+      # Only a release-prep PR (a release/v<version> branch of this repository)
+      # edits CHANGELOG.md, and it must cover every PR merged since the last
+      # tag (docs/release.md, Release notes). The checker comes from the base
+      # branch (HEAD^1 of the merge commit), so a PR cannot change the rule it
+      # is checked by; the PR's tree is only data. Git only: no token, no build.
+      - name: Keep CHANGELOG.md to release-prep pull requests
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          SAME_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          set -euo pipefail
+          trusted="$RUNNER_TEMP/changelog-guard"
+          mkdir -p "$trusted"
+          for script in changelog-sources.py changelog_sections.py; do
+            if ! git cat-file -e "HEAD^1:tools/ci/$script" 2>/dev/null; then
+              echo "::notice::The base branch has no tools/ci/$script yet; the CHANGELOG.md guard starts once it merges."
+              exit 0
+            fi
+            git show "HEAD^1:tools/ci/$script" > "$trusted/$script"
+          done
+          python3 "$trusted/changelog-sources.py" --root "$PWD" guard \
+            --branch "$HEAD_REF" --same-repository "$SAME_REPOSITORY"
       - name: Lint workflow definitions
         if: needs.plan.outputs.actionlint == 'true'
         timeout-minutes: 3

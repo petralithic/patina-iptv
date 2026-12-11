@@ -9,13 +9,14 @@ use iptv_core::sports::reminders::Reminder;
 use iptv_core::sports::{EventKey, Interval, WatchOption, WatchStatus};
 use iptv_import::CancelToken;
 use iptv_presentation::search::SportsHit;
-use iptv_presentation::sports::GroupKey;
+use iptv_presentation::sports::{GroupKey, Scores};
 use iptv_runtime::inspection::InspectionControl;
 use iptv_runtime::sports::fixtures::FixtureConsent;
 use iptv_runtime::sports::{SportsOption, SportsSnapshot};
 use iptv_settings::{Value, keys::SPORTS_ESPN_FIXTURES};
 use nsh_core::prelude::*;
 
+use crate::kit::i18n::tr;
 use crate::root::sports_tune::{
     SportsPlaybackAction, can_add_to_multiview, cancel as cancel_playback, playing_action, select,
     select_multiview,
@@ -113,7 +114,7 @@ fn sync_fixture_preference(
     } else {
         FixtureConsent::Disabled
     };
-    let revoked = !enabled && store.fixture_enabled();
+    let revoked = !enabled && store.fixtures().enabled;
     runtime.set_sports_fixture_consent(consent);
     store.configure_fixtures(supported, enabled);
     revoked
@@ -258,6 +259,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     let now = now_unix();
     let (today, window) = crate::kit::clock::sports_windows(now)?;
     let follows_runtime = Rc::clone(&runtime);
+    let organization_runtime = Rc::clone(&runtime);
     let guide_runtime = Rc::clone(&runtime);
     let switch_runtime = Rc::clone(&runtime);
     let dismiss_runtime = Rc::clone(&runtime);
@@ -265,6 +267,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     let reminder_runtime = Rc::clone(&runtime);
     let delivery_runtime = Rc::clone(&runtime);
     let hooks = Hooks {
+        agenda: crate::kit::layout::sports_agenda,
         espn_fixtures,
         team_image: artwork.clone().map(|artwork| {
             Rc::new(move |team, dark| artwork.source(SearchIndex(index), team, dark)) as Rc<_>
@@ -379,6 +382,14 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                 crate::root::search::close(ui);
             }
         }),
+        rail_items: Rc::new(move || crate::guide::lists::rail(ui)),
+        open_destination: Rc::new(move |item| {
+            crate::root::search::close(ui);
+            crate::guide::lists::open_groups(ui);
+            if item != iptv_presentation::browse::RailItem::Tv {
+                crate::guide::lists::open(ui, item);
+            }
+        }),
         return_rail: Rc::new(move || {
             crate::guide::lists::open_rail(ui, Some(iptv_presentation::browse::RailItem::Sports));
         }),
@@ -438,6 +449,26 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                 ));
             }
         }),
+        organization: None,
+        fullscreen: Rc::new(move || {
+            if untracked(|| crate::root::player::can_return(ui)) {
+                cancel_playback(ui);
+                crate::root::sports_tune::fullscreen(ui);
+            }
+        }),
+        save_organization: Rc::new(move |preferences| {
+            let runtime = Rc::clone(&organization_runtime);
+            Box::pin(async move {
+                let saved = runtime
+                    .save_sports_browse_preferences(preferences)
+                    .await
+                    .is_ok();
+                if !saved && ui.is_live() {
+                    ui.run(|| crate::kit::toast::notify(tr("Could not save Sports layout")));
+                }
+                saved
+            })
+        }),
         follow: Rc::new(move |follow, state| {
             let runtime = Rc::clone(&follows_runtime);
             Box::pin(async move { runtime.set_sports_follow(follow, state).await.ok() })
@@ -485,8 +516,8 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     });
     let query_bucket = computed(move || {
         crate::root::guide::focus_now(ui);
-        let live_fixtures = store.espn_fixtures()
-            && store.fixture_enabled()
+        let live_fixtures = store.fixtures().espn
+            && store.fixtures().enabled
             && store
                 .snapshot()
                 .events
@@ -498,6 +529,15 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     let foreground = computed(|| lifecycle() != nsh_core::platform::Lifecycle::Background);
     let fixture_visible = computed(move || visible(ui) && foreground.get());
     let fixture_group = computed(move || store.focus().group);
+    // Overview groups only fetch their normal fixture scope while scores are hidden.
+    // Score opt-in can also refresh the focused game's league.
+    let score_league = computed(move || {
+        if store.scores() != Scores::Visible || matches!(fixture_group.get(), GroupKey::League(_)) {
+            return None;
+        }
+        let event = store.focus().event?;
+        store.event(&event).map(|event| event.league)
+    });
     let search_open = computed(move || crate::root::search::is_open(ui));
     effect({
         let runtime = Rc::clone(&runtime);
@@ -513,7 +553,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
     if let Some(artwork) = artwork {
         effect(move || {
             let visible = fixture_visible.get() && !search_open.get();
-            artwork.update(store.fixture_enabled(), visible);
+            artwork.update(store.fixtures().enabled, visible);
         });
     }
     let active = computed(move || {
@@ -530,6 +570,11 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                 crate::wiring::tasks::spawn_in_app(async move {
                     let follows = runtime.list_sports_follows();
                     let saved = runtime.list_sports_reminders();
+                    if let Ok(preferences) = runtime.sports_browse_preferences().await
+                        && ui.is_live()
+                    {
+                        store.restore_organization(preferences);
+                    }
                     if let Ok(follows) = follows.await
                         && ui.is_live()
                     {
@@ -558,7 +603,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
             query_bucket.get(),
             crate::root::shared::data_version(ui),
             store.refresh_id(),
-            store.fixture_enabled(),
+            store.fixtures().enabled,
         );
         let now = if store.exploring() {
             crate::kit::clock::wall_unix()
@@ -576,8 +621,9 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
             store.querying();
         });
         let runtime = Rc::clone(&runtime);
-        let fetch_fixtures = fixture_visible.get() && store.fixture_enabled();
+        let fetch_fixtures = fixture_visible.get() && store.fixtures().enabled;
         let group = fixture_group.get();
+        let score_league = fetch_fixtures.then(|| score_league.get()).flatten();
         let follows = untracked(|| store.snapshot().follows.clone());
         crate::wiring::tasks::spawn_in_app(async move {
             let control = || InspectionControl {
@@ -636,6 +682,7 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
                             GroupKey::League(selected) => league == selected,
                             _ => {
                                 matches!(league.0.as_str(), "nba" | "nfl")
+                                    || score_league.as_ref() == Some(league)
                                     || follows.leagues.contains(league)
                                     || follows.teams.iter().any(|team| {
                                         let key = team.0.as_str();
@@ -669,7 +716,8 @@ pub(crate) fn install(ui: Owner, runtime: Rc<iptv_runtime::Runtime>) -> Option<S
             }
             let mut refreshes = stream::iter(windows)
                 .map(|fixture_window| runtime.refresh_sports_fixtures(fixture_window, now))
-                .buffer_unordered(2);
+                .buffer_unordered(2)
+                .take_until(token.canceled());
             while refreshes.next().await.is_some() {
                 remaining -= 1;
                 if token.is_canceled() || !ui.is_live() {

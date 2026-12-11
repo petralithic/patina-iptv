@@ -1,6 +1,7 @@
 //! A single scrollable list of fixtures for narrow windows and handheld devices.
 
 use iptv_core::sports::Event;
+use iptv_presentation::browse::RailItem;
 use nsh_core::prelude::*;
 
 use super::{
@@ -9,11 +10,12 @@ use super::{
 };
 use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::{LIST_ITEM, MEDIUM, SANS};
-use crate::kit::i18n::tr;
+use crate::kit::i18n::{tr, trf};
 use crate::kit::layout::{GuideHeader, PREVIEW_MARGIN};
 use crate::kit::scale::Scale;
 use crate::kit::sports_words::event_time;
-use crate::stores::sports::{OpenEventFrom, SportsControl, SportsStore};
+use crate::kit::ui_kit;
+use crate::stores::sports::{AgendaAction, OpenEventFrom, Pane, SportsControl, SportsStore};
 use crate::theme::{BRIGHT_TEXT, RADIUS};
 
 pub(super) fn content(
@@ -69,6 +71,10 @@ pub(super) fn content(
                 .bg(move || rgb(kit.with_theme(|theme| theme.background.window)))
                 .flex_1()
                 .min_h(px(0.0))
+                .child(when(
+                    move || !store.exploring(),
+                    move || navigation(store, kit, touch, size),
+                ))
                 .child(groups(store, touch, size))
                 .child(actions(store, touch, size))
                 .child(
@@ -99,6 +105,63 @@ pub(super) fn content(
         )
 }
 
+fn navigation(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl IntoElement {
+    use crate::kit::navigation_rail::{self as rail, ItemState};
+    const TAB_WIDTH: f32 = 44.0;
+    let rail_ref = element_ref();
+    let items = computed(move || store.rail_items());
+    let offset = signal(0.0_f32);
+    let focused = computed(move || {
+        let Pane::Rail(item) = store.pane() else {
+            return None;
+        };
+        items.with(|items| items.iter().position(|candidate| *candidate == item))
+    });
+    effect(move || {
+        if let Some(at) = focused.get() {
+            let pitch = TAB_WIDTH + 2.0 * rail::ITEM_SIDE_MARGIN;
+            let left = at as f32 * pitch;
+            let width = crate::kit::viewport::size().width.0;
+            let current = offset.get_untracked();
+            let next = if left < current {
+                left
+            } else if left + pitch > current + width {
+                left + pitch - width
+            } else {
+                return;
+            };
+            rail_ref.scroll_to(Point::new(px(next), px(0.0)), false);
+        }
+    });
+    strip(size)
+        .test_id("sports-navigation-rail")
+        .element_ref(&rail_ref)
+        .on_scroll(move |event: &ScrollEvent| offset.set(event.offset.x.0))
+        .bg(move || rgb(kit.with_theme(|theme| theme.background.panel)))
+        .child(dynamic(move || {
+            view()
+                .flex_row()
+                .children(items.get().into_iter().map(move |item| {
+                    rail::item_button(
+                        kit,
+                        touch,
+                        size,
+                        item,
+                        ItemState {
+                            visible: || true,
+                            expanded: || false,
+                            focused: move || store.pane() == Pane::Rail(item),
+                            selected: move || item == RailItem::Sports,
+                            height: || 44.0,
+                        },
+                        move || store.choose_destination(item),
+                    )
+                    .w(px(TAB_WIDTH))
+                    .flex_shrink_0()
+                }))
+        }))
+}
+
 fn groups(store: SportsStore, touch: TouchHook, size: Scale) -> impl IntoElement {
     strip(size)
         .test_id("sports-agenda-groups")
@@ -106,6 +169,11 @@ fn groups(store: SportsStore, touch: TouchHook, size: Scale) -> impl IntoElement
             row(size).children(store.groups().into_iter().map(move |group| {
                 let label = group.clone();
                 let selected = group.clone();
+                let menu_group = group.clone();
+                let options = move || {
+                    touch.notify();
+                    store.open_group_options(menu_group.clone());
+                };
                 control(
                     size,
                     touch,
@@ -114,6 +182,8 @@ fn groups(store: SportsStore, touch: TouchHook, size: Scale) -> impl IntoElement
                     move || store.select_group(group.clone()),
                 )
                 .role(AccessibilityRole::Tab)
+                .on_long_press(options.clone())
+                .on_context_menu(move |_: &nsh_core::ContextMenuEvent| options())
                 .flex_shrink_0()
             }))
         }))
@@ -165,6 +235,12 @@ fn card(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale, event: Even
     let schedule_key = event.key.clone();
     let schedule_only = computed(move || store.schedule_only(&schedule_key));
     let label = event.clone();
+    let context_key = event.key.clone();
+    let more_name = event.clone();
+    let options = move || {
+        touch.notify();
+        store.open_event(&context_key, OpenEventFrom::Agenda(AgendaAction::Details));
+    };
     let teams = matches!(event.participants.len(), 1 | 2).then(|| {
         view()
             .flex_row()
@@ -177,72 +253,100 @@ fn card(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale, event: Even
                     .bg(move || rgb(kit.with_theme(|theme| theme.guide().row_cell)))
             }))
     });
-    view().px(px(PREVIEW_MARGIN)).py(px(3.0)).child(
-        view()
-            .test_id("sports-agenda-event")
-            .role(AccessibilityRole::Button)
-            .label(move || display_title(store, &label))
-            .hint({
-                let event = event.clone();
-                move || {
-                    let time = event_time(&event, store.scores());
-                    if schedule_only.get() {
-                        format!(
-                            "{time} · {}",
-                            tr("Schedule only · No verified local channel")
-                        )
-                    } else {
-                        time
+    view()
+        .px(px(PREVIEW_MARGIN))
+        .py(px(3.0))
+        .flex_row()
+        .items_center()
+        .child(
+            view()
+                .test_id("sports-agenda-event")
+                .role(AccessibilityRole::Button)
+                .label(move || display_title(store, &label))
+                .hint({
+                    let event = event.clone();
+                    move || {
+                        let time = event_time(&event, store.scores());
+                        if schedule_only.get() {
+                            format!(
+                                "{time} · {}",
+                                tr("Schedule only · No verified local channel")
+                            )
+                        } else {
+                            time
+                        }
                     }
-                }
-            })
-            .accessibility_state(move || AccessibilityState {
-                selected: selected.get(),
-                ..Default::default()
-            })
-            .focusable(true)
-            .min_h(px(66.0))
-            .p(move || size.px(12.0))
-            .flex_row()
-            .items_center()
-            .gap(move || size.px(10.0))
-            .rounded(px(RADIUS))
-            .bg(move || rgb(kit.with_theme(|theme| theme.guide().cell)))
-            .on_press(move || {
-                touch.notify();
-                store.open_event(&event_key, OpenEventFrom::Agenda);
-            })
-            .child(teams)
-            .child(
-                view()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .gap(move || size.px(3.0))
-                    .child(
-                        text({
-                            let event = event.clone();
-                            move || display_title(store, &event)
-                        })
-                        .font_family(SANS)
-                        .font_weight(MEDIUM)
-                        .text_size(move || size.text_px(LIST_ITEM))
-                        .text_color(move || {
-                            rgb(if selected.get() {
-                                kit.with_theme(|theme| theme.accent.light)
-                            } else {
-                                BRIGHT_TEXT
+                })
+                .accessibility_state(move || AccessibilityState {
+                    selected: selected.get(),
+                    ..Default::default()
+                })
+                .focusable(true)
+                .min_h(px(66.0))
+                .flex_1()
+                .min_w(px(0.0))
+                .p(move || size.px(12.0))
+                .flex_row()
+                .items_center()
+                .gap(move || size.px(10.0))
+                .rounded(px(RADIUS))
+                .bg(move || rgb(kit.with_theme(|theme| theme.guide().cell)))
+                .on_press(move || {
+                    touch.notify();
+                    store.open_event(&event_key, OpenEventFrom::Agenda(AgendaAction::Play));
+                })
+                .on_long_press(options.clone())
+                .on_context_menu({
+                    let options = options.clone();
+                    move |_: &nsh_core::ContextMenuEvent| options()
+                })
+                .child(teams)
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap(move || size.px(3.0))
+                        .child(
+                            text({
+                                let event = event.clone();
+                                move || display_title(store, &event)
                             })
-                        })
-                        .number_of_lines(2),
+                            .font_family(SANS)
+                            .font_weight(MEDIUM)
+                            .text_size(move || size.text_px(LIST_ITEM))
+                            .text_color(move || {
+                                rgb(if selected.get() {
+                                    kit.with_theme(|theme| theme.accent.light)
+                                } else {
+                                    BRIGHT_TEXT
+                                })
+                            })
+                            .number_of_lines(2),
+                        )
+                        .child(secondary(size, move || event_time(&event, store.scores())))
+                        .child(when(schedule_only, move || {
+                            secondary(size, || {
+                                tr("Schedule only · No verified local channel").to_owned()
+                            })
+                            .test_id("sports-agenda-watch-state")
+                            .accessible(false)
+                        })),
+                ),
+        )
+        .child(
+            ui_kit::round_more(
+                || 36.0,
+                move || rgb(kit.with_theme(|theme| theme.guide().cell)),
+                move || {
+                    trf(
+                        "More options for {name}",
+                        &[("name", display_title(store, &more_name).as_str().into())],
                     )
-                    .child(secondary(size, move || event_time(&event, store.scores())))
-                    .child(when(schedule_only, move || {
-                        secondary(size, || {
-                            tr("Schedule only · No verified local channel").to_owned()
-                        })
-                        .test_id("sports-agenda-watch-state")
-                        .accessible(false)
-                    })),
-            ),
-    )
+                },
+                options,
+            )
+            .test_id("sports-agenda-options")
+            .flex_shrink_0()
+            .ml(px(4.0)),
+        )
 }

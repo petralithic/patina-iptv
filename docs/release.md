@@ -21,6 +21,7 @@ store forms.
 ## Contents
 
 - Build and publish: [packaging and releases](#packaging-and-releases),
+  [release notes](#release-notes),
   [platform signing](#platform-signing),
   [promoting a tag](#promote-an-existing-tag-manually),
   [rehearsal](#release-rehearsal),
@@ -229,8 +230,10 @@ The command updates `Cargo.toml`, every inherited workspace package version in
 `Cargo.lock`, `tools/ci/package.Cargo.lock` and the fuzz harness's `fuzz/Cargo.lock`,
 and the NSH packaging version in `crates/iptv-app/nsh.json` without
 updating dependencies. It accepts increasing MAJOR.MINOR.PATCH versions.
-Review and commit those changes, then tag that commit `v<version>` when ready.
 The command does not commit, tag, or publish. Tag/version mismatch fails.
+A release also needs its `CHANGELOG.md` section, written in a release-prep pull
+request: [Release notes](#release-notes) gives the whole procedure, and
+`tools/prepare-release.py` runs this command as its first step.
 Until `v<version>` exists, every master push builds and seals a full release
 candidate. Tag a master commit whose Validation run passed, so the Release
 workflow reuses its candidate instead of rebuilding it
@@ -243,6 +246,169 @@ checksum, attestation and publish steps. It signs with the release
 credentials, so it is refused on any other ref (`tools/ci/release-plan.py`).
 A tag publishes Android and desktop artifacts and SHA256SUMS to GitHub Releases only
 after every job succeeds.
+
+## Release notes
+
+Pull requests never edit `CHANGELOG.md`; parallel PRs conflicted on it
+constantly. A PR author puts the user-facing sentence in the PR's optional
+**Release note** section instead (or `none`). At release time a coding agent
+writes the version's section from the PRs merged since the previous tag, and a
+deterministic check proves every one of them is accounted for.
+
+**Section format.** The changelog has no `## [Unreleased]` section: every
+entry belongs to a version, betas included (`## [0.2.4-beta.1] - <date>`).
+There is exactly one section per version. Keep the existing voice: plain,
+user-facing prose bullets under `### Added`, `### Changed` and `### Fixed`,
+newest version on top, and a short paragraph for release-level notes such as
+preview builds. Each top-level bullet (`- ` or `* `) ends with an HTML comment
+citing the PRs it describes, so neither readers nor the update summary see
+numbers:
+
+```md
+- Sports finds the channel for many more games. <!-- #786 #811 -->
+```
+
+Only that trailing comment of a bullet with visible text cites. A comment on
+its own line, on a heading or on a paragraph covers nothing, and every bullet
+must carry one. PRs with nothing a user would notice (CI, tests, refactors,
+tooling, docs) go into a skip record inside the section, one PR per line with
+its reason:
+
+```md
+<!-- skipped:
+#803 tests only
+#812 CI: Windows lane split
+-->
+```
+
+Every tool reads sections the same way (`tools/ci/changelog_sections.py`): it
+scans the whole file once, so a heading or bullet inside an HTML comment (even
+one opened on a heading line) or inside a fenced code block is not real, and a
+citation must be a real comment that ends its bullet. Two sections for one
+version are an error. Add the version's compare link to the link list at the
+end of the file, `[<version>]: https://github.com/teng-lin/patina-iptv/compare/<previous tag>...v<version>`,
+and remove any `[Unreleased]:` link.
+
+**Which PRs.** `tools/ci/changelog-sources.py` reads the first-parent history
+since the previous tag: merge commits (`Merge pull request #N from ...`) and
+squash merges (a subject ending in `(#N)`). A beta covers the PRs since the
+newest `v<digit>` tag of any kind; a stable release covers those since the
+previous stable tag, so its section restates what its betas shipped.
+
+- `release_preparations` in the list: the release-prep PRs themselves, which
+  need no entry. A commit is one when its `CHANGELOG.md` change adds a
+  `## [<version>]` heading (merged or squashed, whatever its branch or title),
+  or when it merges a `release/v<version>` branch of the repository's owner
+  (`Merge pull request #N from <owner>/release/v<version>`, the owner read
+  from the `origin` remote) and changes `CHANGELOG.md`. A fork's branch is
+  never one. Merge release-prep PRs with a merge commit: a squash-merged
+  follow-up that adds no heading is not recognized.
+- `direct_commits`: first-parent commits with no PR number, pushed straight
+  to `master`. They cannot be cited, so `check` prints a warning for each and
+  does not fail. Read them and describe a user-facing one.
+
+**Procedure** (the agent's, from an up-to-date `master`):
+
+1. Compute the version: `python3 tools/bump-version.py <beta|patch|minor|major|version> --dry-run`
+   prints `Would bump <current> -> <version>`. If the workspace version is
+   not tagged yet (a bump merged earlier), it is the version and no bump is
+   needed. Then `git switch -c release/v<version> origin/master`.
+2. `python3 tools/prepare-release.py <kind or version>`, or with no argument
+   to keep the untagged workspace version. It resolves the previous tag and
+   fetches every PR with `gh` first, and writes the bump only once that
+   succeeded, so a failed run leaves the tree untouched; rerun it without an
+   argument once the bump is written. It writes
+   `target/release-notes/<version>.json` (compact: number, title, labels,
+   `release_note`, `changelog_lines` and the start of the body) and
+   `<version>.full.json` (whole bodies, URLs, commits), and prints the compact
+   path. It writes no prose.
+3. Read the compact JSON. `release_note` is `null` when absent and `"none"`
+   when the author said so; `changelog_lines` are the `CHANGELOG.md` lines the
+   PR's merge added; `unreleased` holds any entries still under
+   `## [Unreleased]`.
+4. Write `## [<version>] - <today>` above the newest version section. Use a
+   PR's Release note when present, otherwise its title and body; merge
+   related PRs into one bullet citing all of them; skip internal-only PRs.
+   Fold any `## [Unreleased]` entries in, citing the PRs whose
+   `changelog_lines` added them, and delete the `## [Unreleased]` heading and
+   its link. Add the version's compare link.
+5. `python3 tools/ci/changelog-sources.py check` must pass. It fails when a
+   listed PR has neither an entry nor a skip record, a citation or skip names
+   a PR outside the list, a PR is both cited and skipped or skipped twice, a
+   skip line is malformed, a bullet has no citation or no visible text, the
+   section is missing, duplicated or has no bullets, or `## [Unreleased]`
+   still has entries.
+6. Commit the bump and the section together and open a draft PR titled
+   `Prepare <version>` from the `release/v<version>` branch. Only a
+   `release/v<version>` branch of this repository may change `CHANGELOG.md`:
+   the `helpers` job of every PR runs the base branch's copy of
+   `changelog-sources.py guard`, which fails any other PR that does and
+   checks this one's coverage (below). A bump plus prose plans as a version
+   bump ([narrow PR plans](ci.md#narrow-pr-plans)).
+7. Merge it. Master Validation then builds and seals the release candidate
+   for the merge commit. This costs one master CI run per release.
+8. Tag that merge commit `v<version>` and push the tag. The Release workflow
+   reruns the check on the tagged commit, so a tag on a later commit, or a PR
+   that merged while the prep PR was open, fails before anything is built:
+   prepare again.
+
+The update summary (`tools/ci/update_manifest.py`) and `release-plan.py` read
+only the exact `## [<version>]` section and drop HTML comments.
+
+**What the guard checks on a release branch.** The branch names the version.
+If `v<version>` is not tagged yet, the section must cover every PR on the base
+branch since the previous tag, and the workspace version must be that version.
+If it is already tagged, the PR is fixing released notes: the section must
+still cover exactly that tag's range, and PRs merged after the tag are not
+asked for. Either way the PR may add no other version's heading.
+
+**A PR that merged after the preparation.** If a PR merges between the prep
+PR's merge and the tag, the tag gate asks for it. Refresh the section in a
+follow-up PR from a `release/v<version>` branch (the version is still
+untagged): add its entry or skip record, run `check`, and merge it with a
+merge commit. That merge is itself a release preparation, so it needs no
+citation, and the tag goes on the follow-up's merge commit.
+
+**A tag that never shipped.** A pushed `v*` tag whose release failed stays: the
+release tag ruleset lets only a bypass actor (the owner) delete or move it.
+Either the owner deletes it and the same version is prepared again, or the
+next beta covers everything since the last release that shipped:
+`tools/prepare-release.py beta --since <last published tag>`, and the section
+records the range with `<!-- since: <last published tag> -->`. The check, the
+guard and the tag-time check all honor that record. The record and every
+explicit `--since` (on `list`, `check` and `prepare-release.py`, which checks
+it before gathering anything) must name a `v<digit>` release tag no newer
+than the default previous tag, so they can widen a release but never narrow
+one.
+
+**Limits.**
+
+- The guard is advisory. It runs from the base branch's copy of the checker,
+  but the step itself lives in the PR's own `validation.yml`, so a PR could
+  remove it, and the repository has no required checks. The real gate is the
+  tag-time check on the tagged `master` commit, which runs that commit's own
+  reviewed workflow.
+- A tag on a commit from before this process runs that commit's old release
+  workflow, including its `[Unreleased]` fallback. Only ever tag a prep PR's
+  merge commit, as the procedure says.
+- Rebase merging is disabled in the repository settings, so every PR lands as
+  `Merge pull request #N` or `... (#N)` and is listed. Only commits pushed
+  straight to `master` appear as direct commits, with a warning. Re-enabling
+  rebase merging would reopen the gap: a rebase-merged PR's commits carry no
+  PR number and could not be cited.
+
+**First run.** Before this process, PRs added bullets under
+`## [Unreleased]`. The first release prepared with it (0.2.4-beta.1, since
+`v0.2.3`, with no argument since the version is already bumped) folds those
+bullets into its section as step 4 describes. Until that prep PR merges, no
+beta can be tagged: `## [Unreleased]` no longer stands in for a beta's
+section.
+
+A manual non-rehearsal run on `master` is the release's dry run, and its plan
+requires the same section a tag does. That includes a `platforms=all` run,
+the only path that validates iOS signing. So for a version that has no section
+yet, such as 0.2.4-beta.1 today, run it after the prep PR merges. A
+rehearsal needs no section.
 
 ## Promote an existing tag manually
 
@@ -268,6 +434,16 @@ If the tagged commit lacks versioned release notes, merge them into `master`
 before starting manual promotion. The publisher's workspace version must
 match the tag. Promotion still requires the tagged commit's matching version
 and the validated packages from that exact commit.
+
+Promotion also runs the [release notes](#release-notes) coverage check over
+the promoted tag's history, as a tag push does: first against the tagged
+commit's `CHANGELOG.md`, then, if that fails, against `master`'s. A missing
+section, a section with only a `### Fixed` heading, or a PR of that range with
+no entry or skip record stops the promotion before anything is signed, so the
+recovery path cannot skip coverage. Fix the notes in a `release/v<version>`
+PR to `master` first. The `CHANGELOG.md` that passed is uploaded as the
+`validated-changelog` artifact, and `update.json`'s summary is staged from
+exactly that file, never from the manifest job's own checkout.
 
 For a manually promoted release, `candidate-manifest.json` records the tag,
 the tagged commit, the validation run and the input digests. The final build
@@ -672,7 +848,9 @@ correct the inputs and publish a new digest; do not overwrite published bytes.
 ## Release contract and recovery
 
 Before a non-rehearsal build, `release-plan.py` requires the workspace version's
-nonempty changelog section; a release tag must match that version. Record platform
+own nonempty changelog section, for a beta too; a release tag must match that
+version. A tag push also requires that section to cover every PR merged since
+the previous tag ([Release notes](#release-notes)). Record platform
 preview/signing state and known compatibility changes there. Do not move a public
 tag or publish manually while a job is still running.
 

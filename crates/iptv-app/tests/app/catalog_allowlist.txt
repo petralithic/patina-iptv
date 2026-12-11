@@ -64,6 +64,8 @@ iptv-core/src/sports/leagues.rs	serie a
 # Fixture JSON field used to learn team aliases.
 iptv-runtime/src/sports/fixtures/scoreboard.rs	location
 # Folded guide terms are input patterns rather than app wording.
+iptv-runtime/src/sports/directory.rs	college basketball
+iptv-runtime/src/sports/directory.rs	ncaa basketball
 iptv-runtime/src/sports/directory.rs	next event
 iptv-runtime/src/sports/directory.rs	next game
 iptv-runtime/src/sports/directory.rs	no event

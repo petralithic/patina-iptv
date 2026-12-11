@@ -1,0 +1,134 @@
+//! Shared navigation tabs for the guide and Sports browser.
+
+use iptv_presentation::browse::RailItem;
+use nsh_core::{element::ImageSrc, prelude::*};
+
+use crate::kit::{
+    facts::{Kit, TouchHook},
+    fonts::LIST_ITEM,
+    i18n::tr,
+    scale::Scale,
+};
+use crate::theme::{FOCUSED_CELL, FOCUSED_TEXT, RADIUS, TEXT_SECONDARY_ALPHA};
+use crate::tint;
+
+const WHITE: u32 = 0xFFFFFF;
+/// Width with icons only, and with labels.
+pub const RAIL_W: f32 = 56.0;
+pub(crate) const RAIL_OPEN_W: f32 = 248.0;
+pub(crate) const ITEM_H: f32 = 44.0;
+const ICON: f32 = 22.0;
+pub(crate) const ITEM_MARGIN: f32 = 2.0;
+pub(crate) const ITEM_SIDE_MARGIN: f32 = 6.0;
+
+pub(crate) fn item_height_for(available: f32, count: usize) -> f32 {
+    let count = count.max(1) as f32;
+    (available / count - ITEM_MARGIN * 2.0).clamp(0.0, ITEM_H)
+}
+
+fn label(item: RailItem) -> &'static str {
+    match item {
+        RailItem::Search => tr("Search"),
+        RailItem::Tv => tr("Live TV"),
+        RailItem::Sports => tr("Sports"),
+        RailItem::Continue => tr("Continue watching"),
+        RailItem::Recent => tr("Recently added"),
+        RailItem::Movies => tr("Movies"),
+        RailItem::Shows => tr("Shows"),
+        RailItem::Recordings => tr("Recordings"),
+        RailItem::Settings => tr("Settings"),
+    }
+}
+
+/// A 24-unit line drawing in the text color.
+pub(crate) fn icon(item: RailItem) -> ImageSrc {
+    crate::kit::ui_kit::icons::rail(item)
+}
+
+pub(crate) struct ItemState<V, E, F, S, H> {
+    pub visible: V,
+    pub expanded: E,
+    pub focused: F,
+    pub selected: S,
+    pub height: H,
+}
+
+pub(crate) fn item_button(
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    item: RailItem,
+    state: ItemState<
+        impl Fn() -> bool + Copy + 'static,
+        impl Fn() -> bool + Copy + 'static,
+        impl Fn() -> bool + Copy + 'static,
+        impl Fn() -> bool + Copy + 'static,
+        impl Fn() -> f32 + Copy + 'static,
+    >,
+    press: impl Fn() + 'static,
+) -> View {
+    let ItemState {
+        visible,
+        expanded,
+        focused,
+        selected,
+        height,
+    } = state;
+    let color = move || {
+        if focused() {
+            rgb(FOCUSED_TEXT)
+        } else if selected() {
+            rgb(kit.with_theme(|t| t.accent.light))
+        } else {
+            tint(WHITE, TEXT_SECONDARY_ALPHA)
+        }
+    };
+    view()
+        .role(AccessibilityRole::Tab)
+        .accessibility_elements_hidden(move || !visible())
+        .accessibility_state(move || AccessibilityState {
+            selected: selected(),
+            ..Default::default()
+        })
+        .h(move || px(if visible() { height() } else { 0.0 }))
+        .mx(px(ITEM_SIDE_MARGIN))
+        .my(move || px(if visible() { ITEM_MARGIN } else { 0.0 }))
+        .px(px(11.0))
+        .flex_row()
+        .items_center()
+        .gap(move || size.px(10.0))
+        .rounded(px(RADIUS))
+        .overflow_hidden()
+        .bg(move || {
+            if focused() {
+                rgb(FOCUSED_CELL)
+            } else {
+                tint(WHITE, 0)
+            }
+        })
+        .label(move || label(item))
+        .on_press(move || {
+            touch.notify();
+            press();
+        })
+        .child(
+            svg(icon(item))
+                .size(move || px(height().min(ICON)))
+                .flex_shrink_0()
+                .text_color(color),
+        )
+        .child(
+            text(move || label(item))
+                .flex_1()
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .font_family(crate::kit::fonts::SANS)
+                .accessibility_elements_hidden(move || !expanded())
+                .opacity(move || if expanded() { 1.0_f32 } else { 0.0 })
+                .text_size(move || {
+                    let room = height() * 0.8 / font_scale().max(1.0);
+                    px(size.text_px(LIST_ITEM).0.min(room))
+                })
+                .text_color(color),
+        )
+}
