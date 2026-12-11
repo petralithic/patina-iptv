@@ -198,6 +198,7 @@ pub(crate) struct Hooks {
     pub fixture_consent: Rc<dyn Fn(FixtureConsent) -> bool>,
     pub add_playlist: Rc<dyn Fn()>,
     pub fullscreen: Rc<dyn Fn()>,
+    pub agenda: fn() -> bool,
     pub organization: Option<BrowsePreferences>,
     pub save_organization: Rc<dyn Fn(BrowsePreferences) -> BoxFuture<bool>>,
     pub follow: Rc<dyn Fn(SportsFollow, FollowState) -> BoxFuture<Option<SportsFollows>>>,
@@ -231,6 +232,7 @@ impl Default for Hooks {
             fixture_consent: Rc::new(|_| true),
             add_playlist: Rc::new(|| {}),
             fullscreen: Rc::new(|| {}),
+            agenda: || false,
             organization: Some(BrowsePreferences::default()),
             save_organization: Rc::new(|_| Box::pin(async { true })),
             follow: Rc::new(|_, _| Box::pin(async { None })),
@@ -590,16 +592,20 @@ impl SportsStore {
         let snapshot = self.snapshot();
         let today = self.today.get();
         let preferences = self.organization.get();
+        let agenda = self.hooks.with(|hooks| (hooks.agenda)());
         snapshot
             .guide_events()
             .filter(|event| {
                 preferences.as_ref().is_none_or(|preferences| {
-                    !preferences.hidden_leagues.contains(&event.league)
-                        && (event.participants.is_empty()
-                            || event
-                                .participants
-                                .iter()
-                                .any(|team| !preferences.hidden_teams.contains_key(&team.key)))
+                    let visible = |team: &iptv_core::sports::Team| {
+                        !preferences.hidden_teams.contains_key(&team.key)
+                    };
+                    let has_visible_team = if agenda {
+                        event.participants.iter().all(visible)
+                    } else {
+                        event.participants.is_empty() || event.participants.iter().any(visible)
+                    };
+                    !preferences.hidden_leagues.contains(&event.league) && has_visible_team
                 })
             })
             .filter(|event| match group {
@@ -1069,6 +1075,15 @@ impl SportsStore {
             }
             Pane::Grid | Pane::Controls(_) | Pane::Groups | Pane::Rail(_) => self.exit_browse(),
             Pane::Options(OptionsTarget::Group(_), _) => self.panel.set(Pane::Groups),
+            Pane::Options(
+                OptionsTarget::Team {
+                    details: Some(event),
+                    ..
+                },
+                _,
+            ) => {
+                self.show_details(event, false);
+            }
             Pane::Options(..) | Pane::Details(..) | Pane::StartOver(_, _, false) => {
                 self.panel.set(Pane::Grid);
             }

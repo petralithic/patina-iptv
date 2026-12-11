@@ -107,13 +107,41 @@ pub(super) fn content(
 
 fn navigation(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl IntoElement {
     use crate::kit::navigation_rail::{self as rail, ItemState};
+    const TAB_WIDTH: f32 = 44.0;
+    let rail_ref = element_ref();
+    let items = computed(move || store.rail_items());
+    let offset = signal(0.0_f32);
+    let focused = computed(move || {
+        let Pane::Rail(item) = store.pane() else {
+            return None;
+        };
+        items.with(|items| items.iter().position(|candidate| *candidate == item))
+    });
+    effect(move || {
+        if let Some(at) = focused.get() {
+            let pitch = TAB_WIDTH + 2.0 * rail::ITEM_SIDE_MARGIN;
+            let left = at as f32 * pitch;
+            let width = crate::kit::viewport::size().width.0;
+            let current = offset.get_untracked();
+            let next = if left < current {
+                left
+            } else if left + pitch > current + width {
+                left + pitch - width
+            } else {
+                return;
+            };
+            rail_ref.scroll_to(Point::new(px(next), px(0.0)), false);
+        }
+    });
     strip(size)
         .test_id("sports-navigation-rail")
+        .element_ref(&rail_ref)
+        .on_scroll(move |event: &ScrollEvent| offset.set(event.offset.x.0))
         .bg(move || rgb(kit.with_theme(|theme| theme.background.panel)))
         .child(dynamic(move || {
             view()
                 .flex_row()
-                .children(store.rail_items().into_iter().map(move |item| {
+                .children(items.get().into_iter().map(move |item| {
                     rail::item_button(
                         kit,
                         touch,
@@ -128,7 +156,7 @@ fn navigation(store: SportsStore, kit: Kit, touch: TouchHook, size: Scale) -> im
                         },
                         move || store.choose_destination(item),
                     )
-                    .w(px(44.0))
+                    .w(px(TAB_WIDTH))
                     .flex_shrink_0()
                 }))
         }))

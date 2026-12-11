@@ -5,7 +5,10 @@ use super::*;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum OptionsTarget {
     Group(GroupKey),
-    Team(TeamKey),
+    Team {
+        key: TeamKey,
+        details: Option<EventKey>,
+    },
     Hidden,
 }
 
@@ -154,20 +157,31 @@ impl SportsStore {
                     }
                 }
             }
-            OptionsTarget::Team(team) => {
+            OptionsTarget::Team { key, .. } => {
                 actions.push(Favorite(
-                    SportsFollow::Team(team.clone()),
-                    toggle_follow(follows.teams.contains(team)),
+                    SportsFollow::Team(key.clone()),
+                    toggle_follow(follows.teams.contains(key)),
                 ));
                 if editable {
-                    let teams = self.team_keys();
-                    if let Some(at) = teams.iter().position(|other| other == team) {
-                        actions.push(Hide);
-                        if at > 0 {
-                            actions.push(Earlier);
+                    if self.hooks.with(|hooks| (hooks.agenda)()) {
+                        let focused = self.focus();
+                        if self
+                            .group_events(&focused.group)
+                            .iter()
+                            .any(|event| event.participants.iter().any(|team| &team.key == key))
+                        {
+                            actions.push(Hide);
                         }
-                        if at + 1 < teams.len() {
-                            actions.push(Later);
+                    } else {
+                        let teams = self.team_keys();
+                        if let Some(at) = teams.iter().position(|other| other == key) {
+                            actions.push(Hide);
+                            if at > 0 {
+                                actions.push(Earlier);
+                            }
+                            if at + 1 < teams.len() {
+                                actions.push(Later);
+                            }
                         }
                     }
                 }
@@ -189,9 +203,15 @@ impl SportsStore {
         actions
     }
 
-    pub(crate) fn open_team_options(self, team: TeamKey) {
-        self.focus_team(&team);
-        self.open_options(OptionsTarget::Team(team));
+    pub(crate) fn open_team_options(self, key: TeamKey) {
+        let details = match self.pane() {
+            Pane::Details(event, _, _) => Some(event),
+            _ => {
+                self.focus_team(&key);
+                None
+            }
+        };
+        self.open_options(OptionsTarget::Team { key, details });
     }
 
     pub(crate) fn menu_choices(self) -> Vec<MenuChoice> {
@@ -203,9 +223,9 @@ impl SportsStore {
 
     fn choices_for(self, target: &OptionsTarget) -> Vec<MenuChoice> {
         let mut actions = self.options(target);
-        if let OptionsTarget::Team(team) = target {
+        if let OptionsTarget::Team { key, details: None } = target {
             let focus = self.focus();
-            if focus.row == Some(RowKey::Team(team.clone()))
+            if focus.row == Some(RowKey::Team(key.clone()))
                 && let Some(event) = focus.event
             {
                 actions.insert(0, OptionAction::GameDetails(event));
@@ -244,7 +264,7 @@ impl SportsStore {
             (OptionsTarget::Group(GroupKey::League(league)), Hide) => {
                 preferences.hidden_leagues.insert(league);
             }
-            (OptionsTarget::Team(team), Hide) => {
+            (OptionsTarget::Team { key: team, .. }, Hide) => {
                 let name = self.team_name(&team);
                 preferences.hidden_teams.insert(team, name);
             }
@@ -256,7 +276,7 @@ impl SportsStore {
                     action == Later,
                 );
             }
-            (OptionsTarget::Team(team), action @ (Earlier | Later)) => {
+            (OptionsTarget::Team { key: team, .. }, action @ (Earlier | Later)) => {
                 reorder(
                     &mut preferences.team_order,
                     self.team_keys(),
