@@ -131,6 +131,30 @@ fn remote_skips_certified_gap_and_returns_to_the_same_game() {
 }
 
 #[test]
+fn scores_toggle_shows_scores_in_the_timeline_and_hides_them_again() {
+    let Some(_home) = isolated!() else { return };
+    let mut app = open(Idiom::Desktop);
+    let shown = "id:sports-game >> text:/68–64/";
+    assert!(!app.screen().matches(shown).unwrap());
+    let cell_bounds = |app: &Headless| {
+        app.screen()
+            .layout_nodes()
+            .into_iter()
+            .filter(|cell| cell.test_id.as_deref() == Some("sports-game"))
+            .map(|cell| cell.bounds)
+            .collect::<Vec<_>>()
+    };
+    let before = cell_bounds(&app);
+    assert!(!before.is_empty());
+
+    step(app.press("role:button[Show scores]"));
+    step(app.wait_for(shown));
+    assert_eq!(cell_bounds(&app), before);
+    step(app.press("role:button[Hide scores]"));
+    step(app.wait_for_gone(shown, Duration::from_secs(3)));
+}
+
+#[test]
 fn hidden_scores_offer_start_over_before_preview() {
     let Some(_home) = isolated!() else { return };
     let mut app = open(Idiom::Desktop);

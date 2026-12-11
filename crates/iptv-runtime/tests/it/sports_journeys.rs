@@ -296,6 +296,43 @@ fn ordinary_programs_do_not_crowd_out_games_on_later_guide_channels() {
 }
 
 #[test]
+fn world_cup_is_omitted_from_sports_guide_search_and_follows() {
+    let mut app = App::new();
+    app.publish(
+        &[
+            (ARENA[0], NOW, Some(NOW + 2 * HOUR), FIRST),
+            (
+                ARENA[1],
+                NOW,
+                Some(NOW + 2 * HOUR),
+                "FIFA World Cup: Copper Coast vs Pine Island",
+            ),
+        ],
+        [MatchKind::TvgId; 2],
+        NOW,
+    );
+    app.store
+        .set_sports_follow(
+            &iptv_library::inspection::SportsPreference::League("world-cup".into()),
+            true,
+        )
+        .unwrap();
+
+    let snapshot = app.query(NOW + 1);
+    assert_eq!(snapshot.search("northport").len(), 1);
+    assert!(snapshot.search("world cup").is_empty());
+    assert_eq!(snapshot.events.len(), 1);
+    assert_eq!(snapshot.options.len(), 1);
+    assert!(snapshot.follows.leagues.is_empty());
+    assert!(
+        block_on(app.owner.list_sports_follows())
+            .unwrap()
+            .leagues
+            .is_empty()
+    );
+}
+
+#[test]
 fn same_team_alternate_channels_keep_airing_proof_and_scoped_revocation() {
     let mut app = App::new();
     app.publish(
