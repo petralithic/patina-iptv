@@ -102,6 +102,12 @@ pub(in crate::sports) enum TeamLogoSource {
     Directory,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::sports) enum TeamLogoObservation {
+    Current,
+    Retained,
+}
+
 /// Projected logo metadata for a Sports row. Use [`ArtworkCache`] to resolve
 /// it to bytes under the host's approved artwork policy.
 #[derive(Clone, PartialEq, Eq)]
@@ -109,6 +115,7 @@ pub struct TeamLogo {
     provider: String,
     candidate: LogoCandidate,
     source: TeamLogoSource,
+    observation: TeamLogoObservation,
 }
 
 impl fmt::Debug for TeamLogo {
@@ -131,6 +138,7 @@ impl TeamLogo {
         provider: &str,
         candidate: LogoCandidate,
         source: TeamLogoSource,
+        observation: TeamLogoObservation,
     ) -> Option<Self> {
         (bounded(provider)
             && bounded(&candidate.team.0)
@@ -143,7 +151,13 @@ impl TeamLogo {
             provider: provider.to_owned(),
             candidate,
             source,
+            observation,
         })
+    }
+
+    /// Whether this observation can refresh an approved asset on a cache miss.
+    pub fn has_current_metadata(&self) -> bool {
+        self.observation == TeamLogoObservation::Current
     }
 
     pub(in crate::sports) fn priority(&self, dark_background: bool) -> Option<u8> {
@@ -462,13 +476,19 @@ impl ArtworkCache {
     }
 
     /// Resolves a projected team logo through the approved provider and origin policy.
+    /// Retained metadata can reuse already vetted bytes until their own expiry.
     pub async fn fetch_team_logo(
         &self,
         logo: &TeamLogo,
         now: i64,
     ) -> Result<Option<VettedArtwork>, FixtureError> {
-        self.fetch(&logo.provider, &logo.candidate, TeamLogo::REVISION, now)
-            .await
+        match logo.observation {
+            TeamLogoObservation::Current => {
+                self.fetch(&logo.provider, &logo.candidate, TeamLogo::REVISION, now)
+                    .await
+            }
+            TeamLogoObservation::Retained => Ok(self.cached_team_logo(logo, now)),
+        }
     }
 
     fn new(owner: Services, network: Option<Arc<dyn Network>>, probe: ArtworkProbe) -> Self {
@@ -975,8 +995,20 @@ mod tests {
         let (cache, mut observe) = setup(&owner, vec![Script::Ready(Response::good())]);
         cache.set_policy(None);
         let item = candidate("generated-team.png");
-        let scoreboard = TeamLogo::new(PROVIDER, item.clone(), TeamLogoSource::Scoreboard).unwrap();
-        let directory = TeamLogo::new(PROVIDER, item, TeamLogoSource::Directory).unwrap();
+        let scoreboard = TeamLogo::new(
+            PROVIDER,
+            item.clone(),
+            TeamLogoSource::Scoreboard,
+            TeamLogoObservation::Current,
+        )
+        .unwrap();
+        let directory = TeamLogo::new(
+            PROVIDER,
+            item,
+            TeamLogoSource::Directory,
+            TeamLogoObservation::Current,
+        )
+        .unwrap();
         assert!(!format!("{scoreboard:?}").contains(ORIGIN));
         assert_eq!(
             executor.block_on(cache.fetch_team_logo(&scoreboard, NOW)),
@@ -992,6 +1024,45 @@ mod tests {
         assert_eq!(cache.cached_team_logo(&directory, NOW + 1), Some(rendered));
         assert!(observe.try_recv().is_ok());
         assert!(observe.try_recv().is_err());
+    }
+
+    #[test]
+    fn retained_logo_reuses_vetted_bytes_after_reopening_without_fetching_on_a_miss() {
+        let (_directory, owner, executor) = runtime();
+        let (cache, mut observe) = setup(&owner, vec![Script::Ready(Response::good())]);
+        let item = candidate("generated-team.png");
+        let current = TeamLogo::new(
+            PROVIDER,
+            item.clone(),
+            TeamLogoSource::Scoreboard,
+            TeamLogoObservation::Current,
+        )
+        .unwrap();
+        let retained = TeamLogo::new(
+            PROVIDER,
+            item,
+            TeamLogoSource::Scoreboard,
+            TeamLogoObservation::Retained,
+        )
+        .unwrap();
+
+        executor.block_on(async {
+            assert_eq!(cache.fetch_team_logo(&retained, NOW).await, Ok(None));
+            assert!(observe.try_recv().is_err());
+
+            let loaded = cache.fetch_team_logo(&current, NOW).await.unwrap();
+            assert!(loaded.is_some());
+            assert_eq!(started(&mut observe).await.url, current.candidate.href);
+            cache.set_visibility(ArtworkVisibility::Hidden);
+            cache.set_visibility(ArtworkVisibility::Visible);
+
+            assert_eq!(cache.fetch_team_logo(&retained, NOW + 1).await, Ok(loaded));
+            assert_eq!(
+                cache.fetch_team_logo(&retained, NOW + SUCCESS_TTL).await,
+                Ok(None)
+            );
+            assert!(observe.try_recv().is_err());
+        });
     }
 
     #[test]

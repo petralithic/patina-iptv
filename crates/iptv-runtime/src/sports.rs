@@ -154,6 +154,11 @@ impl SportsSnapshot {
         dark_background: bool,
     ) -> impl Iterator<Item = &'a fixtures::TeamLogo> + use<'a> {
         let logos = self.team_logos.get(team).map_or(&[][..], Vec::as_slice);
+        let current_locations: HashSet<_> = logos
+            .iter()
+            .filter(|logo| logo.has_current_metadata() && logo.priority(dark_background).is_some())
+            .map(fixtures::TeamLogo::location)
+            .collect();
         let mut seen = HashSet::new();
         (0..4)
             .flat_map(move |priority| {
@@ -161,7 +166,13 @@ impl SportsSnapshot {
                     .iter()
                     .filter(move |logo| logo.priority(dark_background) == Some(priority))
             })
-            .filter(move |logo| seen.insert(logo.location()))
+            .filter(move |logo| {
+                let location = logo.location();
+                // The same asset can be observed in more than one fixture. A
+                // cache-only copy must not shadow one that can fill the cache.
+                (logo.has_current_metadata() || !current_locations.contains(&location))
+                    && seen.insert(location)
+            })
     }
 
     /// Finds canonical participant and league terms without matching score or guide detail strings.
