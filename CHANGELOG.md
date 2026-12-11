@@ -32,11 +32,22 @@ is below 1.0, a minor release may change behavior.
   and a game stays live between score updates. When a listing doesn't clearly
   name one game, Sports leaves it unmatched instead of guessing.
 - The guide marks live airings even when the feed uses a stylized title marker.
+- Sports is available from the Movies and Shows sidebars when enabled. Its own
+  rail highlights Sports, and Right on Sports in the Live TV rail opens the hub.
+- Sports uses **Favorites** for saved teams and leagues. Use the context menus
+  to favorite, hide, or reorder leagues and team rows, and to restore hidden items.
+- Select a Sports team or live game to preview its best verified feed.
+  Use **More options** to choose another feed, or **Full screen** on the
+  preview to enlarge the current stream.
+- FIFA World Cup is temporarily omitted from Sports.
 
 ### Fixed
 
 - Sports can match games listed in a TV guide subtitle, even when the title only names the sport.
 - Sports recognizes men's and women's markers in college basketball guide listings.
+- Held remote keys no longer change channels or navigate back after closing program details.
+- The remote editor shows TV-only bindings as defaults on other devices.
+
 - On Linux and Windows, Patina no longer sometimes crashes as it quits.
 - Turning the only playlist back on in Settings restores its channels in the guide.
 - With **Channel numbers** turned off, channel numbers no longer appear in the
@@ -60,6 +71,9 @@ is below 1.0, a minor release may change behavior.
   while the guide loads, including in All playlists. With the setting off,
   Patina opens the guide and shows saved channels while program listings
   load. The startup splash has a five-second limit.
+- **Show scores** displays available verified scores in the Sports timeline.
+  Sports keeps approved team logos available during fixture refreshes and
+  when you return to the hub in the same session.
 
 ## [0.2.3] - 2026-12-09
 

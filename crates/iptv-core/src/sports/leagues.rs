@@ -67,6 +67,9 @@ const fn espn(
     })
 }
 
+/// Canonical league key retained while FIFA World Cup discovery is paused.
+pub const WORLD_CUP: &str = "world-cup";
+
 /// League metadata. Endpoint identities are independent of provider consent and rollout.
 pub const LEAGUES: &[League] = &[
     League {
@@ -143,11 +146,11 @@ pub const LEAGUES: &[League] = &[
         shape: EventShape::TeamMatch,
     },
     League {
-        key: "world-cup",
+        key: WORLD_CUP,
         name: key("FIFA World Cup"),
         aliases: &["fifa world cup"],
         team_aliases: None,
-        espn: espn("soccer", "fifa.world", true),
+        espn: espn("soccer", "fifa.world", false),
         typical_minutes: 120,
         shape: EventShape::TeamMatch,
     },

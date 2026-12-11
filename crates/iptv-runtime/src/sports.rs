@@ -21,6 +21,7 @@ use fixture_links::broadcasters;
 use iptv_core::guide::{Schedule, unix_of};
 use iptv_core::sports::{
     Event, EventKey, Interval, LeagueKey, TeamKey, WatchOption, WatchStatus, identity::EventLinks,
+    leagues::WORLD_CUP,
 };
 use iptv_library::SourceId;
 use iptv_search::ChannelId;
@@ -71,7 +72,9 @@ impl From<Vec<SportsPreference>> for SportsFollows {
         for preference in preferences {
             match preference {
                 SportsPreference::League(key) => {
-                    follows.leagues.insert(LeagueKey(key));
+                    if key != WORLD_CUP {
+                        follows.leagues.insert(LeagueKey(key));
+                    }
                 }
                 SportsPreference::Team(key) => {
                     follows.teams.insert(TeamKey(key));
@@ -155,6 +158,11 @@ impl SportsSnapshot {
         dark_background: bool,
     ) -> impl Iterator<Item = &'a fixtures::TeamLogo> + use<'a> {
         let logos = self.team_logos.get(team).map_or(&[][..], Vec::as_slice);
+        let current_assets: HashSet<_> = logos
+            .iter()
+            .filter(|logo| logo.has_current_metadata() && logo.priority(dark_background).is_some())
+            .map(fixtures::TeamLogo::cache_identity)
+            .collect();
         let mut seen = HashSet::new();
         (0..4)
             .flat_map(move |priority| {
@@ -162,7 +170,13 @@ impl SportsSnapshot {
                     .iter()
                     .filter(move |logo| logo.priority(dark_background) == Some(priority))
             })
-            .filter(move |logo| seen.insert(logo.location()))
+            .filter(move |logo| {
+                let asset = logo.cache_identity();
+                // The same asset can be observed in more than one fixture. A
+                // cache-only copy must not shadow one that can fill the cache.
+                (logo.has_current_metadata() || !current_assets.contains(&asset))
+                    && seen.insert(asset)
+            })
     }
 
     /// Finds canonical participant and league terms without matching score or guide detail strings.
@@ -293,15 +307,20 @@ impl SportsAdmission {
 
 fn observe_fixtures(cache: &fixtures::Cache, window: Interval, now: i64) -> fixtures::Observations {
     let mut fresh = BTreeSet::new();
+    let mut retained_artwork = BTreeSet::new();
     let mut observed =
         fixtures::Observations::collect(cache.windows(window).into_iter().map(|scope| {
             cache.visit_fresh(&scope, now, |record| {
                 fresh.insert(record.identity.clone());
             });
+            cache.visit_omitted(&scope, |identity| {
+                retained_artwork.insert(identity.clone());
+            });
             let snapshot = cache.get(&scope, now);
             (scope.league().clone(), snapshot)
         }));
     observed.fresh_authority = Some(fresh);
+    observed.retained_artwork = retained_artwork;
     observed
 }
 
@@ -412,10 +431,14 @@ impl Runtime {
                     Ok(evidence) => evidence,
                     Err(error) => return Ok(Err(error)),
                 };
-                let (mut snapshot, channels) =
-                    local::project_with_fixtures(evidence, window, now, &retrieval, |dismissal| {
-                        store.sports_dismissed(dismissal)
-                    })?;
+                let (mut snapshot, channels) = local::project_with_fixtures(
+                    evidence,
+                    window,
+                    now,
+                    &retrieval,
+                    |league| league != WORLD_CUP,
+                    |dismissal| store.sports_dismissed(dismissal),
+                )?;
                 let hints = broadcasters::collect(broadcasts, &channels, &snapshot.options);
                 if include_fixtures {
                     snapshot.fixture_approvals = store.sports_fixture_approvals()?;
@@ -521,6 +544,27 @@ impl Runtime {
             });
             Ok(snapshot)
         }
+    }
+
+    /// Reads the saved Sports group and team layout.
+    pub async fn sports_browse_preferences(
+        &self,
+    ) -> Result<iptv_core::sports::BrowsePreferences, Error> {
+        Ok(self
+            .services()
+            .call(|store| store.sports_browse_preferences())
+            .await?)
+    }
+
+    /// Persists the Sports group and team layout on the writer lane.
+    pub async fn save_sports_browse_preferences(
+        &self,
+        preferences: iptv_core::sports::BrowsePreferences,
+    ) -> Result<(), Error> {
+        Ok(self
+            .services()
+            .call(move |store| store.save_sports_browse_preferences(&preferences))
+            .await?)
     }
 
     /// Reads saved Sports follows independently of the guide and fixture window.

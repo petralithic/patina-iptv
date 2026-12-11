@@ -27,7 +27,7 @@ struct Schedule {
 }
 
 fn path(services: &Services, league: &str) -> Option<PathBuf> {
-    espn_league(league)?;
+    iptv_core::sports::leagues::league(league)?.espn?;
     services.ports().file_storage.then(|| {
         services
             .directory()
@@ -44,7 +44,7 @@ impl State {
             return;
         }
         self.purged = true;
-        for league in LEAGUES {
+        for league in LEAGUES.iter().filter(|league| league.espn.is_some()) {
             if let Some(path) = path(services, league.key) {
                 drop(services.files().remove(path));
             }
@@ -72,6 +72,7 @@ impl Cache {
                     {
                         return None;
                     }
+                    espn_league(&window.league().0)?;
                     let path = path(services, &window.league().0)?;
                     state
                         .disk
