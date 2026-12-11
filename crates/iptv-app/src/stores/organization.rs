@@ -1342,6 +1342,14 @@ mod tests {
         reordered_playlists: RefCell<Vec<Vec<SourceId>>>,
         tasks: RefCell<Vec<BoxFuture<()>>>,
         prepared_playlist_reorder: Cell<usize>,
+        change_sort: Cell<bool>,
+        sort_error: Cell<Option<OrgSaveError>>,
+        sort_writes: Cell<usize>,
+        save_errors: RefCell<Vec<(OrgSaveError, bool)>>,
+        favorite_keys: RefCell<Vec<String>>,
+        rebased_favorites: RefCell<Vec<String>>,
+        rebase_requests: RefCell<Vec<Vec<String>>>,
+        favorite_writes: RefCell<Vec<Vec<String>>>,
     }
 
     impl FakeState {
@@ -1371,13 +1379,15 @@ mod tests {
             Ok(self.0.playlists.borrow().clone())
         }
         fn playlists_by_hand(&self) -> bool {
-            true
+            !self.0.change_sort.get()
         }
         fn check_playlist_sort_write(&self) -> Result<(), OrgSaveError> {
             Ok(())
         }
         fn set_playlist_sort_manual(&self) -> BoxFuture<Result<(), OrgSaveError>> {
-            Box::pin(async { Ok(()) })
+            self.0.sort_writes.set(self.0.sort_writes.get() + 1);
+            let error = self.0.sort_error.take();
+            Box::pin(async move { error.map_or(Ok(()), Err) })
         }
         fn reorder_playlists(&self, ids: Vec<SourceId>) -> BoxFuture<Result<(), OrgSaveError>> {
             self.0.reordered_playlists.borrow_mut().push(ids);
@@ -1386,8 +1396,9 @@ mod tests {
         fn save_favorite_order(
             &self,
             _playlist: Option<SourceId>,
-            _order: Vec<String>,
+            order: Vec<String>,
         ) -> BoxFuture<Result<(), ()>> {
+            self.0.favorite_writes.borrow_mut().push(order);
             Box::pin(async { Ok(()) })
         }
         fn favorite_provider_order(
@@ -1398,7 +1409,8 @@ mod tests {
             Box::pin(async move { Ok(keys) })
         }
         fn rebased_favorite_order(&self, draft: &[String]) -> Vec<String> {
-            draft.to_vec()
+            self.0.rebase_requests.borrow_mut().push(draft.to_vec());
+            self.0.rebased_favorites.borrow().clone()
         }
         fn save_organization_order(
             &self,
@@ -1452,21 +1464,26 @@ mod tests {
             Box::pin(async { Ok(Blocks::default()) })
         }
         fn organization_changed(&self, _source: SourceId) {}
-        fn notify_save_error(&self, _error: OrgSaveError, _playlist_sort_fallback: bool) {}
+        fn notify_save_error(&self, error: OrgSaveError, playlist_sort_fallback: bool) {
+            self.0
+                .save_errors
+                .borrow_mut()
+                .push((error, playlist_sort_fallback));
+        }
         fn drag_editing(&self) -> bool {
             true
         }
         fn is_desktop(&self) -> bool {
             true
         }
-        fn channel_name(&self, _channel: usize) -> String {
-            String::new()
+        fn channel_name(&self, channel: usize) -> String {
+            format!("Generated channel {channel}")
         }
         fn channel_playlist(&self, _channel: usize) -> Option<String> {
             None
         }
         fn favorites_ordered_keys(&self) -> Vec<String> {
-            Vec::new()
+            self.0.favorite_keys.borrow().clone()
         }
     }
 
@@ -1507,6 +1524,39 @@ mod tests {
         }
     }
 
+    fn editor(state: &Rc<FakeState>) -> OrganizationStore {
+        let s1 = Rc::clone(state);
+        OrganizationStore::new(
+            FakePort(Rc::clone(state)),
+            FakePort(Rc::clone(state)),
+            FakePort(Rc::clone(state)),
+            FakePort(Rc::clone(state)),
+            OrganizationHooks {
+                settings_guarded: Rc::new(|done| done()),
+                reorder_favorite: Rc::new(|_, _| {}),
+                prepare_playlist_reorder: Rc::new(move || {
+                    s1.prepared_playlist_reorder
+                        .set(s1.prepared_playlist_reorder.get() + 1);
+                }),
+                prepare_group_reorder: Rc::new(|_| {}),
+                prepare_context_reorder: Rc::new(|_, list, _| {
+                    (
+                        Placement::Guide {
+                            list: list.clone(),
+                            return_to_groups: false,
+                        },
+                        HashMap::from([("a".into(), 0), ("b".into(), 1), ("c".into(), 2)]),
+                    )
+                }),
+                guide_order_keys: Rc::new(|_, _| HashMap::new()),
+                reorder_placement: Rc::new(|_, _| Placement::Screen),
+                open_groups_on_close: Rc::new(|| {}),
+                entry_name: Rc::new(|_| String::new()),
+                is_top_overlay: Rc::new(|| true),
+            },
+        )
+    }
+
     #[test]
     fn playlist_reorder_drag_and_save_persists_new_order() {
         let rt = nsh_core::element::Runtime::default();
@@ -1515,28 +1565,7 @@ mod tests {
             let state = Rc::new(FakeState::default());
             *state.playlists.borrow_mut() =
                 vec![sample_playlist(1, "One"), sample_playlist(2, "Two")];
-            let s1 = Rc::clone(&state);
-            let store = OrganizationStore::new(
-                FakePort(Rc::clone(&state)),
-                FakePort(Rc::clone(&state)),
-                FakePort(Rc::clone(&state)),
-                FakePort(Rc::clone(&state)),
-                OrganizationHooks {
-                    settings_guarded: Rc::new(|done| done()),
-                    reorder_favorite: Rc::new(|_, _| {}),
-                    prepare_playlist_reorder: Rc::new(move || {
-                        s1.prepared_playlist_reorder
-                            .set(s1.prepared_playlist_reorder.get() + 1);
-                    }),
-                    prepare_group_reorder: Rc::new(|_| {}),
-                    prepare_context_reorder: Rc::new(|_, _, _| (Placement::Screen, HashMap::new())),
-                    guide_order_keys: Rc::new(|_, _| HashMap::new()),
-                    reorder_placement: Rc::new(|_, _| Placement::Screen),
-                    open_groups_on_close: Rc::new(|| {}),
-                    entry_name: Rc::new(|_| String::new()),
-                    is_top_overlay: Rc::new(|| true),
-                },
-            );
+            let store = editor(&state);
 
             store.open_playlist_reorder(None);
             assert!(store.is_open());
@@ -1565,24 +1594,7 @@ mod tests {
         let state = Rc::new(FakeState::default());
         *state.playlists.borrow_mut() = vec![sample_playlist(1, "One"), sample_playlist(2, "Two")];
         let (root, ()) = create_root(|| {
-            let store = OrganizationStore::new(
-                FakePort(Rc::clone(&state)),
-                FakePort(Rc::clone(&state)),
-                FakePort(Rc::clone(&state)),
-                FakePort(Rc::clone(&state)),
-                OrganizationHooks {
-                    settings_guarded: Rc::new(|done| done()),
-                    reorder_favorite: Rc::new(|_, _| {}),
-                    prepare_playlist_reorder: Rc::new(|| {}),
-                    prepare_group_reorder: Rc::new(|_| {}),
-                    prepare_context_reorder: Rc::new(|_, _, _| (Placement::Screen, HashMap::new())),
-                    guide_order_keys: Rc::new(|_, _| HashMap::new()),
-                    reorder_placement: Rc::new(|_, _| Placement::Screen),
-                    open_groups_on_close: Rc::new(|| {}),
-                    entry_name: Rc::new(|_| String::new()),
-                    is_top_overlay: Rc::new(|| true),
-                },
-            );
+            let store = editor(&state);
             store.open_playlist_reorder(None);
             let _ = store.drag_start(0);
             store.drag_move("1", 1);
@@ -1596,5 +1608,118 @@ mod tests {
             *state.reordered_playlists.borrow(),
             vec![vec![SourceId(2), SourceId(1)]]
         );
+    }
+
+    #[test]
+    fn retry_after_a_sort_setting_failure_does_not_repeat_the_order_write() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let (root, ()) = create_root(|| {
+            let state = Rc::new(FakeState::default());
+            let one = sample_playlist(1, "Generated One");
+            let two = sample_playlist(2, "Generated Two");
+            state.playlists.replace(vec![one.clone(), two.clone()]);
+            state.change_sort.set(true);
+            state.sort_error.set(Some(OrgSaveError::Storage));
+            let store = editor(&state);
+
+            store.open_playlist_reorder(Some(SourceId(1)));
+            let (grabbed, _) = store.drag_start(0).expect("first playlist can be grabbed");
+            store.drag_move(&grabbed, 1);
+            store.drag_finish(&grabbed, 0, false);
+            store.save_order();
+            state.drain();
+            assert!(store.is_open(), "the sort preference can still be retried");
+            assert_eq!(*state.save_errors.borrow(), [(OrgSaveError::Storage, true)]);
+            assert_eq!(
+                *state.reordered_playlists.borrow(),
+                [vec![SourceId(2), SourceId(1)]]
+            );
+            assert_eq!(state.sort_writes.get(), 1);
+
+            // The positions reached storage before the settings file failed.
+            state.playlists.replace(vec![two, one]);
+            store.save_order();
+            state.drain();
+            assert!(!store.is_open());
+            assert_eq!(state.sort_writes.get(), 2);
+            assert_eq!(
+                *state.reordered_playlists.borrow(),
+                [vec![SourceId(2), SourceId(1)]]
+            );
+        });
+        root.dispose();
+    }
+
+    #[test]
+    fn a_playlist_added_while_editing_closes_the_draft_without_overwriting_the_catalog() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let (root, ()) = create_root(|| {
+            let state = Rc::new(FakeState::default());
+            state.playlists.replace(vec![
+                sample_playlist(1, "Generated One"),
+                sample_playlist(2, "Generated Two"),
+            ]);
+            let store = editor(&state);
+            store.open_playlist_reorder(None);
+            let (grabbed, _) = store.drag_start(0).expect("first playlist can be grabbed");
+            store.drag_move(&grabbed, 1);
+            store.drag_finish(&grabbed, 0, false);
+
+            state
+                .playlists
+                .borrow_mut()
+                .push(sample_playlist(3, "Generated Three"));
+            store.save_order();
+            state.drain();
+            assert!(!store.is_open());
+            assert!(state.reordered_playlists.borrow().is_empty());
+            assert_eq!(*state.notices.borrow(), [StoreNotice::ListReloadFailed]);
+        });
+        root.dispose();
+    }
+
+    #[test]
+    fn an_open_favorites_draft_rebases_to_live_membership_before_saving() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let (root, ()) = create_root(|| {
+            let state = Rc::new(FakeState::default());
+            state
+                .favorite_keys
+                .replace(["a", "b", "c"].map(str::to_owned).to_vec());
+            let store = editor(&state);
+            store.open_context_reorder(Scope::AllFavorites, Some("c".into()), ListId::Favorites);
+            let (grabbed, _) = store.drag_start(2).expect("third favorite can be grabbed");
+            store.drag_move(&grabbed, 0);
+            store.drag_finish(&grabbed, 2, false);
+            assert_eq!(
+                store.guide_order(&HashMap::from([
+                    ("a".into(), 0),
+                    ("b".into(), 1),
+                    ("c".into(), 2)
+                ])),
+                Some(vec![2, 0, 1])
+            );
+
+            // B left and D joined. The runtime supplies its new persisted order and
+            // rebases the still-visible rows from the original draft into that order.
+            let live = HashMap::from([("a".into(), 0), ("c".into(), 2), ("d".into(), 3)]);
+            state
+                .favorite_keys
+                .replace(["a", "d", "c"].map(str::to_owned).to_vec());
+            let rebased = ["c", "d", "a"].map(str::to_owned).to_vec();
+            state.rebased_favorites.replace(rebased.clone());
+            store.invalidate_changed_guide_order(&live);
+            assert_eq!(*state.rebase_requests.borrow(), [vec!["c", "a", "b"]]);
+            assert!(store.is_open());
+            assert_eq!(store.guide_order(&live), Some(vec![2, 3, 0]));
+            store.save_order();
+            state.drain();
+            assert!(!store.is_open());
+            assert_eq!(*state.favorite_writes.borrow(), [rebased]);
+        });
+        root.dispose();
     }
 }
