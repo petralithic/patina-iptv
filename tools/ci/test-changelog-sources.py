@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
@@ -63,6 +64,8 @@ class Repository:
         self.run("init", "--quiet", "--initial-branch=master")
         self.commit("Initial synthetic release", WORKSPACE)
         self.run("tag", "v1.0.0")
+        # The owner of a release branch is the repository's, read from origin.
+        self.run("remote", "add", "origin", "https://github.com/synthetic-owner/patina.git")
 
     def run(self, *arguments):
         return subprocess.run(["git", *arguments], cwd=self.root, check=True, capture_output=True,
@@ -148,6 +151,25 @@ class Listing(Fixture):
         self.assertEqual([pull["number"] for pull in preparations], [16, 15])
         self.assertEqual([commit["subject"] for commit in direct], ["Direct synthetic commit"])
         self.assertEqual(pulls[0]["changelog_lines"], ["- Guide opens faster."])
+
+    def test_a_release_branch_of_the_owner_that_changes_the_changelog_is_a_preparation(self):
+        notes = {"CHANGELOG.md": self.repo.changelog().replace("- First release.", "- First release, refreshed.")}
+        self.repo.merge(21, "synthetic-owner/release/v1.1.0-beta.1", notes)
+        self.repo.merge(22, "fork-owner/release/v1.1.0-beta.1", {"CHANGELOG.md": self.repo.changelog() + "\n"})
+        self.repo.merge(23, "synthetic-owner/release/v1.1.0-beta.2")
+        self.repo.merge(24, "SYNTHETIC-OWNER/release/notes", {"CHANGELOG.md": self.repo.changelog() + "\n\n"})
+        pulls, preparations, _ = sources.merged("v1.0.0", "HEAD", self.repo.root)
+        self.assertEqual([pull["number"] for pull in preparations], [16, 15, 21])
+        # A fork, a release branch with no notes and a non-version branch are pull requests.
+        self.assertEqual([pull["number"] for pull in pulls], [11, 12, 13, 14, 22, 23, 24])
+        # Without a GitHub origin the owner comes from the environment, else no branch counts.
+        self.repo.run("remote", "remove", "origin")
+        with unittest.mock.patch.dict(os.environ, {"GITHUB_REPOSITORY_OWNER": "synthetic-owner"}):
+            self.assertEqual(sources.repository_owner(self.repo.root), "synthetic-owner")
+        with unittest.mock.patch.dict(os.environ, {"GITHUB_REPOSITORY_OWNER": ""}):
+            self.assertIsNone(sources.repository_owner(self.repo.root))
+            _, preparations, _ = sources.merged("v1.0.0", "HEAD", self.repo.root)
+            self.assertEqual([pull["number"] for pull in preparations], [16, 15])
 
     def test_the_previous_tag_skips_the_own_tag_non_releases_and_for_stable_every_beta(self):
         self.repo.run("tag", "v1.1.0-beta.1")
@@ -255,7 +277,31 @@ class Coverage(unittest.TestCase):
     def test_headings_and_bullets_inside_comments_are_not_real(self):
         tricky = COVERED.replace(SKIPS, "<!-- a note\n## [1.0.0] inside a comment\n- not an entry\n-->\n\n" + SKIPS)
         self.assertEqual(self.errors(tricky), [])
-        self.assertEqual(sections.section(changelog(tricky), "1.0.0"), "\n- First release.\n")
+        parsed = sections.Changelog(changelog(tricky))
+        self.assertEqual(parsed.body(parsed.section("1.0.0")), "\n- First release.\n")
+
+    def test_a_comment_opened_on_the_heading_line_hides_what_it_covers(self):
+        """Reproducer: slicing the section body used to drop the opener, so
+        the commented-out bullet below the heading counted as an entry."""
+        hidden = changelog("- Hidden entry. <!-- #13 -->\n-->\n\n" + COVERED.replace(SKIPS, ""), unreleased=None)
+        hidden = hidden.replace("## [1.1.0-beta.1] - 2026-02-01\n", "## [1.1.0-beta.1] - 2026-02-01 <!-- draft\n")
+        errors = sources.coverage_errors(hidden, "1.1.0-beta.1", self.pulls)
+        self.assertIn("#13 (CI) has no entry and no skip record", errors)
+        only_hidden = "# Changelog\n\n## [1.1.0-beta.1] <!-- draft\n- Hidden. <!-- #11 -->\n\n## [1.0.0]\n\n- First.\n"
+        self.assertIn("## [1.1.0-beta.1] has no entries",
+                      sources.coverage_errors(only_hidden, "1.1.0-beta.1", {11: "Guide"}))
+        parsed = sections.Changelog(only_hidden)
+        self.assertFalse(parsed.has_entries(parsed.section("1.1.0-beta.1")))
+        # A citation must be a real comment token that ends the bullet.
+        fake = COVERED.replace("<!-- #11 -->", "`<!-- #11 -->` in code").replace("<!-- #12, #11 -->", "<!-- #12 -->")
+        self.assertIn("#11 (Guide) has no entry and no skip record", self.errors(fake))
+
+    def test_fenced_code_hides_headings_and_bullets(self):
+        fenced = COVERED + "\n```md\n## [1.0.0] not a heading\n- not an entry\n<!-- #13 -->\n```\n"
+        self.assertEqual(self.errors(fenced), [])
+        parsed = sections.Changelog(changelog(fenced))
+        self.assertEqual(len(parsed.entries(parsed.section("1.1.0-beta.1"))), 2)
+        self.assertEqual([section.name for section in parsed.sections], ["Unreleased", "1.1.0-beta.1", "1.0.0"])
 
     def test_a_missing_empty_or_duplicate_section_or_leftover_unreleased_entries_fail(self):
         self.assertIn("## [1.1.0-beta.1] has no entries", self.errors("### Fixed\n\n" + SKIPS))
@@ -343,6 +389,24 @@ class Check(Fixture):
         with self.assertRaisesRegex(ValueError, "more than one since record"):
             quietly(sources.check, "1.1.0-beta.3", None, "HEAD", self.repo.root, twice)
 
+    def test_an_explicit_since_may_only_widen_the_release(self):
+        self.repo.run("tag", "vendor-snapshot")
+        self.repo.run("tag", "v1.1.0-beta.1")
+        self.repo.merge(20, "synthetic-owner/feature/after")
+        self.repo.run("tag", "v1.1.0-beta.2")
+        text = changelog("- After. <!-- #20 -->\n", unreleased=None, version="1.1.0-beta.2")
+        self.assertEqual(quietly(sources.check, "1.1.0-beta.2", "v1.1.0-beta.1", "HEAD", self.repo.root, text), [])
+        for since, message in (("vendor-snapshot", "not a release tag"), ("v9.9.9", "not a release tag"),
+                               ("v1.1.0-beta.2", "can only widen")):
+            with self.subTest(since=since):
+                with self.assertRaisesRegex(ValueError, message):
+                    quietly(sources.check, "1.1.0-beta.2", since, "HEAD", self.repo.root, text)
+                for command in (["check", "--version", "1.1.0-beta.2", "--since", since],
+                                ["list", "--version", "1.1.0-beta.2", "--since", since]):
+                    result = self.main(*command)
+                    self.assertEqual(result.returncode, 1, command)
+                    self.assertIn(message, result.stderr)
+
     def test_list_writes_full_and_compact_json(self):
         fake = Path(self.temporary.name) / "bin"
         fake.mkdir()
@@ -418,6 +482,34 @@ class Guard(Fixture):
                           {"CHANGELOG.md": complete.replace("<!-- #11 -->", "<!-- #11 #20 -->")})
         self.assertIn("#20 is cited or skipped but was not merged in this release", self.guard("release/v1.1.0-beta.1"))
 
+    def merge_pull_request(self, number, branch):
+        """Merge the checked-out PR head into master as GitHub does."""
+        head = self.repo.run("rev-parse", "HEAD^2")
+        self.repo.run("switch", "--quiet", "master")
+        self.repo.run("merge", "--quiet", "--no-ff", head, "-m", f"Merge pull request #{number} from {branch}")
+
+    def test_a_notes_only_follow_up_passes_the_guard_and_then_the_tag_gate(self):
+        """Prepare, merge another PR, refresh the notes in a follow-up, merge it, tag."""
+        prepared = changelog(COVERED + "<!-- skipped:\n#14 fork code\n-->\n", unreleased=None)
+        self.pull_request("release/v1.1.0-beta.1", {"CHANGELOG.md": prepared})
+        self.assertEqual(self.guard("release/v1.1.0-beta.1"), [])
+        self.merge_pull_request(30, "synthetic-owner/release/v1.1.0-beta.1")
+        self.repo.merge(31, "synthetic-owner/feature/late")
+        # The tag gate on master now wants #31.
+        errors = quietly(sources.check, "1.1.0-beta.1", None, "HEAD", self.repo.root)
+        self.assertEqual(errors, ["#31 (Merge pull request #31 from synthetic-owner/feature/late) "
+                                  "has no entry and no skip record"])
+        refreshed = prepared.replace("<!-- skipped:\n#14", "- Late fix. <!-- #31 -->\n\n<!-- skipped:\n#14")
+        self.pull_request("release/v1.1.0-beta.1-refresh", {"CHANGELOG.md": refreshed})
+        self.assertEqual(self.guard("release/v1.1.0-beta.1"), [])
+        self.merge_pull_request(32, "synthetic-owner/release/v1.1.0-beta.1")
+        self.repo.run("tag", "v1.1.0-beta.1")
+        # The follow-up merge is a release preparation: nothing asks to cite #32.
+        self.assertEqual(quietly(sources.check, "1.1.0-beta.1", None, "HEAD", self.repo.root), [])
+        result = subprocess.run([sys.executable, str(HERE / "changelog-sources.py"), "--root", str(self.repo.root),
+                                 "check"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_the_base_branch_copy_runs_on_its_own(self):
         """CI copies the checker out of the base commit and runs it elsewhere."""
         trusted = Path(self.temporary.name) / "trusted"
@@ -467,6 +559,18 @@ class Prepare(Fixture):
         self.assertEqual((version, since, default, count), ("1.1.0-beta.2", "v1.0.0", "v1.1.0-beta.1", 5))
         with self.assertRaisesRegex(ValueError, "not a release tag"):
             self.prepare.prepare(self.repo.root, since="v0.0.9", view=fake_view())
+
+    def test_a_narrowing_or_foreign_since_fails_before_anything_is_written(self):
+        self.repo.run("tag", "vendor-snapshot")
+        self.repo.run("tag", "v1.1.0-beta.1")
+        self.repo.commit("After the beta")
+        self.repo.run("tag", "v1.1.0-beta.2")
+        status = self.repo.run("status", "--porcelain", "--untracked-files=no")
+        for since, message in (("vendor-snapshot", "not a release tag"), ("v1.1.0-beta.2", "can only widen")):
+            with self.subTest(since=since), self.assertRaisesRegex(ValueError, message):
+                self.prepare.prepare(self.repo.root, "beta", since, fake_view())
+            self.assertEqual(self.repo.run("status", "--porcelain", "--untracked-files=no"), status)
+            self.assertFalse((self.repo.root / "target/release-notes").exists())
 
     def test_the_command_line(self):
         fake = Path(self.temporary.name) / "bin"

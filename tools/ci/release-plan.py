@@ -95,7 +95,8 @@ def check_changelog(root, ref):
     # Betas too need their own section: `## [Unreleased]` never stands in
     # (docs/release.md, "Release notes"). Headings and bullets inside HTML
     # comments are not real, and a duplicate section is an error.
-    if not changelog_sections.has_entries(changelog_sections.section(text, version)):
+    parsed = changelog_sections.Changelog(text)
+    if not parsed.has_entries(parsed.section(version)):
         raise ValueError(f"CHANGELOG.md needs a nonempty [{version}] release section")
 
 

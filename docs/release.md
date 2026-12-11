@@ -281,8 +281,10 @@ its reason:
 -->
 ```
 
-Every tool reads sections the same way (`tools/ci/changelog_sections.py`): a
-heading or bullet inside an HTML comment is not real, and two sections for one
+Every tool reads sections the same way (`tools/ci/changelog_sections.py`): it
+scans the whole file once, so a heading or bullet inside an HTML comment (even
+one opened on a heading line) or inside a fenced code block is not real, and a
+citation must be a real comment that ends its bullet. Two sections for one
 version are an error. Add the version's compare link to the link list at the
 end of the file, `[<version>]: https://github.com/teng-lin/patina-iptv/compare/<previous tag>...v<version>`,
 and remove any `[Unreleased]:` link.
@@ -293,15 +295,17 @@ squash merges (a subject ending in `(#N)`). A beta covers the PRs since the
 newest `v<digit>` tag of any kind; a stable release covers those since the
 previous stable tag, so its section restates what its betas shipped.
 
-- `release_preparations` in the list: commits whose `CHANGELOG.md` change adds
-  a `## [<version>]` heading, merged or squashed, whatever their branch or
-  title. They are the release-prep PRs themselves and need no entry. A PR that
-  only fixes an existing section adds no heading, so the next release lists it
-  like any other PR: skip it.
-- `direct_commits`: first-parent commits with no PR number, such as a push to
-  `master` or a rebase-merged PR (the repository allows rebase merging).
-  They cannot be cited, so `check` prints a warning for each and does not
-  fail. Read them, and describe a user-facing one under the PR it came from.
+- `release_preparations` in the list: the release-prep PRs themselves, which
+  need no entry. A commit is one when its `CHANGELOG.md` change adds a
+  `## [<version>]` heading (merged or squashed, whatever its branch or title),
+  or when it merges a `release/v<version>` branch of the repository's owner
+  (`Merge pull request #N from <owner>/release/v<version>`, the owner read
+  from the `origin` remote) and changes `CHANGELOG.md`. A fork's branch is
+  never one. Merge release-prep PRs with a merge commit: a squash-merged
+  follow-up that adds no heading is not recognized.
+- `direct_commits`: first-parent commits with no PR number, pushed straight
+  to `master`. They cannot be cited, so `check` prints a warning for each and
+  does not fail. Read them and describe a user-facing one.
 
 **Procedure** (the agent's, from an up-to-date `master`):
 
@@ -358,14 +362,40 @@ If it is already tagged, the PR is fixing released notes: the section must
 still cover exactly that tag's range, and PRs merged after the tag are not
 asked for. Either way the PR may add no other version's heading.
 
+**A PR that merged after the preparation.** If a PR merges between the prep
+PR's merge and the tag, the tag gate asks for it. Refresh the section in a
+follow-up PR from a `release/v<version>` branch (the version is still
+untagged): add its entry or skip record, run `check`, and merge it with a
+merge commit. That merge is itself a release preparation, so it needs no
+citation, and the tag goes on the follow-up's merge commit.
+
 **A tag that never shipped.** A pushed `v*` tag whose release failed stays: the
 release tag ruleset lets only a bypass actor (the owner) delete or move it.
 Either the owner deletes it and the same version is prepared again, or the
 next beta covers everything since the last release that shipped:
 `tools/prepare-release.py beta --since <last published tag>`, and the section
 records the range with `<!-- since: <last published tag> -->`. The check, the
-guard and the tag-time check all honor that record; it may only name a tag
-older than the default, so it can widen a release but never narrow one.
+guard and the tag-time check all honor that record. The record and every
+explicit `--since` (on `list`, `check` and `prepare-release.py`, which checks
+it before gathering anything) must name a `v<digit>` release tag no newer
+than the default previous tag, so they can widen a release but never narrow
+one.
+
+**Limits.**
+
+- The guard is advisory. It runs from the base branch's copy of the checker,
+  but the step itself lives in the PR's own `validation.yml`, so a PR could
+  remove it, and the repository has no required checks. The real gate is the
+  tag-time check on the tagged `master` commit, which runs that commit's own
+  reviewed workflow.
+- A tag on a commit from before this process runs that commit's old release
+  workflow, including its `[Unreleased]` fallback. Only ever tag a prep PR's
+  merge commit, as the procedure says.
+- Rebase merging is disabled in the repository settings, so every PR lands as
+  `Merge pull request #N` or `... (#N)` and is listed. Only commits pushed
+  straight to `master` appear as direct commits, with a warning. Re-enabling
+  rebase merging would reopen the gap: a rebase-merged PR's commits carry no
+  PR number and could not be cited.
 
 **First run.** Before this process, PRs added bullets under
 `## [Unreleased]`. The first release prepared with it (0.2.4-beta.1, since
@@ -405,7 +435,9 @@ commit's `CHANGELOG.md`, then, if that fails, against `master`'s. A missing
 section, a section with only a `### Fixed` heading, or a PR of that range with
 no entry or skip record stops the promotion before anything is signed, so the
 recovery path cannot skip coverage. Fix the notes in a `release/v<version>`
-PR to `master` first.
+PR to `master` first. The `CHANGELOG.md` that passed is uploaded as the
+`validated-changelog` artifact, and `update.json`'s summary is staged from
+exactly that file, never from the manifest job's own checkout.
 
 For a manually promoted release, `candidate-manifest.json` records the tag,
 the tagged commit, the validation run and the input digests. The final build

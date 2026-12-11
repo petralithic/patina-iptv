@@ -46,9 +46,7 @@ def prepare(root, requested=None, since=None, view=None):
         if sources.tag_exists(f"v{version}", root):
             raise ValueError(f"v{version} is already tagged: pass patch, minor, major, beta or a version")
     default = sources.default_since(version, "HEAD", root)
-    since = since or default
-    if not sources.tag_exists(since, root):
-        raise ValueError(f"{since} is not a release tag")
+    since = sources.validate_since(since, version, "HEAD", root) if since else default
     record = sources.sources(version, since, "HEAD", root, view,
                              changelog_text=(root / sources.CHANGELOG).read_text())
     directory = root / "target/release-notes"

@@ -30,22 +30,25 @@ Conventions, all inside the `## [V]` section:
       #803 tests only
       #812 CI: Windows lane split
       -->
-- `<!-- since: vX.Y.Z -->` widens the release to every pull request since an
+- `<!-- since: vX.Y.Z -->` (or --since) widens the release to every pull request since an
   earlier tag, for a release prepared after a tag that never shipped.
 - `## [Unreleased]` is gone or empty: its entries belong to a version.
 
 The pull requests of a release are the first-parent commits of REF since the
 tag: merge commits ("Merge pull request #N from owner/branch") and squash
-merges (a subject ending in "(#N)"). A commit whose CHANGELOG.md change adds a
-`## [<version>]` heading is a release preparation, not a pull request to
-cover. Other commits are direct commits (a rebase merge, a push to master):
-they are listed and reported but cannot be cited. VERSION defaults to the
+merges (a subject ending in "(#N)"). A release preparation is not a pull
+request to cover: a commit whose CHANGELOG.md change adds a `## [<version>]`
+heading, or the merge of a `release/v<version>` branch of the repository's
+owner (never a fork) that changes CHANGELOG.md. Other commits are direct
+commits, pushed straight to master (rebase merging is disabled): they are
+listed and reported but cannot be cited. VERSION defaults to the
 workspace version; the tag defaults to the newest `v<digit>` tag reachable
 from REF other than `v<VERSION>`, and for a stable version the newest stable
 tag, so a stable section covers its betas too.
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -62,7 +65,7 @@ RELEASE_BRANCH = re.compile(rf"release/v({SEMVER})")
 VERSION_HEADING = re.compile(rf"## \[({SEMVER})\]")
 MERGE = re.compile(r"Merge pull request #([0-9]+) from (\S+)")
 SQUASH = re.compile(r".*\(#([0-9]+)\)")
-CITATION = re.compile(r"<!--\s*(#[0-9]+(?:[\s,]+#[0-9]+)*)\s*-->\s*$")
+CITATION = re.compile(r"\s*(#[0-9]+(?:[\s,]+#[0-9]+)*)\s*")  # the content of a trailing comment
 SKIP_LINE = re.compile(r"#([0-9]+)\s+(\S.*)")
 SINCE = re.compile(r"since:\s*(\S+)")
 COMPACT_BODY = 600
@@ -106,10 +109,41 @@ def added_versions(lines):
     return [match[1] for line in lines if (match := VERSION_HEADING.match(line))]
 
 
-def merged(since, ref="HEAD", cwd=ROOT):
+def changes_changelog(commit, cwd=ROOT):
+    return bool(git("diff", "--name-only", f"{commit}^1", commit, "--", CHANGELOG, cwd=cwd).strip())
+
+
+def repository_owner(cwd=ROOT):
+    """The owner of the GitHub repository: from the `origin` remote, which
+    every checkout has, else from GITHUB_REPOSITORY_OWNER; None if neither."""
+    try:
+        url = git("remote", "get-url", "origin", cwd=cwd).strip()
+    except subprocess.CalledProcessError:
+        url = ""
+    match = re.search(r"github\.com[:/]([^/]+)/[^/]+?(?:\.git)?/?$", url)
+    return match[1] if match else os.environ.get("GITHUB_REPOSITORY_OWNER") or None
+
+
+def is_preparation(entry, branch, owner, cwd=ROOT):
+    """A release preparation: its CHANGELOG.md change adds a version heading,
+    or it is the merge of a `release/v<version>` branch of this repository
+    (not a fork) that changes CHANGELOG.md, such as a follow-up that refreshes
+    a prepared section."""
+    if added_versions(entry["changelog_lines"]):
+        return True
+    if branch is None or owner is None:
+        return False
+    branch_owner, _, name = branch.partition("/")
+    return (branch_owner.lower() == owner.lower() and RELEASE_BRANCH.fullmatch(name) is not None
+            and changes_changelog(entry["commit"], cwd))
+
+
+def merged(since, ref="HEAD", cwd=ROOT, owner=None):
     """(pull requests, release preparations, direct commits) on the first-parent
     history of `ref` since `since`, oldest first. Each carries its commit,
-    subject, number (None for a direct commit) and added changelog lines."""
+    subject, number (None for a direct commit) and added changelog lines.
+    `owner` defaults to the repository's (repository_owner)."""
+    owner = owner or repository_owner(cwd)
     log = git("log", "--first-parent", "--reverse", "--format=%H%x00%P%x00%s", f"{since}..{ref}", cwd=cwd)
     pulls, preparations, direct, seen = [], [], [], set()
     for line in log.splitlines():
@@ -118,7 +152,7 @@ def merged(since, ref="HEAD", cwd=ROOT):
         squash = None if merge else SQUASH.fullmatch(subject)
         number = int((merge or squash)[1]) if merge or squash else None
         entry = {"number": number, "commit": commit, "subject": subject, "changelog_lines": added_lines(commit, cwd)}
-        if added_versions(entry["changelog_lines"]):
+        if is_preparation(entry, merge[2] if merge else None, owner, cwd):
             preparations.append(entry)
         elif number is None:
             direct.append(entry)
@@ -168,10 +202,11 @@ def sources(version, since, ref="HEAD", cwd=ROOT, view=None, changelog_text=None
         })
     if changelog_text is None:
         changelog_text = git("show", f"{ref}:{CHANGELOG}", cwd=cwd)
-    unreleased = changelog_sections.section(changelog_text, "Unreleased")
+    parsed = changelog_sections.Changelog(changelog_text)
+    unreleased = parsed.section("Unreleased")
     return {
         "version": version, "since": since, "ref": ref,
-        "unreleased": (unreleased or "").strip(),
+        "unreleased": parsed.body(unreleased).strip() if unreleased else "",
         "pull_requests": records,
         "release_preparations": [{key: entry[key] for key in ("number", "commit", "subject")} for entry in preparations],
         "direct_commits": [{key: entry[key] for key in ("commit", "subject")} for entry in direct],
@@ -191,10 +226,10 @@ def compact(record):
     return {**record, "pull_requests": pulls}
 
 
-def since_record(body):
+def since_record(parsed, section):
     """The tag named by the section's `<!-- since: TAG -->` record, or None."""
-    found = [match[1] for comment in changelog_sections.COMMENT.findall(body or "")
-             if (match := SINCE.fullmatch(comment.removeprefix("<!--").removesuffix("-->").strip()))]
+    found = [match[1] for comment in (parsed.section_comments(section) if section else [])
+             if (match := SINCE.fullmatch(comment.strip()))]
     if len(found) > 1:
         raise ValueError("the section has more than one since record")
     return found[0] if found else None
@@ -203,19 +238,20 @@ def since_record(body):
 def coverage_errors(changelog_text, version, pulls):
     """Every way `## [version]` fails to cover `pulls` ({number: subject}) exactly."""
     errors = []
+    parsed = changelog_sections.Changelog(changelog_text)
     try:
-        unreleased = changelog_sections.section(changelog_text, "Unreleased")
-        body = changelog_sections.section(changelog_text, version)
+        unreleased = parsed.section("Unreleased")
+        section = parsed.section(version)
     except ValueError as error:
         return [str(error)]
     if unreleased is not None and any(line.strip() and not line.startswith("#")
-                                       for line in changelog_sections.strip_comments(unreleased).splitlines()):
+                                       for line in parsed.visible(unreleased).splitlines()):
         errors.append(f"## [Unreleased] still has entries: move them into ## [{version}]")
-    if body is None:
+    if section is None:
         return errors + [f"{CHANGELOG} has no ## [{version}] section"]
     skipped, cited = {}, set()
-    for comment in changelog_sections.COMMENT.findall(body):
-        content = comment.removeprefix("<!--").removesuffix("-->").strip()
+    for comment in parsed.section_comments(section):
+        content = comment.strip()
         if not content.startswith("skipped:"):
             continue
         for line in content[len("skipped:"):].splitlines():
@@ -229,16 +265,15 @@ def coverage_errors(changelog_text, version, pulls):
             if number in skipped:
                 errors.append(f"#{number} is skipped twice")
             skipped[number] = match[2]
-    bullets = changelog_sections.entries(body)
-    if not bullets:
+    entries = parsed.entries(section)
+    if not entries:
         errors.append(f"## [{version}] has no entries")
-    for bullet in bullets:
-        text = " ".join(changelog_sections.strip_comments(bullet)[2:].split())
-        citation = CITATION.search(bullet)
-        if not text:
+    for entry in entries:
+        citation = CITATION.fullmatch(entry.citation or "")
+        if not entry.text:
             errors.append(f"an entry of ## [{version}] has no visible text")
         elif citation is None:
-            errors.append(f"entry {text[:70]!r} does not end with a citation such as <!-- #123 -->")
+            errors.append(f"entry {entry.text[:70]!r} does not end with a citation such as <!-- #123 -->")
         else:
             cited.update(int(number) for number in re.findall(r"#([0-9]+)", citation[1]))
     for number in sorted(cited & skipped.keys()):
@@ -250,26 +285,37 @@ def coverage_errors(changelog_text, version, pulls):
     return errors
 
 
-def release_range(version, ref, cwd, changelog_text):
-    """The previous tag: the section's since record, which may only reach
-    further back than the default, or the default."""
-    default = default_since(version, ref, cwd)
-    record = since_record(changelog_sections.section(changelog_text, version))
-    if record is None or record == default:
-        return default
-    if not re.fullmatch(r"v[0-9]\S*", record) or not tag_exists(record, cwd):
-        raise ValueError(f"the since record names {record!r}, which is not a release tag")
-    ancestor = subprocess.run(["git", "merge-base", "--is-ancestor", f"refs/tags/{record}", f"refs/tags/{default}"],
+def validate_since(since, version, ref="HEAD", cwd=ROOT):
+    """`since`, once it is a `v<digit>` release tag no newer than the default
+    previous tag: an explicit range may only widen a release, never narrow it."""
+    if not re.fullmatch(r"v[0-9]\S*", since) or not tag_exists(since, cwd):
+        raise ValueError(f"{since!r} is not a release tag (v<version>)")
+    try:
+        default = default_since(version, ref, cwd)
+    except ValueError:
+        return since  # No earlier tag to compare with: the first release.
+    ancestor = subprocess.run(["git", "merge-base", "--is-ancestor", f"refs/tags/{since}", f"refs/tags/{default}"],
                               cwd=cwd, capture_output=True).returncode == 0
     if not ancestor:
-        raise ValueError(f"the since record {record} must be older than {default}: it can only widen a release")
-    return record
+        raise ValueError(f"{since} must be {default} or older: a range can only widen a release")
+    return since
+
+
+def release_range(version, ref, cwd, changelog_text, since=None):
+    """The previous tag: an explicit one, else the section's since record,
+    else the default. Either override may only widen the release."""
+    if since is None:
+        parsed = changelog_sections.Changelog(changelog_text)
+        since = since_record(parsed, parsed.section(version))
+    if since is None:
+        return default_since(version, ref, cwd)
+    return validate_since(since, version, ref, cwd)
 
 
 def check(version, since=None, ref="HEAD", cwd=ROOT, changelog_text=None):
     if changelog_text is None:
         changelog_text = (Path(cwd) / CHANGELOG).read_text()
-    since = since or release_range(version, ref, cwd, changelog_text)
+    since = release_range(version, ref, cwd, changelog_text, since)
     pulls, _, direct = merged(since, ref, cwd)
     errors = coverage_errors(changelog_text, version, {pull["number"]: pull["subject"] for pull in pulls})
     for commit in direct:
@@ -334,7 +380,10 @@ def main(argv=None):
             errors = guard(arguments.branch, arguments.same_repository == "true", root)
         elif arguments.command == "list":
             version = arguments.version or workspace_version(root)
-            since = arguments.since or default_since(version, arguments.ref, root)
+            if arguments.since:
+                since = validate_since(arguments.since, version, arguments.ref, root)
+            else:
+                since = default_since(version, arguments.ref, root)
             record = sources(version, since, arguments.ref, root)
             text = json.dumps(compact(record) if arguments.compact else record, indent=2, ensure_ascii=False) + "\n"
             if arguments.output:

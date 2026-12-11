@@ -363,8 +363,8 @@ class Workflow(unittest.TestCase):
     def test_tag_pushes_and_promotions_require_release_notes_covering_every_pull_request(self):
         plan = self.jobs["plan"]
         steps = re.split(r"^      - ", plan, flags=re.M)
-        pushed = [part for part in steps if "changelog-sources.py check\n" in part]
-        promoted = [part for part in steps if "--changelog-ref" in part]
+        pushed = [part for part in steps if part.startswith("name: Require release notes covering every merged")]
+        promoted = [part for part in steps if part.startswith("name: Require release notes covering every pull request of")]
         self.assertEqual((len(pushed), len(promoted)), (1, 1))
         promotion = run(**MANUAL)
         promotion["inputs"]["promote_tag"] = "v9.8.7"
@@ -386,7 +386,34 @@ class Workflow(unittest.TestCase):
         self.assertEqual(render(evaluate(depth, run(**MANUAL))), "1")
         self.assertLess(plan.index("release-plan.py"), plan.index(pushed[0]))
         self.assertLess(plan.index(promoted[0]), plan.index("release-candidate.py select"))
-        self.assertIn('--ref "$tag" --changelog-ref "$tag"', promoted[0])
+        self.assertIn('git show "$tag:CHANGELOG.md" > "$notes"', promoted[0])
+        self.assertIn('--ref "$tag" --changelog "$notes"', promoted[0])
+
+    def test_update_json_carries_the_release_notes_the_plan_checked(self):
+        plan, manifest = self.jobs["plan"], self.jobs["manifest"]
+        steps = re.split(r"^      - ", plan, flags=re.M)
+        kept = [part for part in steps if part.startswith("name: Keep the release notes this run checks")]
+        upload = [part for part in steps if "name: validated-changelog" in part]
+        self.assertEqual((len(kept), len(upload)), (1, 1))
+        # Every run keeps and uploads them; the checks read and replace that file.
+        self.assertNotRegex(kept[0], r"(?m)^        if:")
+        self.assertNotRegex(upload[0], r"(?m)^        if:")
+        self.assertIn("uses: actions/upload-artifact@", upload[0])
+        self.assertIn("path: ${{ runner.temp }}/validated-changelog/CHANGELOG.md", upload[0])
+        self.assertIn("if-no-files-found: error", upload[0])
+        for name in ("every merged pull request", "every pull request of the promoted tag"):
+            check = plan.index(f"name: Require release notes covering {name}")
+            self.assertLess(plan.index(kept[0]), check)
+            self.assertLess(check, plan.index(upload[0]))
+        self.assertIn('--changelog "$RUNNER_TEMP/validated-changelog/CHANGELOG.md"', plan)
+        # The manifest stages exactly that file, never its own checkout's.
+        self.assertIn("plan", re.search(r"^    needs: \[(.*)\]$", manifest, re.M)[1].split(", "))
+        download = manifest.split("name: validated-changelog\n", 1)
+        self.assertEqual(len(download), 2)
+        self.assertIn("download-artifact@", download[0].rsplit("      - ", 1)[1])
+        stage = manifest.split("sign-update-manifest.py stage", 1)[1].split("\n", 1)[0]
+        self.assertEqual(stage.split()[3], "validated-changelog/CHANGELOG.md")
+        self.assertNotIn(" CHANGELOG.md", without_comments(manifest))
 
     def test_candidate_and_fallback_routes_preserve_every_signing_gate(self):
         def contexts(candidate='', tests='success', package='success', plan='success'):

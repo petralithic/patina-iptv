@@ -170,7 +170,11 @@ class Contract(unittest.TestCase):
             plan.check_changelog(root, "refs/tags/v9.8.7")
             for text in ("## [9.8.7]\n\n<!--\n- Commented out.\n-->\n",
                          "## [9.8.7]\n\n- <!-- #5 -->\n",
-                         "## [9.8.7]\n\n- One.\n\n## [9.8.7]\n\n- Two.\n"):
+                         "## [9.8.7]\n\n- One.\n\n## [9.8.7]\n\n- Two.\n",
+                         # A comment opened on the heading line hides the bullet under it.
+                         "## [9.8.7] <!-- draft\n- Hidden.\n-->\n",
+                         # So does a fenced code block.
+                         "## [9.8.7]\n\n```md\n- Example.\n```\n"):
                 page.write_text(text)
                 with self.subTest(text=text), self.assertRaisesRegex(ValueError, r"\[9\.8\.7\]"):
                     plan.check_changelog(root, "refs/tags/v9.8.7")

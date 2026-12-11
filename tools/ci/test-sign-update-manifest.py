@@ -310,6 +310,11 @@ class Records(unittest.TestCase):
             manifest.summary("## [9.8.7]\n\n- One.\n\n## [9.8.7]\n\n- Two.\n", "9.8.7")
         with self.assertRaises(ValueError):
             manifest.summary("## [9.8.7]\n\n### Fixed\n", "9.8.7", required=True)
+        # A comment opened on the heading line still hides what it covers.
+        opened = "## [9.8.7] - 2026-12-01 <!-- draft\n- Hidden.\n-->\n- Shown. <!-- #4 -->\n\n## [9.8.6]\n\n- Older.\n"
+        self.assertEqual(manifest.summary(opened, "9.8.7", required=True), "• Shown.")
+        with self.assertRaises(ValueError):
+            manifest.summary("## [9.8.7] <!-- draft\n- Hidden.\n-->\n", "9.8.7", required=True)
         long = "## [9.8.7]\n\n" + "- word " * 200
         text = manifest.summary(long, "9.8.7")
         self.assertLessEqual(len(text), manifest.SUMMARY_LIMIT)

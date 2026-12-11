@@ -310,10 +310,11 @@ def summary(changelog, version, required=False):
     A beta needs its own section too: `## [Unreleased]` is never used. With
     `required`, a missing section or one without entries is an error, and
     two sections for one version always are."""
-    body = changelog_sections.section(changelog, version) or ""
-    if required and not changelog_sections.has_entries(body):
+    parsed = changelog_sections.Changelog(changelog)
+    section = parsed.section(version)
+    if required and not parsed.has_entries(section):
         raise ValueError(f"CHANGELOG.md has no [{version}] section with entries")
-    text = changelog_sections.strip_comments(body)
+    text = parsed.visible(section) if section else ""
     text = "\n".join(line.rstrip() for line in text.splitlines()).strip()
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"^#{3,6}\s*", "", text, flags=re.M)
