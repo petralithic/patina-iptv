@@ -1358,6 +1358,7 @@ mod tests {
         w.handle(E::Ok);
         assert!(w.optional_expanded());
         for target in [
+            Target::Field(Serial),
             Target::Field(Name),
             Target::Field(EpgUrl),
             Target::Submit,
