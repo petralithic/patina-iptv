@@ -2032,4 +2032,98 @@ mod tests {
 
         owner.dispose();
     }
+
+    #[test]
+    fn retrying_a_shelf_page_preserves_the_loaded_titles_and_focused_key() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let queue = Rc::new(TestQueue::default());
+        let cards: Vec<_> = (0..90).map(|id| card(&format!("title-{id}"))).collect();
+        let first = cards[0].key.clone();
+        let next_page_first = cards[40].key.clone();
+        let later_page_first = cards[80].key.clone();
+        let state = Rc::new(RefCell::new(FakeVodState {
+            cards,
+            ..Default::default()
+        }));
+        let (owner, store) = create_root(|| {
+            VodStore::new(
+                FakeVodPort(Rc::clone(&state)),
+                QueuePort(Rc::clone(&queue)),
+                VodHooks::default(),
+            )
+        });
+
+        store.open_shelf(Shelf::ContinueWatching);
+        queue.pump();
+        assert_eq!(store.catalog().cards_len, 40);
+        state.borrow_mut().fail_next_catalog = true;
+        store.load_more_if_idle();
+        queue.pump();
+        assert_eq!(store.chrome().error, Some(VodMessage::LoadFailed));
+        assert_eq!(store.catalog().cards_len, 40);
+        assert_eq!(store.catalog().focused_key, Some(first.clone()));
+        assert_eq!(
+            store.screen.with_untracked(Screen::retry_operation),
+            Some(Operation::More { offset: 40 })
+        );
+
+        store.retry();
+        queue.pump();
+        assert_eq!(store.chrome().error, None);
+        assert_eq!(store.catalog().cards_len, 80);
+        assert_eq!(store.catalog().focused_key, Some(first));
+        assert_eq!(store.card_at(40).unwrap().key, next_page_first);
+        store.load_more_if_idle();
+        queue.pump();
+        assert_eq!(store.catalog().cards_len, 90);
+        assert_eq!(store.card_at(80).unwrap().key, later_page_first);
+        assert!(!store.catalog().has_more);
+
+        owner.dispose();
+    }
+
+    #[test]
+    fn a_late_catalog_reply_cannot_replace_the_newly_opened_shelf() {
+        for fail_catalog in [false, true] {
+            check_late_catalog_reply(fail_catalog);
+        }
+    }
+
+    fn check_late_catalog_reply(fail_catalog: bool) {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let queue = Rc::new(TestQueue::default());
+        let (release, waiting) = futures_channel::oneshot::channel();
+        let state = Rc::new(RefCell::new(FakeVodState {
+            fail_next_catalog: fail_catalog,
+            list_reply: Some(waiting),
+            cards: vec![card("old-catalog")],
+            ..Default::default()
+        }));
+        let (owner, store) = create_root(|| {
+            VodStore::new(
+                FakeVodPort(Rc::clone(&state)),
+                QueuePort(Rc::clone(&queue)),
+                VodHooks::default(),
+            )
+        });
+
+        store.open(Kind::Movie);
+        queue.pump();
+        assert!(store.chrome().busy);
+        let shelf_card = card("new-shelf");
+        state.borrow_mut().cards = vec![shelf_card.clone()];
+        store.open_shelf(Shelf::ContinueWatching);
+        queue.pump();
+        assert!(!store.chrome().busy);
+        assert_eq!(store.card_at(0).unwrap().key, shelf_card.key);
+
+        release.send(()).expect("old query remains held");
+        queue.pump();
+        assert_eq!(store.catalog().cards_len, 1);
+        assert_eq!(store.catalog().focused_key, Some(shelf_card.key));
+        assert_eq!(store.chrome().error, None);
+        owner.dispose();
+    }
 }

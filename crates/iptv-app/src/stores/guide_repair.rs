@@ -566,6 +566,17 @@ mod tests {
         assert!(!accepts(&replacement, generation, &new_control));
     }
 
+    type PreviewReply = futures_channel::oneshot::Receiver<model::Result<model::Preview>>;
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct PageRequest {
+        id: String,
+        digest: [u8; 32],
+        mappings: usize,
+        indirect: usize,
+        limit: usize,
+    }
+
     #[derive(Default)]
     struct FakeState {
         pin_required: Cell<bool>,
@@ -573,6 +584,15 @@ mod tests {
         dismissed: Cell<usize>,
         notices: RefCell<Vec<StoreNotice>>,
         tasks: RefCell<Vec<BoxFuture<()>>>,
+        preview_reply: RefCell<Option<PreviewReply>>,
+        preview_result: RefCell<Option<model::Preview>>,
+        released: RefCell<Vec<(String, [u8; 32])>>,
+        page_requests: RefCell<Vec<PageRequest>>,
+        page_result: RefCell<Option<model::Result<model::Preview>>>,
+        apply_calls: RefCell<Vec<(String, [u8; 32])>>,
+        operation: RefCell<Option<model::Operation>>,
+        status_calls: RefCell<Vec<String>>,
+        cancel_calls: RefCell<Vec<String>>,
     }
 
     impl FakeState {
@@ -599,10 +619,21 @@ mod tests {
         }
         fn inspect_channel(
             &self,
-            _channel: ChannelRef,
+            channel: ChannelRef,
             _cancel: CancelToken,
         ) -> BoxFuture<InspectionResult<ChannelInfo>> {
-            Box::pin(async { Err(InspectionError::InvalidFeed) })
+            Box::pin(async move {
+                Ok(ChannelInfo {
+                    key: channel,
+                    name: "Generated Channel".into(),
+                    number: None,
+                    hidden: false,
+                    blocked: false,
+                    epg_id: None,
+                    epg_name: None,
+                    choice: iptv_library::Choice::NoGuide,
+                })
+            })
         }
         fn recent_repairs(
             &self,
@@ -612,24 +643,40 @@ mod tests {
         ) -> BoxFuture<model::Result<Vec<model::Commit>>> {
             Box::pin(async { Ok(Vec::new()) })
         }
-        fn release_plan(&self, _id: &str, _digest: [u8; 32]) {}
+        fn release_plan(&self, id: &str, digest: [u8; 32]) {
+            self.0.released.borrow_mut().push((id.into(), digest));
+        }
         fn preview_repair(
             &self,
             _request: model::Request,
             _cancel: CancelToken,
         ) -> BoxFuture<model::Result<model::Preview>> {
-            Box::pin(async { Err(model::Error::PlanMissing) })
+            let reply = self.0.preview_reply.borrow_mut().take();
+            let result = self.0.preview_result.borrow_mut().take();
+            Box::pin(async move {
+                match reply {
+                    Some(reply) => reply.await.expect("preview worker received a reply"),
+                    None => result.ok_or(model::Error::PlanMissing),
+                }
+            })
         }
         fn apply_repair(
             &self,
-            _id: String,
-            _digest: [u8; 32],
+            id: String,
+            digest: [u8; 32],
             _cancel: CancelToken,
         ) -> BoxFuture<model::Result<model::Outcome>> {
-            Box::pin(async { Err(model::Error::PlanMissing) })
+            self.0.apply_calls.borrow_mut().push((id, digest));
+            Box::pin(async {
+                Err(model::Error::CompletionUnknown {
+                    operation: "generated-operation".into(),
+                })
+            })
         }
-        fn operation_status(&self, _id: String) -> BoxFuture<model::Result<model::Operation>> {
-            Box::pin(async { Err(model::Error::CommitMissing) })
+        fn operation_status(&self, id: String) -> BoxFuture<model::Result<model::Operation>> {
+            self.0.status_calls.borrow_mut().push(id);
+            let result = self.0.operation.borrow().clone();
+            Box::pin(async move { result.ok_or(model::Error::CommitMissing) })
         }
         fn verify_repair(
             &self,
@@ -648,15 +695,27 @@ mod tests {
         }
         fn plan_page(
             &self,
-            _id: &str,
-            _digest: [u8; 32],
-            _mapping: usize,
-            _indirect: usize,
-            _limit: usize,
+            id: &str,
+            digest: [u8; 32],
+            mappings: usize,
+            indirect: usize,
+            limit: usize,
         ) -> model::Result<model::Preview> {
-            Err(model::Error::PlanMissing)
+            self.0.page_requests.borrow_mut().push(PageRequest {
+                id: id.into(),
+                digest,
+                mappings,
+                indirect,
+                limit,
+            });
+            self.0
+                .page_result
+                .borrow_mut()
+                .take()
+                .unwrap_or(Err(model::Error::PlanMissing))
         }
-        fn cancel_operation(&self, _id: &str) -> model::Result<()> {
+        fn cancel_operation(&self, id: &str) -> model::Result<()> {
+            self.0.cancel_calls.borrow_mut().push(id.into());
             Ok(())
         }
     }
@@ -675,9 +734,30 @@ mod tests {
 
     #[test]
     fn history_opens_dismisses_inspection_input_and_apply_checks_pin() {
+        with_store(|store, state| {
+            store.history(SourceId(1), WINDOW);
+            assert!(store.is_open());
+            assert_eq!(state.dismissed.get(), 1);
+            state.drain();
+
+            state.pin_required.set(true);
+            store.activate(Row::Apply);
+            assert!(state.pending_pin.borrow().is_some());
+
+            store.close();
+            assert!(!store.is_open());
+        });
+    }
+
+    const WINDOW: TimeWindow = TimeWindow {
+        from: 1_800_000_000,
+        to: 1_800_003_600,
+    };
+
+    fn with_store(exercise: impl FnOnce(GuideRepairStore, Rc<FakeState>)) {
         let rt = nsh_core::element::Runtime::default();
         let _entered = rt.enter();
-        let (_root, ()) = create_root(|| {
+        let (root, ()) = create_root(|| {
             let state = Rc::new(FakeState::default());
             let s1 = Rc::clone(&state);
             let s3 = Rc::clone(&state);
@@ -695,21 +775,255 @@ mod tests {
                     inspection_cancel_token: Rc::new(|| None),
                 },
             );
-            let window = TimeWindow {
-                from: 1_800_000_000,
-                to: 1_800_003_600,
-            };
-            store.history(SourceId(1), window);
+            exercise(store, state);
+        });
+        root.dispose();
+    }
+
+    fn channel(source: i64, id: &str) -> ChannelRef {
+        ChannelRef {
+            source: SourceId(source),
+            content: iptv_providers::ContentId::from_stored(id),
+        }
+    }
+
+    fn plan(id: &str) -> model::Preview {
+        model::Preview {
+            id: id.into(),
+            digest: [7; 32],
+            source: SourceId(1),
+            created_at: WINDOW.from,
+            expires_at: WINDOW.to,
+            mapping_count: 220,
+            indirect_count: 240,
+            indirect_complete: true,
+            mappings: Vec::new(),
+            feeds: Vec::new(),
+            indirect: Vec::new(),
+            next_mapping: Some(200),
+            next_indirect: Some(200),
+            expires_on_owner_close: true,
+        }
+    }
+
+    #[test]
+    fn a_preview_returning_after_back_is_released_and_cannot_restore_the_dialog() {
+        with_store(|store, state| {
+            store.add(channel(1, "channel-a"), model::Target::Automatic, WINDOW);
+            state.drain();
+            assert_eq!(store.pending_repairs(), 1);
+
+            let (complete, pending) = futures_channel::oneshot::channel();
+            state.preview_reply.replace(Some(pending));
+            store.activate(Row::Preview);
+            let mut task = state.tasks.borrow_mut().pop().expect("preview task");
+            let mut context = Context::from_waker(Waker::noop());
+            assert_eq!(task.as_mut().poll(&mut context), Poll::Pending);
+            store.activate(Row::Clear);
+            assert_eq!(store.pending_repairs(), 1, "busy editor keeps its draft");
+            store.activate(Row::Back);
+            assert!(!store.is_open());
+
+            let late = plan("late-plan");
+            complete.send(Ok(late.clone())).expect("preview is pending");
+            assert_eq!(task.as_mut().poll(&mut context), Poll::Ready(()));
+            assert!(!store.is_open());
+            assert_eq!(*state.released.borrow(), [(late.id, late.digest)]);
+            store.history(SourceId(1), WINDOW);
             assert!(store.is_open());
-            assert_eq!(state.dismissed.get(), 1);
+            assert_eq!(store.pending_repairs(), 1);
+            assert_eq!(
+                store.read_screen(|screen| screen.preview.is_none()),
+                Some(true)
+            );
+        });
+    }
+
+    #[test]
+    fn changing_the_draft_releases_its_plan_and_rejects_another_playlist() {
+        with_store(|store, state| {
+            let first = channel(1, "channel-a");
+            let second = channel(1, "channel-b");
+            store.add(first.clone(), model::Target::Automatic, WINDOW);
+            store.add(second.clone(), model::Target::Automatic, WINDOW);
+            state.drain();
+            assert_eq!(store.pending_repairs(), 2);
+
+            store.add(channel(2, "channel-other"), model::Target::NoGuide, WINDOW);
+            state.drain();
+            assert_eq!(
+                *state.notices.borrow(),
+                [StoreNotice::FinishCurrentGuideChangesFirst]
+            );
+            assert_eq!(store.pending_repairs(), 2);
+
+            let accepted = model::Preview {
+                mapping_count: 2,
+                indirect_count: 0,
+                mappings: [first.clone(), second.clone()]
+                    .map(|channel| model::MappingPreview {
+                        channel,
+                        name: "Generated Channel".into(),
+                        before: iptv_library::Choice::NoGuide,
+                        after: model::Target::Automatic,
+                        explicit_replacement: false,
+                    })
+                    .to_vec(),
+                next_mapping: None,
+                next_indirect: None,
+                ..plan("editable-plan")
+            };
+            state.preview_result.replace(Some(accepted.clone()));
+            store.activate(Row::Preview);
+            state.drain();
+            let mapping = Row::Mapping(first);
+            assert_eq!(
+                store.read_screen(|screen| screen.rows().contains(&mapping)),
+                Some(true)
+            );
+            store.activate(mapping);
+            assert_eq!(
+                store.read_screen(|screen| screen
+                    .request
+                    .mappings
+                    .iter()
+                    .filter(|m| m.replace_explicit)
+                    .count()),
+                Some(1)
+            );
+            assert_eq!(*state.released.borrow(), [(accepted.id, accepted.digest)]);
+            store.activate(Row::Remove(second));
+            assert_eq!(store.pending_repairs(), 1);
+            store.activate(Row::Clear);
+            assert_eq!(store.pending_repairs(), 0);
+            assert_eq!(
+                store.read_screen(|screen| screen.preview.is_none()),
+                Some(true)
+            );
+        });
+    }
+
+    #[test]
+    fn paging_tracks_both_axes_and_keeps_the_last_page_if_loading_fails() {
+        with_store(|store, state| {
+            store.add(channel(1, "channel-a"), model::Target::Automatic, WINDOW);
+            state.drain();
+            let initial = plan("paged-plan");
+            state.preview_result.replace(Some(initial.clone()));
+            store.activate(Row::Preview);
             state.drain();
 
-            state.pin_required.set(true);
-            store.activate(Row::Apply);
-            assert!(state.pending_pin.borrow().is_some());
+            let mut next = initial.clone();
+            next.next_mapping = None;
+            state.page_result.replace(Some(Ok(next.clone())));
+            store.activate(Row::MoreMappings);
+            assert_eq!(
+                store.read_screen(|screen| (screen.mapping_offset, screen.indirect_offset)),
+                Some((200, 0))
+            );
 
-            store.close();
-            assert!(!store.is_open());
+            state
+                .page_result
+                .replace(Some(Err(model::Error::PlanExpired)));
+            store.activate(Row::MoreIndirect);
+            assert_eq!(
+                store.read_screen(|screen| screen.preview.clone()).flatten(),
+                Some(next.clone())
+            );
+            assert_eq!(
+                store.read_screen(|screen| screen.error.clone()).flatten(),
+                Some(model::Error::PlanExpired)
+            );
+
+            next.next_indirect = None;
+            state.page_result.replace(Some(Ok(next)));
+            store.activate(Row::MoreIndirect);
+            assert_eq!(
+                store.read_screen(|screen| (screen.mapping_offset, screen.indirect_offset)),
+                Some((200, 200))
+            );
+            assert_eq!(
+                *state.page_requests.borrow(),
+                [(200, 0), (200, 200), (200, 200)].map(|(mappings, indirect)| PageRequest {
+                    id: initial.id.clone(),
+                    digest: initial.digest,
+                    mappings,
+                    indirect,
+                    limit: model::MAX_PREVIEW_PAGE,
+                })
+            );
+        });
+    }
+
+    #[test]
+    fn uncertain_commit_is_looked_up_by_operation_id_before_any_second_mutation() {
+        with_store(|store, state| {
+            store.add(channel(1, "channel-a"), model::Target::Automatic, WINDOW);
+            state.drain();
+            let initial = plan("apply-once");
+            state.preview_result.replace(Some(initial.clone()));
+            store.activate(Row::Preview);
+            state.drain();
+            store.activate(Row::Apply);
+            state.drain();
+
+            let operation = "generated-operation".to_owned();
+            assert_eq!(
+                store.read_screen(|screen| screen.error.clone()).flatten(),
+                Some(model::Error::CompletionUnknown {
+                    operation: operation.clone()
+                })
+            );
+            assert_eq!(
+                store.read_screen(|screen| screen.focus.clone()),
+                Some(Row::Status)
+            );
+            let persisted = model::Operation {
+                id: operation.clone(),
+                commit: model::Commit {
+                    id: "generated-commit".into(),
+                    source: SourceId(1),
+                    created_at: WINDOW.from,
+                    undo_expires_at: WINDOW.to,
+                    undone: false,
+                    revisions: model::Revisions {
+                        mapping: 2,
+                        configuration: 3,
+                    },
+                    added_feeds: Vec::new(),
+                },
+                phase: model::OperationPhase::Refreshing,
+                effective: model::Effective::Pending,
+                verification: None,
+            };
+            state.operation.replace(Some(persisted.clone()));
+            store.key(Action::Select);
+            state.drain();
+            assert_eq!(*state.status_calls.borrow(), [operation]);
+            assert_eq!(*state.apply_calls.borrow(), [(initial.id, initial.digest)]);
+            assert_eq!(
+                store.read_screen(|screen| screen.uncertain.is_none()),
+                Some(true)
+            );
+            assert_eq!(
+                store
+                    .read_screen(|screen| screen.operation.clone())
+                    .flatten(),
+                Some(persisted.clone())
+            );
+
+            let mut canceled = persisted;
+            canceled.phase = model::OperationPhase::Canceled;
+            state.operation.replace(Some(canceled.clone()));
+            store.activate(Row::Cancel);
+            state.drain();
+            assert_eq!(*state.cancel_calls.borrow(), [canceled.commit.id.clone()]);
+            assert_eq!(
+                store
+                    .read_screen(|screen| screen.operation.clone())
+                    .flatten(),
+                Some(canceled)
+            );
         });
     }
 }
