@@ -155,6 +155,11 @@ impl TeamLogo {
         })
     }
 
+    /// Whether this observation can refresh an approved asset on a cache miss.
+    pub fn has_current_metadata(&self) -> bool {
+        self.observation == TeamLogoObservation::Current
+    }
+
     pub(in crate::sports) fn priority(&self, dark_background: bool) -> Option<u8> {
         let variant_rank = match self.candidate.variant.as_deref() {
             Some("dark") if dark_background => 0,

@@ -98,6 +98,7 @@ impl Artwork {
             if let Some((priority, _)) = cached {
                 logos.truncate(priority);
             }
+            logos.retain(iptv_runtime::sports::fixtures::TeamLogo::has_current_metadata);
             if logos.is_empty() {
                 return;
             }
