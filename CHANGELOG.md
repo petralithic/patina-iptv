@@ -35,6 +35,7 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- On Linux and Windows, Patina no longer sometimes crashes as it quits.
 - Turning the only playlist back on in Settings restores its channels in the guide.
 - With **Channel numbers** turned off, channel numbers no longer appear in the
   channel list over the video, the banner and info card, the play bar,

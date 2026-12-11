@@ -26,6 +26,8 @@ pub fn initialize() -> Result<()> {
     if READY.get().is_some() {
         return Ok(());
     }
+    #[cfg(not(target_vendor = "apple"))]
+    skip_openssl_exit_cleanup()?;
     // SAFETY: SQLite documents this API as thread-safe and idempotent. This
     // adapter never installs shutdown callbacks or changes threading mode.
     check(unsafe { ffi::sqlite3_initialize() })?;
@@ -36,6 +38,43 @@ pub fn initialize() -> Result<()> {
     check(unsafe { sqlcipher_extra_init(std::ptr::null()) })?;
 
     wait_for_export(&READY, export_registered, Instant::now() + EXPORT_WAIT)
+}
+
+/// `OPENSSL_INIT_NO_ATEXIT` (OpenSSL 1.1.1b and later; the vendored copy
+/// is 3.x).
+#[cfg(not(target_vendor = "apple"))]
+const OPENSSL_INIT_NO_ATEXIT: u64 = 0x0008_0000;
+
+#[cfg(not(target_vendor = "apple"))]
+unsafe extern "C" {
+    // Vendored OpenSSL, linked statically through SQLCipher (every native
+    // target but Apple's, which uses CommonCrypto).
+    fn OPENSSL_init_crypto(opts: u64, settings: *const std::ffi::c_void) -> std::ffi::c_int;
+}
+
+/// Keeps OpenSSL from tearing itself down when the process exits (#741).
+///
+/// By default OpenSSL registers `OPENSSL_cleanup` with `atexit`, and that
+/// handler assumes no other thread is running. It frees every thread's
+/// list of thread-stop handlers without taking the lock that guards them.
+/// A thread that used SQLCipher's crypto (a store lane, or Tokio's blocking
+/// pool, which the app does not join) can still be ending at exit. It then
+/// runs OpenSSL's per-thread destructor, which frees the same list: a double
+/// free, and glibc aborts the process. Process exit returns the memory
+/// anyway, so OpenSSL keeps it. The first initialization of OpenSSL decides
+/// whether it registers the handler, and SQLite's initialization seeds
+/// SQLCipher from OpenSSL's random generator, so this must run first.
+#[cfg(not(target_vendor = "apple"))]
+fn skip_openssl_exit_cleanup() -> Result<()> {
+    // SAFETY: OpenSSL documents OPENSSL_init_crypto as thread-safe with a null
+    // settings pointer; repeated calls return at once.
+    match unsafe { OPENSSL_init_crypto(OPENSSL_INIT_NO_ATEXIT, std::ptr::null()) } {
+        1 => Ok(()),
+        _ => Err(rusqlite::Error::SqliteFailure(
+            ffi::Error::new(ffi::SQLITE_ERROR),
+            Some("OpenSSL initialization failed".into()),
+        )),
+    }
 }
 
 fn export_registered() -> Result<bool> {
