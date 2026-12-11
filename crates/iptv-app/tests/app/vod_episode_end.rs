@@ -562,3 +562,58 @@ fn full_screen_with_a_next_episode_needing_a_pin_opens_the_details_without_a_pro
     assert!(is_selected(&run.app, SECOND), "the next episode chosen");
     assert_eq!(iptv_app::player_opens(0), opens, "nothing more plays");
 }
+
+#[test]
+fn explicit_next_episode_rechecks_its_pin_and_only_then_publishes_the_selected_source() {
+    let Some(home) = isolated!() else { return };
+    let server = Server::start(&[("/player_api.php", SERIES_INFO.into())]);
+    seed_series(&home, &server.base, false, Lock::NextEpisode);
+    let mut app = Headless::start_controlled(engine(nsh_core::platform::Idiom::Tv)).unwrap();
+    let episodes = crate::recorded::Recorded::<Vec<String>>::default();
+    let observed = episodes.clone();
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let nsh_core::MountItem::ComponentProps { props, .. } = item {
+                for (key, value) in props {
+                    if key.as_ref() == "source"
+                        && let Some(value) = value
+                        && let Some(url) = crate::support::upstream_source(value)["url"].as_str()
+                        && let Some(episode) = url.rsplit('/').next()
+                    {
+                        observed.record(|episodes| episodes.push(episode.to_owned()));
+                    }
+                }
+            }
+        }
+    });
+    step(app.wait_for_within("text:Generated group", Duration::from_secs(20)));
+    let surface = player(&app);
+    crate::browse_fixture::open_rail_item(&mut app, "Shows");
+    step(app.press(SERIES));
+    step(app.wait_for(FIRST));
+    let next = "id:vod-screen >> role:button[Next episode]";
+    let opens = iptv_app::player_opens(0);
+
+    step(app.press(next));
+    step(app.wait_for_within(PIN, Duration::from_secs(20)));
+    assert_eq!(iptv_app::player_opens(0), opens);
+    step(app.back());
+    step(app.wait_for_gone(PIN, Duration::from_secs(20)));
+    assert!(is_selected(&app, FIRST));
+    episodes.never("dismissing the PIN opened an episode", |episodes| {
+        !episodes.is_empty()
+    });
+
+    step(app.press(next));
+    unlock(&mut app);
+    let played = episodes.wait(
+        &mut app,
+        "the next episode reached the player surface",
+        Duration::from_secs(10),
+        |episodes| episodes.last().is_some_and(|episode| episode == "102.mp4"),
+    );
+    assert_eq!(played, ["102.mp4"]);
+    step(app.wait_for_gone(FIRST, Duration::from_secs(10)));
+    assert_eq!(player(&app), surface);
+    assert_eq!(iptv_app::player_opens(0), opens + 1);
+}

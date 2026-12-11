@@ -380,26 +380,35 @@ class SparkleConfiguration(unittest.TestCase):
             script = Path(__file__).parents[2] / "tools/package-macos.sh"
             base_env = {"PATH": str(bin_dir), "HOME": str(tmp), "CARGO_HOME": str(cargo_home)}
 
-            # Missing nsh-cli should fail before fetching the runtime or compiling.
-            no_nsh = subprocess.run(
-                ["bash", str(script)],
-                env={**base_env, "NSH": str(tmp / "missing-nsh")},
-                capture_output=True, text=True,
-            )
-            self.assertNotEqual(no_nsh.returncode, 0)
-            self.assertIn("nsh-cli not found", no_nsh.stderr)
+            # Missing nsh-cli should fail before fetching the runtime or compiling,
+            # and bare NSH overrides should look on PATH rather than cwd.
+            local_only = tmp / "local-only-nsh"
+            local_only.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            local_only.chmod(0o755)
+            for missing_nsh in (str(tmp / "missing-nsh"), "missing-nsh", "local-only-nsh"):
+                with self.subTest(missing_nsh=missing_nsh):
+                    no_nsh = subprocess.run(
+                        ["bash", str(script)],
+                        cwd=tmp,
+                        env={**base_env, "NSH": missing_nsh},
+                        capture_output=True, text=True,
+                    )
+                    self.assertNotEqual(no_nsh.returncode, 0)
+                    self.assertIn("nsh-cli not found", no_nsh.stderr)
 
-            # With nsh present, missing packaging tools should fail together up front.
+            # With nsh present (by path or via PATH), missing packaging tools fail together up front.
             fake_nsh = bin_dir / "nsh"
             fake_nsh.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             fake_nsh.chmod(0o755)
-            missing = subprocess.run(
-                ["bash", str(script)],
-                env={**base_env, "NSH": str(fake_nsh)},
-                capture_output=True, text=True,
-            )
-            self.assertNotEqual(missing.returncode, 0)
-            self.assertIn("missing macOS packaging prerequisite(s): pkgconf cargo-about cargo-deny", missing.stderr)
+            for valid_nsh in (str(fake_nsh), "nsh"):
+                with self.subTest(valid_nsh=valid_nsh):
+                    missing = subprocess.run(
+                        ["bash", str(script)],
+                        env={**base_env, "NSH": valid_nsh},
+                        capture_output=True, text=True,
+                    )
+                    self.assertNotEqual(missing.returncode, 0)
+                    self.assertIn("missing macOS packaging prerequisite(s): pkgconf cargo-about cargo-deny", missing.stderr)
 
 
 if __name__ == "__main__":

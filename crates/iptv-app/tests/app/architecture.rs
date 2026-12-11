@@ -3,9 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+mod counts;
 mod files;
 mod host;
 mod inventory;
+mod lex;
 mod limits;
 mod lists;
 mod paths;
@@ -14,9 +16,11 @@ mod source;
 mod stability;
 mod stores;
 
+use counts::*;
 use files::*;
 use host::standard_clock_reads;
-use limits::{owner_parameter_functions, root_call_sites, struct_fields, ui_parameter_functions};
+use lex::*;
+use limits::{struct_fields, ui_parameter_functions};
 use lists::*;
 use paths::*;
 use source::*;

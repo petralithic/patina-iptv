@@ -521,6 +521,7 @@ pub(crate) fn refresh_vod_availability(
 /// A store write for watch history, in the order made.
 enum Write {
     ClearHistory,
+    ClearRecent(Vec<SourceId>),
     Barrier(futures_channel::oneshot::Sender<bool>),
     Shutdown(mpsc::Sender<bool>),
     Watched {
@@ -1476,6 +1477,7 @@ fn queue_on_writer(owner: &super::Runtime, write: Write) {
             }));
         }
         Write::ClearHistory => PendingWrite::ClearHistory,
+        Write::ClearRecent(sources) => PendingWrite::ClearRecent(sources),
         Write::Watched { source, key, at } => PendingWrite::Watched { source, key, at },
         Write::WatchTime {
             source,
@@ -1513,6 +1515,31 @@ pub fn clear_history(owner: &super::Runtime) -> impl std::future::Future<Output 
         .borrow_mut()
         .extend(owner.shown_sources());
     send(owner, Write::ClearHistory);
+    let (tx, rx) = futures_channel::oneshot::channel();
+    send(owner, Write::Barrier(tx));
+    owner.organization.favorites().with(|state| {
+        let mut state = state.borrow_mut();
+        state.history_revision += 1;
+        state.recent = Recent::default();
+    });
+    publish(owner);
+    async move { rx.await.unwrap_or(false) }
+}
+
+/// Clears the recently watched channels on screen (#770): the live watch
+/// history of the playlists the list shows (the one shown, or every
+/// playlist of a combined guide). Their watch time, other playlists'
+/// history and on-demand progress stay. In writer order, as
+/// [`clear_history`].
+pub fn clear_recent(owner: &super::Runtime) -> impl std::future::Future<Output = bool> + use<> {
+    let sources = owner.shown_sources();
+    // The Last and Oldest watched sorts read this history.
+    owner
+        .organization
+        .watch_sort_dirty()
+        .borrow_mut()
+        .extend(sources.iter().copied());
+    send(owner, Write::ClearRecent(sources));
     let (tx, rx) = futures_channel::oneshot::channel();
     send(owner, Write::Barrier(tx));
     owner.organization.favorites().with(|state| {
@@ -1604,6 +1631,10 @@ fn write_all_with(rx: Receiver<Write>, mut persist: impl FnMut(&PendingWrite) ->
             Ok(write) => match write {
                 Write::ClearHistory => {
                     pending.push_back(PendingWrite::ClearHistory);
+                    None
+                }
+                Write::ClearRecent(sources) => {
+                    pending.push_back(PendingWrite::ClearRecent(sources));
                     None
                 }
                 Write::Barrier(done) => Some(Box::new(move |saved| {
@@ -2199,6 +2230,7 @@ mod writer_tests {
                     "duration"
                 }
                 PendingWrite::ClearHistory => "clear",
+                PendingWrite::ClearRecent(_) => "clear recent",
                 PendingWrite::Watched { source, at, .. } if *source == SourceId(1) => {
                     assert_eq!(*at, 1);
                     "played"

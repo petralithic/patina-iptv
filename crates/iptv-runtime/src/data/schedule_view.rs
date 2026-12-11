@@ -874,6 +874,10 @@ pub(super) async fn show_part(
         }
         return;
     }
+    // A pending switch can still deliver a catalog after its playlist is disabled or deleted.
+    if !library::policy(owner, source).is_ok_and(|policy| policy.enabled) {
+        return;
+    }
     if Some(source) != owner.catalog.shown_source() {
         source_changed(owner, Some(source));
     }

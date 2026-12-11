@@ -1127,3 +1127,6 @@ fn is_upcoming(event: &Event, now: i64) -> bool {
         .interval
         .is_some_and(|interval| interval.start() >= now)
 }
+
+#[cfg(test)]
+mod tests;

@@ -3152,6 +3152,59 @@ fn assert_delete_with_unavailable_replacement(home: crate::isolated::Home, combi
 }
 
 #[test]
+fn enabling_the_only_playlist_restores_the_guide() {
+    let Some(home) = isolated!() else { return };
+    let path = home.data_dir().join("iptv.sqlite");
+    std::fs::create_dir_all(home.data_dir()).unwrap();
+    let mut store = crate::isolated::open_database(&path).unwrap();
+    let alpha = seed(&mut store, home.path(), "Alpha");
+    store.set_all_playlists(false).unwrap();
+    drop(store);
+
+    let mut app = Headless::start_controlled(EngineConfig {
+        viewport: Size::new(px(1920.0), px(1080.0)),
+        ..EngineConfig::new(Root::of::<iptv_app::App>())
+    })
+    .unwrap();
+    let channel = "id:guide-row >> text:Only Alpha";
+    let checkbox = row("Alpha");
+    let saved_enabled = |wanted| {
+        crate::isolated::open_database(&path)
+            .and_then(|store| store.source_policy(alpha))
+            .is_ok_and(|policy| policy.enabled == wanted)
+    };
+
+    step(app.wait_for(channel));
+    playlists(&mut app);
+    step(app.press(&checkbox));
+    step(
+        app.wait_outside("Alpha was disabled", Duration::from_secs(5), || {
+            saved_enabled(false)
+        }),
+    );
+    step(app.wait_for("id:playlists-screen"));
+    step(app.press("id:playlists-screen >> role:button[Close]"));
+    step(app.wait_for_gone("id:playlists-screen", Duration::from_secs(5)));
+    step(app.wait_for_gone(channel, Duration::from_secs(5)));
+    step(
+        app.wait_until("Alpha is unchecked", Duration::from_secs(5), |screen| {
+            screen
+                .accessibility_state(&checkbox)
+                .is_ok_and(|state| state.checked == Some(nsh_core::Checked::False))
+        }),
+    );
+
+    step(app.press(&checkbox));
+    step(
+        app.wait_outside("Alpha was enabled", Duration::from_secs(5), || {
+            saved_enabled(true)
+        }),
+    );
+    step(app.press("id:settings-content >> role:button[Close]"));
+    step(app.wait_for(channel));
+}
+
+#[test]
 fn settings_playlist_checkbox_keeps_a_second_press_during_the_first_save() {
     let Some(home) = isolated!() else { return };
     let (mut app, path, alpha, _) = favorites_fixture(&home, &[], |store, _, _| {

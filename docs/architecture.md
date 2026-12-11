@@ -906,8 +906,8 @@ adapters own platform I/O.
 | The portable crates compile for wasm32 with no platform crate | the wasm32 builds ([Portability](#portability)) |
 | The runtime depends on and names only its listed crates, and no toolkit, shell or player | `iptv-runtime/tests/it/architecture.rs` |
 | No file under `iptv-app/src/`, tests included, names the store adapter or handles a `RuntimeEvent` variant. The exceptions are the browser host (`host/web`, with `store.rs` its point of use) for the adapter, and `wiring/runtime_events.rs` with its test module for events. | [`shell_boundary.rs`](../crates/iptv-runtime/tests/it/shell_boundary.rs) |
-| The host owns platform configuration and clocks. Store signals stay private. The records hold each store's API budget, window access, the functions that take an `Owner`, calls into `root/`, direct runtime calls, and the shell's process statics. | [Architecture tests](../crates/iptv-app/tests/app/architecture/) against the [checked-in records](../crates/iptv-app/tests/app/architecture-data/) |
-| Per-tree counts for ambient service calls, root calls, owner and UI parameters, external signal writes and runtime references only shrink | Architecture ratchets against the checked-in limits |
+| The host owns platform configuration and clocks. Store signals stay private. The records hold each store's API budget, window access and the shell's process statics. The coupling report counts the functions that take an `Owner`, calls into `root/` and direct runtime calls. | [Architecture tests](../crates/iptv-app/tests/app/architecture/) against the [checked-in records](../crates/iptv-app/tests/app/architecture-data/) |
+| No shipped function takes the whole `Ui` or writes a signal through a UI handle; the trees without ambient service calls, root calls, owner parameters or view runtime references keep none | Architecture tests. The other trees' counts are reported, not limited |
 | Mechanical inventories reflect the source | The architecture tests scan and refresh inventories with `IPTV_ARCHITECTURE_BLESS=1` |
 
 The [records README](../crates/iptv-app/tests/app/architecture-data/README.md)
@@ -915,7 +915,8 @@ has the update commands. Store ownership, reviewed exceptions and ratchets
 remain in the architecture tests. CI runs
 [`coupling-report.py`](../tools/ci/coupling-report.py) on a PR's head and
 merge base and attaches both sets of figures. The scanner reports changes in
-feature dependencies, owner pairs and other coupling metrics for review.
+feature dependencies, owner pairs, the per-tree architecture counts and other
+coupling metrics for review.
 
 ## Where the code departs from the rules
 
@@ -927,8 +928,8 @@ These departures remain.
 | Untyped message IDs | `key` marks a string in `iptv_core::message`. Its type also admits unmarked sentences. | 7 | A typed message ID. |
 | One crate in two layers | `iptv-web`: browser adapters, and behind `bridge` the bridge | 1 | Two crates, with one owner for the wasm entry points both workers call. It waits for the decision on the bridge's future. |
 | Views that assemble | `shell/app.rs`, `playback/player_windows.rs` and `shell/startup_view.rs` combine assembly with drawing | [Views](#views) | Assembly apart from drawing, when one of them is next reworked. |
-| Views that name the runtime or settings | Guide, playback and shell views, counted per tree in `view-runtime-settings-ref-limits.tsv` | [Views](#views) | A fact on the view's store. The counts may only fall. |
-| Runtime calls without a port | Coordinators, controllers and wiring that call `wiring::runtime_owner::runtime()`, counted per tree in `ambient-service-call-limits.tsv` | [Runtime events and wiring](#runtime-events-and-wiring) | A method on a store's port. The counts may only fall. |
+| Views that name the runtime or settings | Guide, playback and shell views, counted per tree in the coupling report | [Views](#views) | A fact on the view's store. |
+| Runtime calls without a port | Coordinators, controllers and wiring that call `wiring::runtime_owner::runtime()`, counted per tree in the coupling report | [Runtime events and wiring](#runtime-events-and-wiring) | A method on a store's port. |
 | Imports between feature trees | The pairs in `cross-screen-imports.tsv`, all from `playback/` into another tree | [Inside the shell](#inside-the-shell), rule 3 | A hook, or a move of the shared piece to its owner. The list may only shrink. |
 
 Exceptions that stay, each with its reason:

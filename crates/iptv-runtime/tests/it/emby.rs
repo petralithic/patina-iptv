@@ -6,7 +6,7 @@ use std::net::{TcpListener, TcpStream};
 use std::rc::Rc;
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use std::time::Duration;
 
@@ -22,6 +22,8 @@ use tokio::sync::{mpsc, oneshot};
 struct Server {
     address: std::net::SocketAddr,
     expired: Arc<AtomicBool>,
+    failed_stops: Arc<AtomicUsize>,
+    failed_marks: Arc<AtomicUsize>,
     events: mpsc::UnboundedReceiver<(String, u64)>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -33,11 +35,16 @@ impl Server {
         let (events, received) = mpsc::unbounded_channel();
         let expired = Arc::new(AtomicBool::new(false));
         let flag = expired.clone();
+        let failed_stops = Arc::new(AtomicUsize::new(1));
+        let stop_failures = failed_stops.clone();
+        let failed_marks = Arc::new(AtomicUsize::new(0));
+        let mark_failures = failed_marks.clone();
         let thread = std::thread::spawn(move || {
             let mut position = 420_000_000;
             let mut watched = false;
+            let mut episode_position = 600_000_000;
+            let mut episode_watched = false;
             let mut sign_ins = 0;
-            let mut fail_one_stop = true;
             for stream in listener.incoming() {
                 let mut stream = stream.unwrap();
                 stream
@@ -151,10 +158,12 @@ impl Server {
                             let mut episode = item("episode-1", "Generated Special", "Episode");
                             episode["IndexNumber"] = json!(1);
                             episode["ParentIndexNumber"] = json!(0);
-                            episode["UserData"] = json!({"PlaybackPositionTicks": 600_000_000,
-                                "LastPlayedDate": "2024-02-01T00:00:00Z"});
+                            episode["UserData"] = json!({"PlaybackPositionTicks": episode_position,
+                                "Played": episode_watched, "LastPlayedDate": "2024-02-01T00:00:00Z"});
                             let mut earlier = episode.clone();
                             earlier["UserData"]["LastPlayedDate"] = json!("2024-01-01T00:00:00Z");
+                            earlier["UserData"]["PlaybackPositionTicks"] = json!(600_000_000);
+                            earlier["UserData"]["Played"] = json!(false);
                             earlier["Id"] = json!("episode-earlier");
                             earlier["IndexNumber"] = json!(0);
                             if route.ends_with("Episodes") {
@@ -175,7 +184,9 @@ impl Server {
                         ),
                         "/emby/Items/episode-1/PlaybackInfo" => {
                             match body["StartTimeTicks"].as_u64() {
-                                Some(600_000_000) => assert_eq!(body["EnableDirectPlay"], true),
+                                Some(600_000_000 | 610_000_000) => {
+                                    assert_eq!(body["EnableDirectPlay"], true)
+                                }
                                 Some(100_000_000) => assert_eq!(body["EnableDirectPlay"], false),
                                 other => panic!("unexpected playback offset: {other:?}"),
                             }
@@ -192,20 +203,44 @@ impl Server {
                                 }),
                             )
                         }
-                        "/emby/Sessions/Playing/Stopped" if fail_one_stop => {
-                            fail_one_stop = false;
+                        "/emby/Sessions/Playing/Stopped"
+                            if stop_failures
+                                .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                                    left.checked_sub(1)
+                                })
+                                .is_ok() =>
+                        {
+                            let ticks = body["PositionTicks"].as_u64().unwrap();
+                            let _ = events.send(("failed stop".into(), ticks));
                             (503, Value::Null)
                         }
                         _ if route.starts_with("/emby/Sessions/Playing") => {
                             let ticks = body["PositionTicks"].as_u64().unwrap();
                             if body["ItemId"] == "movie-1" {
                                 position = ticks;
+                            } else if body["ItemId"] == "episode-1" {
+                                episode_position = ticks;
                             }
                             let _ = events.send((route.to_owned(), ticks));
                             (204, Value::Null)
                         }
-                        "/emby/Users/user-1/PlayedItems/movie-1" => {
-                            watched = true;
+                        "/emby/Users/user-1/PlayedItems/episode-1"
+                            if mark_failures
+                                .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                                    left.checked_sub(1)
+                                })
+                                .is_ok() =>
+                        {
+                            let _ = events.send(("failed mark played".into(), 0));
+                            (503, Value::Null)
+                        }
+                        "/emby/Users/user-1/PlayedItems/movie-1"
+                        | "/emby/Users/user-1/PlayedItems/episode-1" => {
+                            if route.ends_with("/movie-1") {
+                                watched = true;
+                            } else {
+                                episode_watched = true;
+                            }
                             let _ = events.send((route.to_owned(), 0));
                             (200, Value::Null)
                         }
@@ -241,6 +276,8 @@ impl Server {
         Self {
             address,
             expired,
+            failed_stops,
+            failed_marks,
             events: received,
             thread: Some(thread),
         }
@@ -261,11 +298,15 @@ impl Server {
     }
 
     async fn check_in(&mut self, route: &str, ticks: u64) {
+        self.expect_event(&format!("/emby/{route}"), ticks).await;
+    }
+
+    async fn expect_event(&mut self, name: &str, ticks: u64) {
         let event = tokio::time::timeout(Duration::from_secs(10), self.events.recv())
             .await
             .expect("server check-in timed out")
             .unwrap();
-        assert_eq!(event, (format!("/emby/{route}"), ticks));
+        assert_eq!(event, (name.to_owned(), ticks));
     }
 }
 
@@ -372,6 +413,7 @@ async fn emby_import_play_resume_watch_and_reauthenticate() {
         let while_playing = owner.vod_details(movie.key.clone()).await.unwrap();
         assert_eq!(while_playing.item.progress.resume_ms(), 52_000);
         owner.stop_vod_session(&stream, iptv_core::vod::Progress { position_ms: 53_000, ..Default::default() }, false);
+        server.expect_event("failed stop", 530_000_000).await;
         server.check_in("Sessions/Playing/Stopped", 530_000_000).await;
         let details = owner.vod_details(movie.key.clone()).await.unwrap();
         assert_eq!(details.item.progress.resume_ms(), 53_000);
@@ -394,16 +436,61 @@ async fn emby_import_play_resume_watch_and_reauthenticate() {
         assert_eq!(hls.timeline_offset_ms, 60_000);
         owner.observe_vod_session(&hls, iptv_core::vod::Progress { position_ms: 60_000, ..Default::default() });
         server.check_in("Sessions/Playing", 600_000_000).await;
+        server.failed_stops.store(3, Ordering::SeqCst);
         owner.stop_vod_session(&hls, iptv_core::vod::Progress { position_ms: 61_000, ..Default::default() }, false);
-        server.check_in("Sessions/Playing/Stopped", 610_000_000).await;
+        for _ in 0..3 {
+            server.expect_event("failed stop", 610_000_000).await;
+        }
+        // Transcode cleanup follows terminal reporting, even when the stop
+        // failed. Reopening details after connectivity returns replays it.
         server.check_in("Videos/ActiveEncodings", 0).await;
+        let recovered = owner.vod_details(shows[0].key.clone()).await.unwrap();
+        assert_eq!(recovered.preferred_episode().unwrap().progress.resume_ms(), 61_000);
+        server.check_in("Sessions/Playing/Stopped", 610_000_000).await;
         let (playing, replacement) = owner.vod_reopen(
-            details, episode, 10_000, iptv_providers::emby::StreamPreference::Transcode,
+            details.clone(), episode.clone(), 10_000, iptv_providers::emby::StreamPreference::Transcode,
         ).await.unwrap();
         assert_eq!(replacement.timeline_offset_ms, 10_000);
         assert_eq!(playing.progress.position_ms, 10_000);
         owner.stop_vod_session(&replacement, playing.progress, false);
         server.check_in("Videos/ActiveEncodings", 0).await;
+
+        let (_, hls) = owner.vod_play(details, episode.clone(), false).await.unwrap();
+        owner.observe_vod_session(&hls, iptv_core::vod::Progress { position_ms: 61_000, ..Default::default() });
+        server.check_in("Sessions/Playing", 610_000_000).await;
+        server.failed_marks.store(3, Ordering::SeqCst);
+        owner.stop_vod_session(&hls, iptv_core::vod::Progress {
+            position_ms: 360_000, completed: true, ..Default::default()
+        }, true);
+        server.check_in("Sessions/Playing/Stopped", 3_600_000_000).await;
+        for _ in 0..3 {
+            server.expect_event("failed mark played", 0).await;
+        }
+        server.check_in("Videos/ActiveEncodings", 0).await;
+        owner.vod_details(shows[0].key.clone()).await.unwrap();
+        // Only the failed played marker is replayed.
+        server.check_in("Users/user-1/PlayedItems/episode-1", 0).await;
+        let recovered = owner.vod_details(shows[0].key.clone()).await.unwrap();
+        assert!(recovered.preferred_episode().unwrap().progress.completed);
+
+        let (_, hls) = owner.vod_reopen(
+            recovered, episode, 10_000, iptv_providers::emby::StreamPreference::Transcode,
+        ).await.unwrap();
+        owner.observe_vod_session(&hls, iptv_core::vod::Progress { position_ms: 10_000, ..Default::default() });
+        server.check_in("Sessions/Playing", 100_000_000).await;
+        server.failed_stops.store(3, Ordering::SeqCst);
+        owner.stop_vod_session(&hls, iptv_core::vod::Progress {
+            position_ms: 360_000, completed: true, ..Default::default()
+        }, true);
+        for _ in 0..3 {
+            server.expect_event("failed stop", 3_600_000_000).await;
+        }
+        // A healthy played endpoint is still used while Stopped is unavailable.
+        server.check_in("Users/user-1/PlayedItems/episode-1", 0).await;
+        server.check_in("Videos/ActiveEncodings", 0).await;
+        owner.vod_details(shows[0].key.clone()).await.unwrap();
+        server.check_in("Sessions/Playing/Stopped", 3_600_000_000).await;
+        server.check_in("Users/user-1/PlayedItems/episode-1", 0).await;
 
         server.expired.store(true, Ordering::SeqCst);
         let err = owner.vod_details(movie.key.clone()).await.unwrap_err();

@@ -392,14 +392,24 @@ fn restored_list(
     focus.visible = kept.focus.visible;
     focus.pane = kept.focus.pane;
     focus.rail = kept.focus.rail;
-    focus.group =
-        entries.retain_selection(kept.list.find(&*catalog), &*catalog, kept.key.as_deref());
-    let list = Rc::new(ChannelList::build(
-        focus.group,
-        &*catalog,
-        favorites,
-        recent,
-    ));
+    let entry = kept.list.find(&*catalog);
+    focus.group = entries.retain_selection(entry, &*catalog, kept.key.as_deref());
+    let mut list = ChannelList::build(focus.group, &*catalog, favorites, recent);
+    // A refreshed catalog can redirect a hidden aggregate to the channel's
+    // group. Keep the aggregate if that group filters out the focused row.
+    if entry == ALL
+        && focus.group != ALL
+        && let Some(channel) = kept
+            .key
+            .as_deref()
+            .and_then(|key| catalog.find_channel(key))
+        && !catalog.channel_hidden(channel)
+        && list.row_of(channel).is_none()
+    {
+        focus.group = ALL;
+        list = ChannelList::build(ALL, &*catalog, favorites, recent);
+    }
+    let list = Rc::new(list);
     let view = ListView::new(catalog, list.clone());
     let row = kept.key.and_then(|key| view.find_channel(&key));
     focus.restore(row, &view);
@@ -500,31 +510,42 @@ pub fn resumed(ui: nsh_core::prelude::Owner, channel: usize, group: Option<&str>
 fn into_resume_list(ui: nsh_core::prelude::Owner, channel: usize, group: Option<&str>) -> bool {
     let catalog = crate::wiring::runtime_owner::schedule();
     let entries = entries_in(ui, &*catalog);
-    // The resumed channel decides the startup list. When the guide opened
-    // on Favorites without it, it goes back to All channels; with that
-    // category hidden, to the channel's own group, as [`listed`] finds it.
-    let opening = crate::root::guide::settle_opening(ui, channel).map(|entry| {
-        if entries.position(entry).is_some() {
-            entry
-        } else {
-            group_of(&*catalog, channel).map_or(entry, |g| Entry::Group(g).index())
-        }
-    });
-    let Some(entry) = resume_entry(
+    let opening = crate::root::guide::settle_opening(ui, channel);
+    let favorites = crate::guide::favorites::favorite_channels();
+    let (entry, explicit_entry) = if let Some(entry) = resume_entry(
         channel,
         &*catalog,
-        &crate::guide::favorites::favorite_channels(),
+        &favorites,
         entries.position(FAVORITES).is_some(),
         group,
-    )
-    .or(opening) else {
-        return false;
+    ) {
+        (entry, None)
+    } else {
+        let Some(aggregate) = opening else {
+            return false;
+        };
+        // When Favorites lacked the resumed channel, prefer the aggregate.
+        // With its tab hidden, use the channel's group if it has a row there.
+        let entry = if entries.position(aggregate).is_some() {
+            aggregate
+        } else {
+            group_of(&*catalog, channel)
+                .map(|group| Entry::Group(group).index())
+                .filter(|&entry| {
+                    ChannelList::build(entry, &*catalog, &favorites, &[])
+                        .row_of(channel)
+                        .is_some()
+                })
+                .unwrap_or(aggregate)
+        };
+        // A hidden aggregate is still a valid list, as in [`listed`].
+        (entry, Some(entry))
     };
     // The app chooses the list: a groups column step still owed is dropped.
     forgo_preview(ui);
     if crate::root::guide::focus_untracked(ui).group != entry {
         crate::root::guide::command(ui, GuideCommand::SelectGroup(entry));
-        rebuild(ui, false);
+        rebuild_in(ui, false, explicit_entry);
     }
     if crate::root::guide::list_rc_untracked(ui)
         .row_of(channel)

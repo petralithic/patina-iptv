@@ -1745,18 +1745,7 @@ fn an_appimage_replaces_itself_with_the_verified_image_and_keeps_the_previous_on
     std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).unwrap();
     let meta = std::fs::metadata(&image).unwrap();
     let releases = Releases::start();
-    releases.serve(
-        "/releases/latest/download/update.json",
-        200,
-        manifest_fixture("9.8.7.appimage.json"),
-    );
-    releases.serve(
-        "/releases/download/v9.8.7/update.json.minisig",
-        200,
-        manifest_fixture("9.8.7.appimage.json.minisig"),
-    );
-    let update = manifest_fixture("Patina-9.8.7-linux-x86_64.AppImage");
-    releases.serve("/asset", 200, update.clone());
+    let update = serve_appimage(&releases);
     // SAFETY: isolated! gives this scenario a fresh process; the fixture's
     // thread never reads the environment, and the app has not started.
     unsafe {
@@ -1772,20 +1761,8 @@ fn an_appimage_replaces_itself_with_the_verified_image_and_keeps_the_previous_on
             format!("{}/asset", releases.base),
         );
     }
-    let mut settings = Settings::new();
-    settings
-        .set("general.app_update_frequency", Value::choice("never"))
-        .unwrap();
-    let mut fixture = personalization::launch(home, settings, false, |_| {}, |_| {});
+    let mut fixture = open_appimage_update(home);
     let app = &mut fixture.app;
-    about(app);
-    step(app.wait_for("id:app-update-panel >> text:/Latest version: 9.8.7/"));
-    step(app.wait_for_gone(
-        "id:app-update-panel >> text:Checking…",
-        Duration::from_secs(10),
-    ));
-    step(app.press("id:app-update-panel >> text:Download and update"));
-    step(app.wait_for("id:app-update-prompt >> text:Update AppImage"));
     let description = prompt_description(app);
     assert!(description.starts_with("Synthetic release 9.8.7."));
     assert!(description.ends_with(&image.display().to_string()));
@@ -1864,6 +1841,123 @@ fn an_appimage_replaces_itself_with_the_verified_image_and_keeps_the_previous_on
         requests.iter().filter(|path| *path == "/asset").count(),
         1,
         "{requests:?}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn serve_appimage(releases: &Releases) -> Vec<u8> {
+    releases.serve(
+        "/releases/latest/download/update.json",
+        200,
+        manifest_fixture("9.8.7.appimage.json"),
+    );
+    releases.serve(
+        "/releases/download/v9.8.7/update.json.minisig",
+        200,
+        manifest_fixture("9.8.7.appimage.json.minisig"),
+    );
+    let update = manifest_fixture("Patina-9.8.7-linux-x86_64.AppImage");
+    releases.serve("/asset", 200, update.clone());
+    update
+}
+
+#[cfg(target_os = "linux")]
+fn open_appimage_update(home: crate::isolated::Home) -> personalization::Fixture {
+    let mut settings = Settings::new();
+    settings
+        .set("general.app_update_frequency", Value::choice("never"))
+        .unwrap();
+    let mut fixture = personalization::launch(home, settings, true, |_| {}, |_| {});
+    let app = &mut fixture.app;
+    about(app);
+    step(app.wait_for("id:app-update-panel >> text:/Latest version: 9.8.7/"));
+    step(app.wait_for_gone(
+        "id:app-update-panel >> text:Checking…",
+        Duration::from_secs(10),
+    ));
+    step(app.press("id:app-update-panel >> text:Download and update"));
+    step(app.wait_for("id:app-update-prompt >> text:Update AppImage"));
+    fixture
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn saving_an_appimage_rejects_existing_files_and_unverified_bytes_then_saves_a_clean_retry() {
+    use std::os::unix::fs::PermissionsExt;
+
+    fn here() {}
+    let Some(home) = crate::isolated::run_with_env(
+        std::any::type_name_of_val(&here),
+        &[
+            ("IPTV_TEST_PACKAGE_FORMAT", "appimage"),
+            ("APPIMAGE", ""),
+            ("PATINA_APPIMAGE_ID", ""),
+        ],
+    ) else {
+        return;
+    };
+    let existing = home.path().join("Existing.AppImage");
+    let destination = home.path().join("Generated.AppImage");
+    std::fs::write(&existing, b"existing file").unwrap();
+
+    let releases = Releases::start();
+    let update = serve_appimage(&releases);
+    let mut invalid = update.clone();
+    *invalid.last_mut().expect("synthetic image contains bytes") ^= 1;
+    releases.serve("/asset", 200, invalid);
+    // SAFETY: the isolated fixture worker does not read the environment.
+    unsafe {
+        std::env::set_var(
+            "IPTV_TEST_UPDATE_DOWNLOAD_API",
+            format!("{}/asset", releases.base),
+        );
+    }
+    let mut fixture = open_appimage_update(home);
+    let app = &mut fixture.app;
+    let save = "id:app-update-prompt >> role:button[Save as…]";
+    let download = "id:app-update-panel >> role:button[Download and update]";
+    let prompt = "id:app-update-prompt >> text:Update AppImage";
+    let wait = Duration::from_secs(10);
+    assert!(
+        !app.screen()
+            .matches("id:app-update-prompt >> role:button[Replace installed file]")
+            .unwrap()
+    );
+
+    step(app.on_pick_save_path(Some(existing.clone())));
+    step(app.press(save));
+    step(app.wait_for_within("text:Choose a writable location and a new file name.", wait));
+    assert_eq!(std::fs::read(&existing).unwrap(), b"existing file");
+    assert!(!releases.requests().iter().any(|path| path == "/asset"));
+
+    step(app.press(download));
+    step(app.wait_for(prompt));
+    step(app.on_pick_save_path(Some(destination.clone())));
+    step(app.press(save));
+    step(app.wait_for_within("text:Update download failed. Try again.", wait));
+    assert!(!destination.exists());
+
+    releases.serve("/asset", 200, update.clone());
+    step(app.press(download));
+    step(app.wait_for(prompt));
+    step(app.press(save));
+    step(app.wait_for_within("text:AppImage saved.", wait));
+    assert_eq!(std::fs::read(&destination).unwrap(), update);
+    assert_eq!(
+        std::fs::metadata(&destination)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+    assert_eq!(
+        releases
+            .requests()
+            .iter()
+            .filter(|path| *path == "/asset")
+            .count(),
+        2
     );
 }
 

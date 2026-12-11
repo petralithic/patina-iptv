@@ -15,6 +15,10 @@ is below 1.0, a minor release may change behavior.
   Resume positions and watched status sync with Emby.
 - Support for XZ-compressed XMLTV program guides and M3U playlists (`.xml.xz`,
   `.m3u.xz`), detected automatically from the file contents.
+- On a TV, hold OK over live TV to open a strip of recently watched channels,
+  with the TV guide first and a button that clears the list last.
+- Press Info again over the info card or the play bar to read the program's
+  details. In Settings → Remote control, any key can open them directly.
 - **The guide opens on** setting (**Settings → Appearance → Categories**,
   **All channels** by default). Choose **Favorites** to start on your favorite
   channels; without any favorites, the guide opens on All channels.
@@ -31,15 +35,19 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- Turning the only playlist back on in Settings restores its channels in the guide.
 - With **Channel numbers** turned off, channel numbers no longer appear in the
   channel list over the video, the banner and info card, the play bar,
   multiview, the History list, the swipe-to-change-channel preview or search
   results.
 - Closed captions on North American channels (CC1 to CC4, carried in the
   video) now appear in the subtitle list and show on screen. On Android, a
-  stream lists only the caption services it carries. Updated desktop players
+  stream lists detected CEA-608 services and keeps declared digital CEA-708
+  captions in direct MPEG-TS streams. Updated desktop players
   list each detected CC1–CC4 service separately. Older desktop players label
   their caption track CC.
+- If Emby is temporarily unavailable when you stop or finish a title, Patina
+  can retry the update when you open details from Emby with playback idle.
 - Picture in picture from the main window now floats and stays above other
   windows on Hyprland, and restores the previous layout on exit.
 - On Linux, library recovery explains when the system keyring is missing or

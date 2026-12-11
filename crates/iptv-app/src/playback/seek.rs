@@ -224,7 +224,10 @@ fn commit_later(ui: nsh_core::prelude::Owner, wait: Duration) {
 /// the play bar.
 fn show_info(ui: nsh_core::prelude::Owner) {
     if crate::root::chrome::keys_shown(ui) && !crate::root::play_bar::captures(ui) {
-        crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowInfo);
+        crate::root::panels::command(
+            ui,
+            crate::root::panels::PanelCommand::ShowInfo { by_key: false },
+        );
     }
 }
 

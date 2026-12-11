@@ -593,19 +593,21 @@ if [ "$is_tv" = true ]; then
   expect 'key=right .*ctx=Controls .*action=Some\(MoveRight\)' 10
   expect 'key=back .*ctx=Controls' 10
 
-  step "shared TV controls and long OK release"
+  step "recently watched strip and long OK release"
   mark
   # One second is deliberately above the 400 ms product default. Android's
   # input --longpress sits on that boundary and dispatch jitter can shorten it.
+  # On a TV, Hold OK over live video opens the recently watched strip (#770).
   adb shell "CLASSPATH=$probe app_process /system/bin ShortKeys --hold-ms 1000 KEYCODE_DPAD_CENTER"
   # Queue navigation before reading logcat: a loaded host can spend the
   # entire auto-hide interval polling or taking screenshots.
   keys KEYCODE_DPAD_RIGHT KEYCODE_BACK
-  expect 'iptv (long press by timer: ShowControls|key=ok .*phase=(Repeat|Up) .*action=Some\(ShowControls\))' 10
+  expect 'iptv (long press by timer: ShowRecent|key=ok .*phase=(Repeat|Up) .*action=Some\(ShowRecent\))' 10
+  expect 'iptv recent strip: open' 10
   expect 'key=right .*ctx=Controls .*action=Some\(MoveRight\)' 10
   expect 'key=back .*ctx=Controls' 10
   pause 0.2
-  if applog | grep -E 'key=ok .*phase=Up .*action=Some\((Select|ShowPanels)\)' >/dev/null; then
+  if applog | grep -E 'key=ok .*phase=Up .*action=Some\((Select|ShowPanels)\)|iptv recent strip: (guide|channel|clear)' >/dev/null; then
     fail "long OK also performed a short OK action on release"
   fi
   mark

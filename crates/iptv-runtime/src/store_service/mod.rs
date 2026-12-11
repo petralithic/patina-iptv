@@ -46,7 +46,7 @@ pub(crate) use parental_repo::ParentalRepo;
 #[cfg(feature = "native")]
 pub(crate) use recording_repo::RecordingRepo;
 pub(crate) use system_repo::SystemRepo;
-pub(crate) use vod_repo::VodRepo;
+pub(crate) use vod_repo::{ProgressSource, VodRepo};
 
 use crate::time::Instant;
 use std::collections::BTreeMap;

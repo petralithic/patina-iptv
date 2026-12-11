@@ -26,6 +26,19 @@ pub(crate) fn no_logo() -> String {
         .to_owned()
 }
 
+/// A channel's logo address, for imported channels with an http(s) logo.
+/// Read through the trait, so a combined ("All playlists") schedule finds
+/// the logo in the playlist that owns the channel. Only http(s) addresses
+/// go on to the image loader.
+pub(crate) fn channel_logo(
+    schedule: &dyn iptv_core::guide::Schedule,
+    channel: usize,
+) -> Option<String> {
+    let logo = schedule.channel_logo(channel)?;
+    let logo = logo.trim();
+    (logo.starts_with("http://") || logo.starts_with("https://")).then(|| logo.to_owned())
+}
+
 /// Encoded size alone does not bound a raster decoder's allocation. Read its
 /// header before handing bytes to any native backend. SVG uses NSH's bounded
 /// parser/rasterizer, which also disables external resources.

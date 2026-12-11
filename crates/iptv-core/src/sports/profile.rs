@@ -13,7 +13,7 @@ pub use interpret::{AiringInput, AliasMatch, BoundProfile, ChannelInput, Channel
 pub use validate::{ProfileError, ValidatedProfile};
 
 #[cfg(test)]
-mod tests;
+mod engine_tests;
 
 /// Profile format accepted by this version of Patina.
 pub const PROFILE_SCHEMA_V0: u32 = 0;
@@ -266,6 +266,9 @@ pub struct FixtureCoverage {
     /// Fresh fixtures in covered leagues within the evaluation window.
     pub eligible: u32,
 }
+
+#[cfg(test)]
+mod tests;
 
 #[cfg(test)]
 mod contract_tests {

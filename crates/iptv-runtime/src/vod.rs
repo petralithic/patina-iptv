@@ -537,6 +537,13 @@ impl Runtime {
                                 .emby_sessions
                                 .recent(&key2, &incarnation, emby_read_started);
                         let metadata = account.item(&client, id, &cancel).await?;
+                        state.emby_sessions.retry_terminal(
+                            &work,
+                            &account,
+                            &client,
+                            key2.source,
+                            &incarnation,
+                        );
                         backdrop = metadata.backdrop();
                         item.progress = state
                             .emby_sessions

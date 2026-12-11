@@ -172,3 +172,69 @@ pub(crate) fn hooks() -> SearchHooks {
         open_sports_event: Rc::new(|_| false),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stores::{
+        ports::{KeyboardPort, NoticePort, StoreNotice, TaskPort},
+        search::{SearchRegistry, SearchStore},
+    };
+    use iptv_presentation::search::SearchAction;
+    use nsh_core::element::{Runtime, create_root};
+    use nsh_core::prelude::*;
+
+    /// Drops what the store schedules: this test watches its reads only.
+    struct Quiet;
+
+    impl TaskPort for Quiet {
+        fn spawn(&self, _task: BoxFuture<()>) {}
+    }
+
+    impl NoticePort for Quiet {
+        fn notify(&self, _notice: StoreNotice) {}
+    }
+
+    impl KeyboardPort for Quiet {
+        fn dismiss_keyboard(&self) {}
+    }
+
+    #[test]
+    fn a_guide_refresh_while_search_is_open_follows_only_the_data_version() {
+        let rt = Runtime::default();
+        let _entered = rt.enter();
+        let (owner, (store, version, runs)) = create_root(|| {
+            let store = SearchStore::new(
+                0,
+                SearchRegistry::new(),
+                FakeSearchPort::default(),
+                Quiet,
+                Quiet,
+                Quiet,
+                hooks(),
+            );
+            let version = signal(0_u64);
+            let runs = Rc::new(Cell::new(0));
+            let counted = Rc::clone(&runs);
+            // As the shell does: refresh Search whenever the guide data changes.
+            effect(move || {
+                let _ = version.get();
+                counted.set(counted.get() + 1);
+                store.on_data_changed();
+            });
+            (store, version, runs)
+        });
+        store.open();
+        version.set(1);
+        let refreshed = runs.get();
+        store.apply(SearchAction::Type("Generated".into()));
+        assert_eq!(
+            runs.get(),
+            refreshed,
+            "typing must not re-run the data-change refresh"
+        );
+        version.set(2);
+        assert_eq!(runs.get(), refreshed + 1);
+        owner.dispose();
+    }
+}
