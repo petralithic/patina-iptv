@@ -41,6 +41,7 @@ mod sports_page;
 enum State {
     VodEmpty,
     VodLoaded,
+    VodSports,
     VodError,
     GuideMatched,
     GuideNoData,
@@ -59,9 +60,10 @@ enum State {
 }
 
 /// Every page state by name, in the order [`page_state_names`] lists them.
-const STATES: [(&str, State); 17] = [
+const STATES: &[(&str, State)] = &[
     ("vod-empty", State::VodEmpty),
     ("vod-loaded", State::VodLoaded),
+    ("vod-sports", State::VodSports),
     ("vod-error", State::VodError),
     ("guide-assign-matched", State::GuideMatched),
     ("guide-assign-no-data", State::GuideNoData),
@@ -163,7 +165,7 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
         .id("main")
         .content(move || {
             let page = match state {
-                State::VodEmpty | State::VodLoaded | State::VodError => {
+                State::VodEmpty | State::VodLoaded | State::VodSports | State::VodError => {
                     mount_vod(state, tasks, kit, touch).into_element()
                 }
                 State::GuideMatched | State::GuideNoData | State::GuideFiltered => {
@@ -212,6 +214,7 @@ fn mount_vod(state: State, tasks: FixtureTasks, kit: Kit, touch: TouchHook) -> i
         port,
         tasks,
         VodHooks {
+            sports_offered: Rc::new(move || matches!(state, State::VodSports)),
             source_vods: Rc::new(move |_| {
                 vec![SourceVod {
                     source: 1,
