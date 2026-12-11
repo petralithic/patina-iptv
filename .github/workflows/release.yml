@@ -39,9 +39,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          # A tag push reads the history since the previous tag for the
-          # release-notes coverage check; a promotion reads its tag's commit.
+          # A tag push or a promotion reads the history since the previous
+          # tag for the release-notes coverage check; a promotion also reads
+          # its tag's commit. Blobs are fetched only when read.
           fetch-depth: ${{ (inputs.promote_tag || github.event_name == 'push') && '0' || '1' }}
+          filter: blob:none
       # Refuses, before anything is built: a manual run outside master that is
       # not a rehearsal, and a rehearsal of anything but Android and desktop
       # (iOS cannot be signed without release credentials).
@@ -59,6 +61,20 @@ jobs:
       - name: Require release notes covering every merged pull request
         if: github.event_name == 'push'
         run: python3 tools/ci/changelog-sources.py check
+      # A promotion covers the promoted tag's history. Its notes are the
+      # tagged commit's, or else master's, as for the plan's section check.
+      - name: Require release notes covering every pull request of the promoted tag
+        if: github.event_name == 'workflow_dispatch' && inputs.promote_tag != ''
+        env:
+          PROMOTE_TAG: ${{ inputs.promote_tag }}
+        run: |
+          set -euo pipefail
+          tag="refs/tags/$PROMOTE_TAG"
+          version="${PROMOTE_TAG#v}"
+          if ! python3 tools/ci/changelog-sources.py check --version "$version" --ref "$tag" --changelog-ref "$tag"; then
+            echo "::notice::The tagged CHANGELOG.md does not cover $PROMOTE_TAG; checking master's."
+            python3 tools/ci/changelog-sources.py check --version "$version" --ref "$tag"
+          fi
       # Packaging fetches only published native releases: stop here, naming
       # the pin, rather than deep in a build.
       - name: Require every native pin to be published

@@ -360,6 +360,34 @@ class Workflow(unittest.TestCase):
             self.assertIn("plan", needs, job)
         self.assertIn("package", re.search(r"^    needs: \[(.*)\]$", self.jobs["windows-sign"], re.M)[1])
 
+    def test_tag_pushes_and_promotions_require_release_notes_covering_every_pull_request(self):
+        plan = self.jobs["plan"]
+        steps = re.split(r"^      - ", plan, flags=re.M)
+        pushed = [part for part in steps if "changelog-sources.py check\n" in part]
+        promoted = [part for part in steps if "--changelog-ref" in part]
+        self.assertEqual((len(pushed), len(promoted)), (1, 1))
+        promotion = run(**MANUAL)
+        promotion["inputs"]["promote_tag"] = "v9.8.7"
+        cases = {"tag push": (TAG_PUSH, True, False), "promotion": (None, False, True),
+                 "manual run": (MANUAL, False, False), "rehearsal": (REHEARSAL, False, False)}
+        for name, (scenario, push_runs, promotion_runs) in cases.items():
+            contexts = promotion if scenario is None else run(**scenario)
+            for step, expected in ((pushed[0], push_runs), (promoted[0], promotion_runs)):
+                condition = re.search(r"^        if: (.*)$", step, re.M)[1]
+                with self.subTest(case=name, step=step.split("\n", 1)[0]):
+                    self.assertIs(bool(evaluate(condition, contexts)), expected)
+        # The checks read the tag's history (without blobs until read), after
+        # the plan's own refusals and before anything is selected or built.
+        checkout = plan.split("actions/checkout", 1)[1].split("      - ", 1)[0]
+        self.assertIn("filter: blob:none", checkout)
+        depth = re.search(r"fetch-depth: \$\{\{(.*)\}\}", checkout)[1]
+        for contexts in (run(**TAG_PUSH), promotion):
+            self.assertEqual(render(evaluate(depth, contexts)), "0")
+        self.assertEqual(render(evaluate(depth, run(**MANUAL))), "1")
+        self.assertLess(plan.index("release-plan.py"), plan.index(pushed[0]))
+        self.assertLess(plan.index(promoted[0]), plan.index("release-candidate.py select"))
+        self.assertIn('--ref "$tag" --changelog-ref "$tag"', promoted[0])
+
     def test_candidate_and_fallback_routes_preserve_every_signing_gate(self):
         def contexts(candidate='', tests='success', package='success', plan='success'):
             value = run(**TAG_PUSH)

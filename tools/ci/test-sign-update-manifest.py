@@ -301,6 +301,15 @@ class Records(unittest.TestCase):
                          "Fixed\n\n• Playback starts sooner.\n• Uses less\n  memory.")
         with self.assertRaises(ValueError):
             manifest.summary("## [9.8.7-beta.1]\n\n<!-- skipped:\n#15 tests only\n-->\n", "9.8.7-beta.1", required=True)
+        # A heading inside a comment neither ends the section nor leaks a
+        # literal comment opener into the summary.
+        hidden = ("## [9.8.7]\n\n- First. <!-- #1 -->\n\n<!-- skipped:\n#2 tests only\n## [9.8.6]\n-->\n\n"
+                  "- Second. <!-- #3 -->\n\n## [9.8.6]\n\n- Older.\n")
+        self.assertEqual(manifest.summary(hidden, "9.8.7", required=True), "• First.\n\n• Second.")
+        with self.assertRaisesRegex(ValueError, "2 ## \\[9.8.7\\] sections"):
+            manifest.summary("## [9.8.7]\n\n- One.\n\n## [9.8.7]\n\n- Two.\n", "9.8.7")
+        with self.assertRaises(ValueError):
+            manifest.summary("## [9.8.7]\n\n### Fixed\n", "9.8.7", required=True)
         long = "## [9.8.7]\n\n" + "- word " * 200
         text = manifest.summary(long, "9.8.7")
         self.assertLessEqual(len(text), manifest.SUMMARY_LIMIT)

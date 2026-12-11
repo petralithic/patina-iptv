@@ -256,19 +256,23 @@ writes the version's section from the PRs merged since the previous tag, and a
 deterministic check proves every one of them is accounted for.
 
 **Section format.** The changelog has no `## [Unreleased]` section: every
-entry belongs to a version, betas included (`## [0.2.4-beta.1] - <date>`). Keep
-the existing voice: plain, user-facing prose bullets under `### Added`,
-`### Changed` and `### Fixed`, newest version on top, and a short paragraph
-for release-level notes such as preview builds. Each top-level bullet ends with
-an HTML comment citing the PRs it describes, so neither readers nor the update
-summary see numbers:
+entry belongs to a version, betas included (`## [0.2.4-beta.1] - <date>`).
+There is exactly one section per version. Keep the existing voice: plain,
+user-facing prose bullets under `### Added`, `### Changed` and `### Fixed`,
+newest version on top, and a short paragraph for release-level notes such as
+preview builds. Each top-level bullet (`- ` or `* `) ends with an HTML comment
+citing the PRs it describes, so neither readers nor the update summary see
+numbers:
 
 ```md
 - Sports finds the channel for many more games. <!-- #786 #811 -->
 ```
 
-PRs with nothing a user would notice (CI, tests, refactors, tooling, docs) go
-into one skip record inside the section, a PR per line with its reason:
+Only that trailing comment of a bullet with visible text cites. A comment on
+its own line, on a heading or on a paragraph covers nothing, and every bullet
+must carry one. PRs with nothing a user would notice (CI, tests, refactors,
+tooling, docs) go into a skip record inside the section, one PR per line with
+its reason:
 
 ```md
 <!-- skipped:
@@ -277,45 +281,69 @@ into one skip record inside the section, a PR per line with its reason:
 -->
 ```
 
+Every tool reads sections the same way (`tools/ci/changelog_sections.py`): a
+heading or bullet inside an HTML comment is not real, and two sections for one
+version are an error. Add the version's compare link to the link list at the
+end of the file, `[<version>]: https://github.com/teng-lin/patina-iptv/compare/<previous tag>...v<version>`,
+and remove any `[Unreleased]:` link.
+
 **Which PRs.** `tools/ci/changelog-sources.py` reads the first-parent history
 since the previous tag: merge commits (`Merge pull request #N from ...`) and
 squash merges (a subject ending in `(#N)`). A beta covers the PRs since the
-newest tag of any kind; a stable release covers those since the previous stable
-tag, so its section restates what its betas shipped. A release-prep PR itself
-(a `release/*` branch, or a squash merge titled `Prepare <version>`) is not
-listed.
+newest `v<digit>` tag of any kind; a stable release covers those since the
+previous stable tag, so its section restates what its betas shipped.
+
+- `release_preparations` in the list: commits whose `CHANGELOG.md` change adds
+  a `## [<version>]` heading, merged or squashed, whatever their branch or
+  title. They are the release-prep PRs themselves and need no entry. A PR that
+  only fixes an existing section adds no heading, so the next release lists it
+  like any other PR: skip it.
+- `direct_commits`: first-parent commits with no PR number, such as a push to
+  `master` or a rebase-merged PR (the repository allows rebase merging).
+  They cannot be cited, so `check` prints a warning for each and does not
+  fail. Read them, and describe a user-facing one under the PR it came from.
 
 **Procedure** (the agent's, from an up-to-date `master`):
 
-1. `git switch -c release/v<version> origin/master`, then
-   `python3 tools/prepare-release.py <beta|patch|minor|major|version>`. It runs
-   `tools/bump-version.py` and writes the PR list to
-   `target/release-notes/<version>.json`, printing that path. Without an
-   argument it keeps a workspace version that is not tagged yet (a bump merged
-   earlier). It writes no prose.
-2. Read the JSON: each PR's title, labels, body, `release_note` (`null` when
-   absent, `"none"` when the author said so) and `changelog_lines`, the
-   `CHANGELOG.md` lines its merge added. `unreleased` holds any entries still
-   under `## [Unreleased]`.
-3. Write `## [<version>] - <today>` above the newest version section. Use a
+1. Compute the version: `python3 tools/bump-version.py <beta|patch|minor|major|version> --dry-run`
+   prints `Would bump <current> -> <version>`. If the workspace version is
+   not tagged yet (a bump merged earlier), it is the version and no bump is
+   needed. Then `git switch -c release/v<version> origin/master`.
+2. `python3 tools/prepare-release.py <kind or version>`, or with no argument
+   to keep the untagged workspace version. It resolves the previous tag and
+   fetches every PR with `gh` first, and writes the bump only once that
+   succeeded, so a failed run leaves the tree untouched; rerun it without an
+   argument once the bump is written. It writes
+   `target/release-notes/<version>.json` (compact: number, title, labels,
+   `release_note`, `changelog_lines` and the start of the body) and
+   `<version>.full.json` (whole bodies, URLs, commits), and prints the compact
+   path. It writes no prose.
+3. Read the compact JSON. `release_note` is `null` when absent and `"none"`
+   when the author said so; `changelog_lines` are the `CHANGELOG.md` lines the
+   PR's merge added; `unreleased` holds any entries still under
+   `## [Unreleased]`.
+4. Write `## [<version>] - <today>` above the newest version section. Use a
    PR's Release note when present, otherwise its title and body; merge
    related PRs into one bullet citing all of them; skip internal-only PRs.
    Fold any `## [Unreleased]` entries in, citing the PRs whose
-   `changelog_lines` added them, and delete the `## [Unreleased]` heading.
-4. `python3 tools/ci/changelog-sources.py check` must pass. It fails when a
+   `changelog_lines` added them, and delete the `## [Unreleased]` heading and
+   its link. Add the version's compare link.
+5. `python3 tools/ci/changelog-sources.py check` must pass. It fails when a
    listed PR has neither an entry nor a skip record, a citation or skip names
-   a PR outside the list, a PR is both cited and skipped, a bullet has no
-   citation, the section has no bullets, or `## [Unreleased]` still has
-   entries.
-5. Commit the bump and the section together and open a draft PR titled
-   `Prepare <version>` from the `release/v<version>` branch. Only such a
-   branch of this repository may change `CHANGELOG.md`: the `helpers` job of
-   every PR fails any other PR that does, and reruns the check for this one.
-   A bump plus prose plans as a version bump
-   ([narrow PR plans](ci.md#narrow-pr-plans)).
-6. Merge it. Master Validation then builds and seals the release candidate
+   a PR outside the list, a PR is both cited and skipped or skipped twice, a
+   skip line is malformed, a bullet has no citation or no visible text, the
+   section is missing, duplicated or has no bullets, or `## [Unreleased]`
+   still has entries.
+6. Commit the bump and the section together and open a draft PR titled
+   `Prepare <version>` from the `release/v<version>` branch. Only a
+   `release/v<version>` branch of this repository may change `CHANGELOG.md`:
+   the `helpers` job of every PR runs the base branch's copy of
+   `changelog-sources.py guard`, which fails any other PR that does and
+   checks this one's coverage (below). A bump plus prose plans as a version
+   bump ([narrow PR plans](ci.md#narrow-pr-plans)).
+7. Merge it. Master Validation then builds and seals the release candidate
    for the merge commit. This costs one master CI run per release.
-7. Tag that merge commit `v<version>` and push the tag. The Release workflow
+8. Tag that merge commit `v<version>` and push the tag. The Release workflow
    reruns the check on the tagged commit, so a tag on a later commit, or a PR
    that merged while the prep PR was open, fails before anything is built:
    prepare again.
@@ -323,11 +351,28 @@ listed.
 The update summary (`tools/ci/update_manifest.py`) and `release-plan.py` read
 only the exact `## [<version>]` section and drop HTML comments.
 
+**What the guard checks on a release branch.** The branch names the version.
+If `v<version>` is not tagged yet, the section must cover every PR on the base
+branch since the previous tag, and the workspace version must be that version.
+If it is already tagged, the PR is fixing released notes: the section must
+still cover exactly that tag's range, and PRs merged after the tag are not
+asked for. Either way the PR may add no other version's heading.
+
+**A tag that never shipped.** A pushed `v*` tag whose release failed stays: the
+release tag ruleset lets only a bypass actor (the owner) delete or move it.
+Either the owner deletes it and the same version is prepared again, or the
+next beta covers everything since the last release that shipped:
+`tools/prepare-release.py beta --since <last published tag>`, and the section
+records the range with `<!-- since: <last published tag> -->`. The check, the
+guard and the tag-time check all honor that record; it may only name a tag
+older than the default, so it can widen a release but never narrow one.
+
 **First run.** Before this process, PRs added bullets under
 `## [Unreleased]`. The first release prepared with it (0.2.4-beta.1, since
-`v0.2.3`) folds those bullets into its section as step 3 describes. Until that
-prep PR merges, no beta can be tagged: `## [Unreleased]` no longer stands in
-for a beta's section.
+`v0.2.3`, with no argument since the version is already bumped) folds those
+bullets into its section as step 4 describes. Until that prep PR merges, no
+beta can be tagged: `## [Unreleased]` no longer stands in for a beta's
+section.
 
 ## Promote an existing tag manually
 
@@ -353,6 +398,14 @@ If the tagged commit lacks versioned release notes, merge them into `master`
 before starting manual promotion. The publisher's workspace version must
 match the tag. Promotion still requires the tagged commit's matching version
 and the validated packages from that exact commit.
+
+Promotion also runs the [release notes](#release-notes) coverage check over
+the promoted tag's history, as a tag push does: first against the tagged
+commit's `CHANGELOG.md`, then, if that fails, against `master`'s. A missing
+section, a section with only a `### Fixed` heading, or a PR of that range with
+no entry or skip record stops the promotion before anything is signed, so the
+recovery path cannot skip coverage. Fix the notes in a `release/v<version>`
+PR to `master` first.
 
 For a manually promoted release, `candidate-manifest.json` records the tag,
 the tagged commit, the validation run and the input digests. The final build

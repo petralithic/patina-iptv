@@ -28,6 +28,8 @@ from pathlib import Path
 import re
 import tomllib
 
+import changelog_sections
+
 SELECTIONS = ("android-desktop", "android", "desktop", "all")
 REHEARSAL_SELECTION = "android-desktop"
 
@@ -91,9 +93,9 @@ def check_changelog(root, ref):
         raise ValueError("release tag must match the workspace version")
     text = (root / "CHANGELOG.md").read_text()
     # Betas too need their own section: `## [Unreleased]` never stands in
-    # (docs/release.md, "Release notes"). Citation comments are not entries.
-    section = re.search(r"(?m)^## \[" + re.escape(version) + r"\](?:[^\n]*)\n(.*?)(?=^## |\Z)", text, re.S)
-    if section is None or not re.search(r"(?m)^- \S", re.sub(r"<!--.*?-->", "", section[1], flags=re.S)):
+    # (docs/release.md, "Release notes"). Headings and bullets inside HTML
+    # comments are not real, and a duplicate section is an error.
+    if not changelog_sections.has_entries(changelog_sections.section(text, version)):
         raise ValueError(f"CHANGELOG.md needs a nonempty [{version}] release section")
 
 
