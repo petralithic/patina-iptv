@@ -39,11 +39,18 @@ impl Store {
         channel: Option<&ChannelRef>,
         retain: impl Fn(&str, &str, Option<&str>, i64) -> bool,
     ) -> Result<SportsEvidence> {
-        self.sports_evidence_with_descriptions(query, window, now, channel, |_, _, _| true, retain)
+        self.sports_evidence_with_descriptions(
+            query,
+            window,
+            now,
+            channel,
+            |_, _, _, _| true,
+            |title, _, category, description, start| retain(title, category, description, start),
+        )
     }
 
     /// Reads Sports candidates in one database snapshot on the analysis lane.
-    /// `wants_description` selects listings whose title and category need a description lookup.
+    /// `wants_description` selects listings whose title, subtitle and category need a description lookup.
     /// The start passed to both predicates includes the effective guide offset.
     pub fn sports_evidence_with_descriptions(
         &self,
@@ -51,8 +58,8 @@ impl Store {
         window: TimeWindow,
         now: i64,
         channel: Option<&ChannelRef>,
-        wants_description: impl Fn(&str, &str, i64) -> bool,
-        retain: impl Fn(&str, &str, Option<&str>, i64) -> bool,
+        wants_description: impl Fn(&str, Option<&str>, &str, i64) -> bool,
+        retain: impl Fn(&str, Option<&str>, &str, Option<&str>, i64) -> bool,
     ) -> Result<SportsEvidence> {
         if !window.valid()
             || !query.text.is_empty()
@@ -65,7 +72,9 @@ impl Store {
         // except for the last programme that starts at or before its edge.
         let program_query = format!(
             "SELECT p.start, p.stop, substr(p.title,1,?6), substr(p.category,1,?6),
-                    p.flags, length(p.title), p.channel_id
+                    p.flags, length(p.title), p.channel_id,
+                    CASE WHEN length(CAST(p.sub_title AS BLOB))<=?6 THEN p.sub_title END,
+                    COALESCE(length(CAST(p.sub_title AS BLOB)), 0)>?6
              FROM epg_bindings b JOIN epg_programs p ON p.channel_id=b.epg_channel_id
              WHERE b.source_id=?1 AND b.channel_key=?4 AND p.stop>?2 AND p.start<?3
                AND {}
@@ -307,8 +316,8 @@ impl Store {
 }
 
 type FeedEvidence = (Option<String>, Option<i64>);
-type AiringFilter<'a> = dyn Fn(&str, &str, Option<&str>, i64) -> bool + 'a;
-type DescriptionFilter<'a> = dyn Fn(&str, &str, i64) -> bool + 'a;
+type AiringFilter<'a> = dyn Fn(&str, Option<&str>, &str, Option<&str>, i64) -> bool + 'a;
+type DescriptionFilter<'a> = dyn Fn(&str, Option<&str>, &str, i64) -> bool + 'a;
 struct Collect<'a> {
     store: &'a Store,
     window: TimeWindow,
@@ -509,7 +518,9 @@ impl Collect<'_> {
             let explicit_end = flags & PROGRAM_EXPLICIT_END != 0;
             let broadcast = program_broadcast(flags);
             let length = row.get::<_, i64>(5)?;
+            let oversized_subtitle = row.get::<_, bool>(8)?;
             self.output.complete &= explicit_end
+                && !oversized_subtitle
                 && from <= cursor
                 && to > from
                 && usable_title(&title, &selected.name)
@@ -523,12 +534,26 @@ impl Collect<'_> {
                 continue;
             }
             listed |= !title.trim().is_empty();
-            let description = if (self.wants_description)(&title, &category, from) {
-                self.store.sports_description_at(row.get(6)?, start)?
-            } else {
-                None
-            };
-            if !(self.retain)(&title, &category, description.as_deref(), from) {
+            // An unread subtitle could contradict the title or mark a
+            // replay. It cannot provide evidence for this airing.
+            if oversized_subtitle {
+                continue;
+            }
+            let sub_title: Option<String> = row.get(7)?;
+            let sub_title = sub_title.filter(|value| !value.trim().is_empty());
+            let description =
+                if (self.wants_description)(&title, sub_title.as_deref(), &category, from) {
+                    self.store.sports_description_at(row.get(6)?, start)?
+                } else {
+                    None
+                };
+            if !(self.retain)(
+                &title,
+                sub_title.as_deref(),
+                &category,
+                description.as_deref(),
+                from,
+            ) {
                 continue;
             }
             let candidate = &binding.candidate;
@@ -559,6 +584,7 @@ impl Collect<'_> {
                 from,
                 to,
                 title,
+                sub_title,
                 category,
                 description,
                 explicit_end,

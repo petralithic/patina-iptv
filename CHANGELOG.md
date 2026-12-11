@@ -35,6 +35,8 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- Sports can match games listed in a TV guide subtitle, even when the title only names the sport.
+- Sports recognizes men's and women's markers in college basketball guide listings.
 - On Linux and Windows, Patina no longer sometimes crashes as it quits.
 - Turning the only playlist back on in Settings restores its channels in the guide.
 - With **Channel numbers** turned off, channel numbers no longer appear in the
