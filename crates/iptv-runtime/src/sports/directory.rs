@@ -229,6 +229,12 @@ pub(super) fn title_league(title: &str) -> Option<(&'static League, &str)> {
     })
 }
 
+pub(super) fn category_league(category: &str) -> Option<&'static League> {
+    LEAGUES
+        .iter()
+        .find(|league| league.aliases.contains(&category))
+}
+
 pub(super) fn league_and_body<'a>(
     title: &'a str,
     category: &str,
@@ -243,14 +249,8 @@ pub(super) fn league_and_body<'a>(
         }
         return Some((league.key, body));
     }
-    LEAGUES
-        .iter()
-        .find_map(|league| {
-            league
-                .aliases
-                .contains(&category)
-                .then_some((league.key, title))
-        })
+    category_league(category)
+        .map(|league| (league.key, title))
         .or_else(|| {
             matches!(category, "sports" | "sport" | "sporting event").then_some((OTHER, title))
         })

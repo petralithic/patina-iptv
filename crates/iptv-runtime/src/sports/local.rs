@@ -43,11 +43,15 @@ pub(super) fn project_with_fixtures<E>(
         let Some(airing_interval) = Interval::new(airing.from, airing.to) else {
             continue;
         };
-        // A broad guide category can disagree with the title's league.
+        // Conflicting title and category leagues can otherwise be classified as Other.
         let title = directory::fold_matchup(&airing.title);
         let title = directory::strip_title_markers(&title);
         let title = title.strip_prefix("new ").unwrap_or(title);
-        if directory::title_league(title).is_some_and(|(league, _)| !league_enabled(league.key)) {
+        let category = iptv_search::fold(&airing.category);
+        if directory::title_league(title).is_some_and(|(league, _)| !league_enabled(league.key))
+            || directory::category_league(&category)
+                .is_some_and(|league| !league_enabled(league.key))
+        {
             continue;
         }
         let local = from_guide(&airing, airing_interval, now);
