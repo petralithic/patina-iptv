@@ -188,6 +188,25 @@ impl Cache {
         self.0.borrow().snapshot(window, now)
     }
 
+    pub(in crate::sports) fn visit_omitted(
+        &self,
+        window: &FixtureWindow,
+        mut visit: impl FnMut(&FixtureRef),
+    ) {
+        let state = self.0.borrow();
+        if let Some(entry) = state
+            .cache
+            .get(window)
+            .filter(|entry| entry.coverage == FixtureCoverage::Partial)
+        {
+            for (identity, cached) in &entry.records {
+                if cached.observed_at != entry.fetched_at {
+                    visit(identity);
+                }
+            }
+        }
+    }
+
     pub(in crate::sports) fn visit_fresh(
         &self,
         window: &FixtureWindow,

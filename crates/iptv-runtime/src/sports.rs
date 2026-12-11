@@ -303,15 +303,20 @@ impl SportsAdmission {
 
 fn observe_fixtures(cache: &fixtures::Cache, window: Interval, now: i64) -> fixtures::Observations {
     let mut fresh = BTreeSet::new();
+    let mut retained_artwork = BTreeSet::new();
     let mut observed =
         fixtures::Observations::collect(cache.windows(window).into_iter().map(|scope| {
             cache.visit_fresh(&scope, now, |record| {
                 fresh.insert(record.identity.clone());
             });
+            cache.visit_omitted(&scope, |identity| {
+                retained_artwork.insert(identity.clone());
+            });
             let snapshot = cache.get(&scope, now);
             (scope.league().clone(), snapshot)
         }));
     observed.fresh_authority = Some(fresh);
+    observed.retained_artwork = retained_artwork;
     observed
 }
 

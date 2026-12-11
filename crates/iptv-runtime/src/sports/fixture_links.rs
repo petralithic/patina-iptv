@@ -228,8 +228,10 @@ pub(super) fn project(snapshot: &mut SportsSnapshot, fixtures: fixtures::Observa
     for record in fixtures.records {
         let fixture_event = &record.event;
         let artwork_observation = match fixtures.coverage.get(&fixture_event.league) {
-            Some(Complete | Partial) => Some(TeamLogoObservation::Current),
-            Some(Stale) => Some(TeamLogoObservation::Retained),
+            Some(Complete | Partial) if !fixtures.retained_artwork.contains(&record.identity) => {
+                Some(TeamLogoObservation::Current)
+            }
+            Some(Complete | Partial | Stale) => Some(TeamLogoObservation::Retained),
             _ => None,
         };
         let canonical = links
@@ -368,11 +370,19 @@ fn publish_team_logos(
                 continue;
             };
             let marks = catalog.entry(display_key.clone()).or_default();
+            if marks.contains(&logo) {
+                continue;
+            }
             if marks.iter().filter(|logo| logo.source() == source).count()
                 < MAX_CANDIDATES_PER_SOURCE
-                && !marks.contains(&logo)
             {
                 marks.push(logo);
+            } else if logo.has_current_metadata()
+                && let Some(retained) = marks.iter_mut().rev().find(|candidate| {
+                    candidate.source() == source && !candidate.has_current_metadata()
+                })
+            {
+                *retained = logo;
             }
         }
     }
