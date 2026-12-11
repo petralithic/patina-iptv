@@ -719,6 +719,64 @@ fn adding_a_team_to_favorites_updates_the_group_and_persists_the_exact_team() {
 }
 
 #[test]
+fn hiding_and_restoring_a_team_updates_the_saved_sports_layout() {
+    use iptv_core::sports::TeamKey;
+
+    fn here() {}
+    let Some(home) = crate::isolated::run_with_env(
+        std::any::type_name_of_val(&here),
+        &[("PATINA_SPORTS_HUB", "1")],
+    ) else {
+        return;
+    };
+    let server = streams();
+    let mut fixture = launch(home, &server, false);
+    let app = &mut fixture.app;
+    let team_key = TeamKey("nba:northport".into());
+    let read_hidden = || {
+        open_database(&fixture.path)
+            .and_then(|store| store.sports_browse_preferences())
+            .map(|preferences| preferences.hidden_teams.get(&team_key).cloned())
+    };
+    let league = "id:sports-groups >> role:tab[NBA]";
+    let team = "role:button[Northport]";
+    let opponent = "role:button[Lake City]";
+    let menu = "id:sports-options";
+
+    open_rail_item(app, "Sports");
+    step(app.press(league));
+    step(app.wait_for(team));
+    step(app.long_press(team));
+    step(app.press("id:sports-options >> role:menuitem[Hide team]"));
+    step(app.wait_for_gone(menu, WAIT));
+    step(app.wait_for_gone(team, WAIT));
+    step(
+        app.wait_outside("the team is hidden in the saved profile", WAIT, || {
+            read_hidden().is_ok_and(|name| name.as_deref() == Some("Northport"))
+        }),
+    );
+
+    step(app.press("id:sports-corner-back"));
+    step(app.wait_for_gone("id:sports-screen", WAIT));
+    open_rail_item(app, "Sports");
+    step(app.press(league));
+    step(app.wait_for(opponent));
+    assert!(!app.screen().matches(team).unwrap());
+
+    step(app.long_press("id:sports-groups >> role:tab[Favorites]"));
+    step(app.press("id:sports-options >> role:menuitem[Manage hidden items]"));
+    step(app.press("id:sports-options >> role:menuitem[Show Northport]"));
+    step(app.wait_for_gone(menu, WAIT));
+    step(app.press(league));
+    step(app.wait_for(team));
+    step(
+        app.wait_outside("the restored team is saved in the profile", WAIT, || {
+            read_hidden().is_ok_and(|name| name.is_none())
+        }),
+    );
+}
+
+#[test]
 fn recording_a_verified_game_uses_its_current_airing_and_leaves_playback_alone() {
     fn here() {}
     let Some(home) = crate::isolated::run_with_env(
