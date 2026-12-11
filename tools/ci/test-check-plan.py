@@ -167,7 +167,7 @@ class Parts(unittest.TestCase):
         self.assertEqual(sorted({name for kind, name in tested if kind == "test"}), checks.integration_tests())
         self.assertEqual(sorted({name for kind, name in tested if kind == "bin"}), checks.tested_binaries())
 
-    def test_parts_reject_the_native_tier_and_unknown_parts(self):
+    def test_parts_reject_other_native_hosts_and_unknown_parts(self):
         for options in ({"tier": "native", "part": "app"}, {"part": "everything"}):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 checks.plan(**options)
@@ -175,6 +175,21 @@ class Parts(unittest.TestCase):
                      ["run", "--part", "core", "--harness-output", "harnesses.json"]):
             with self.subTest(argv=argv), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 checks.main(argv)
+
+    def test_windows_native_parts_run_the_whole_plan_between_them(self):
+        options = {"tier": "native", "host": "windows"}
+        whole = checks.plan(**options)
+        core = checks.plan(part="core", **options)
+        app = checks.plan(part="app", **options)
+        self.assertEqual([check["name"] for check in core],
+                         ["workspace-clippy", "native-player-tests", "windows-updater-tests"])
+        self.assertEqual([check["name"] for check in app], ["windows-app-tests", "app-build"])
+        self.assertEqual(core + app, whole)
+
+        for part, steps in (("core", core), ("app", app)):
+            with self.subTest(part=part), patch.object(checks, "run", return_value=0) as run:
+                self.assertEqual(checks.main(["run", "--host", "windows", "--tier", "native", "--part", part]), 0)
+                self.assertEqual(run.call_args.args[0], steps)
 
     def test_app_part_records_the_performance_harnesses(self):
         runner = Mock(return_value=subprocess.CompletedProcess([], 0))

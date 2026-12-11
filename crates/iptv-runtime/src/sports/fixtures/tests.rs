@@ -111,7 +111,7 @@ fn schedule_abbreviations_require_upstream_evidence() {
     assert_eq!(participants[1].initials, "GLC");
     let retrieval = Retrieval::new(&generated.records);
     assert!(matches!(
-        retrieval.find("GN vs GLC", "", "Generated Arena", None, kickoff),
+        retrieval.find("GN vs GLC", None, "", "Generated Arena", None, kickoff),
         Match::Unknown
     ));
 
@@ -121,7 +121,7 @@ fn schedule_abbreviations_require_upstream_evidence() {
     let supplied = parse_scoreboard(&json_board(vec![game], true), &window()).unwrap();
     let retrieval = Retrieval::new(&supplied.records);
     assert!(matches!(
-        retrieval.find("GN vs GLC", "", "Generated Arena", None, kickoff),
+        retrieval.find("GN vs GLC", None, "", "Generated Arena", None, kickoff),
         Match::Unique(_, NameEvidence::Title)
     ));
 }
@@ -610,6 +610,7 @@ fn live_airing_proof_survives_refresh_handoff_until_the_schedule_changes() {
         from: NOW,
         to: NOW + 3_600,
         title: "Generated Northport @ Generated Lake City".into(),
+        sub_title: None,
         category: String::new(),
         description: None,
         explicit_end: true,

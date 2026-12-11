@@ -134,7 +134,10 @@ def expected_summary_artifact(job_name, attempt):
         if parts:
             return f"failure-summary-{'-'.join(parts)}-{attempt}"
     lower = (job_name or "").lower()
-    if lower.startswith("windows /"):
+    windows_part = re.fullmatch(r"windows / windows \((core|app)\)", lower)
+    if windows_part:
+        return f"failure-summary-windows-{windows_part[1]}-{attempt}"
+    if lower == "windows / windows":
         return f"failure-summary-windows-{attempt}"
     if lower.startswith("packages /") and "macos" in lower:
         return f"failure-summary-macos-package-{attempt}"

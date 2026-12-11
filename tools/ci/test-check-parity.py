@@ -67,6 +67,8 @@ class Parity(unittest.TestCase):
         script = (ROOT / "tools/build-windows.ps1").read_text(encoding="utf-8")
         self.assertEqual(script.count('$checkArgs = @("$PSScriptRoot/ci/check-plan.py", \'run\', \'--tier\', $Tier, \'--host\', \'windows\')'), 1)
         self.assertEqual(script.count("& python @checkArgs"), 1)
+        self.assertIn("if ($Part -ne 'all') { $checkArgs += @('--part', $Part) }", script)
+        self.assertIn("if ($Part -eq 'core') { return }", script)
         self.assertIn("if ($Release) { $checkArgs += '--release' }", script)
         self.assertIn("if (!$Check)", script, "-Check's normal app build must not run twice")
         native = lines_with("tools/build-windows.ps1", "cargo test")

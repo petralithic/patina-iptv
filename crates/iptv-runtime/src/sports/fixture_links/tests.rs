@@ -64,6 +64,7 @@ fn option(channel: &str, event: Event) -> SportsOption {
             station: String::new(),
             window: interval,
             title: String::new(),
+            sub_title: None,
             airing: interval,
             event,
             fixture: None,

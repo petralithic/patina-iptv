@@ -211,6 +211,7 @@ struct LocalProof {
     dismissal: SportsDismissal,
     prior_dismissal: Option<SportsDismissal>,
     title: String,
+    sub_title: Option<String>,
     category: String,
     description: Option<String>,
     station: String,
@@ -326,6 +327,7 @@ fn observe_fixtures(cache: &fixtures::Cache, window: Interval, now: i64) -> fixt
 fn fixture_current(proof: &LocalProof, retrieval: &retrieval::Retrieval<'_>) -> bool {
     let matching = retrieval.find(
         &proof.title,
+        proof.sub_title.as_deref(),
         &proof.category,
         &proof.station,
         proof.description.as_deref(),
@@ -418,10 +420,12 @@ impl Runtime {
                     window_bounds,
                     now,
                     None,
-                    |title, category, start| retrieval.needs_description(title, category, start),
-                    |title, category, description, start| {
+                    |title, sub_title, category, start| {
+                        retrieval.needs_description(title, sub_title, category, start)
+                    },
+                    |title, sub_title, category, description, start| {
                         directory::is_sports_listing(title, category)
-                            || retrieval.may_retain(title, category, description, start)
+                            || retrieval.may_retain(title, sub_title, category, description, start)
                     },
                 )? {
                     Ok(evidence) => evidence,
@@ -815,11 +819,12 @@ impl Runtime {
 
     fn sports_exact_listing(schedule: &dyn Schedule, row: usize, proof: &LocalProof) -> bool {
         iptv_guide::combined::epg_channel(schedule, row).is_some_and(|(epg, local)| {
-            epg.has_airing(
+            epg.has_airing_with_subtitle(
                 local,
                 proof.airing.start(),
                 proof.airing.end(),
                 &proof.title,
+                proof.sub_title.as_deref(),
             )
         })
     }

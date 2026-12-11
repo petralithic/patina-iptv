@@ -43,14 +43,18 @@ pub(super) fn project_with_fixtures<E>(
         let Some(airing_interval) = Interval::new(airing.from, airing.to) else {
             continue;
         };
-        // Conflicting title and category leagues can otherwise be classified as Other.
-        let title = directory::fold_matchup(&airing.title);
-        let title = directory::strip_title_markers(&title);
-        let title = title.strip_prefix("new ").unwrap_or(title);
+        // Explicit paused leagues can otherwise fall through to a generic guide event.
+        let paused = |label| matches!(label, directory::GuideLeague::Competition(league) if !league_enabled(league.key));
+        let paused_title = |text: &str| {
+            let folded = directory::fold_matchup(text);
+            let title = directory::strip_title_markers(&folded);
+            let title = directory::strip_new_league_prefix(title);
+            directory::title_league(title).is_some_and(|(league, _)| paused(league))
+        };
         let category = iptv_search::fold(&airing.category);
-        if directory::title_league(title).is_some_and(|(league, _)| !league_enabled(league.key))
-            || directory::category_league(&category)
-                .is_some_and(|league| !league_enabled(league.key))
+        if paused_title(&airing.title)
+            || airing.sub_title.as_deref().is_some_and(paused_title)
+            || directory::category_league(&category).is_some_and(paused)
         {
             continue;
         }
@@ -58,6 +62,7 @@ pub(super) fn project_with_fixtures<E>(
         let local_event = local.as_ref().map(|(event, _)| event.key.clone());
         let found = retrieval.find(
             &airing.title,
+            airing.sub_title.as_deref(),
             &airing.category,
             airing.station_name.as_deref().unwrap_or_default(),
             airing.description.as_deref(),
@@ -137,6 +142,7 @@ pub(super) fn project_with_fixtures<E>(
             dismissal,
             prior_dismissal,
             title: airing.title.clone(),
+            sub_title: airing.sub_title.clone(),
             category: airing.category.clone(),
             description: airing.description.clone(),
             station: airing.station_name.clone().unwrap_or_default(),
@@ -262,8 +268,16 @@ fn fixture_airing_kind(airing: &SportsAiring, names: NameEvidence) -> AiringKind
     let kind = directory::listing_kind(&title, &category, airing.broadcast);
     if is_placeholder(airing) {
         AiringKind::Placeholder
+    } else if let Some(excluded) = airing
+        .sub_title
+        .as_deref()
+        .and_then(directory::subtitle_exclusion)
+    {
+        excluded
     } else if matches!(kind, AiringKind::Unknown | AiringKind::FirstRun) {
-        if airing.title.contains(['•', '∙', '·'])
+        let multiple_games = |text: &str| text.contains(['•', '∙', '·']);
+        if multiple_games(&airing.title)
+            || airing.sub_title.as_deref().is_some_and(multiple_games)
             || names == NameEvidence::Description && airing.broadcast != iptv_epg::Broadcast::Live
         {
             AiringKind::Unknown
@@ -276,6 +290,14 @@ fn fixture_airing_kind(airing: &SportsAiring, names: NameEvidence) -> AiringKind
 }
 
 fn from_guide(airing: &SportsAiring, interval: Interval, now: i64) -> Option<(Event, AiringKind)> {
+    if airing
+        .sub_title
+        .as_deref()
+        .and_then(directory::subtitle_exclusion)
+        .is_some()
+    {
+        return None;
+    }
     let listing = directory::parse(&airing.title, &airing.category, airing.broadcast)?;
     if matches!(
         listing.kind,
@@ -458,6 +480,7 @@ pub(super) fn recheck(
             && airing.from == proof.airing.start()
             && airing.to == proof.airing.end()
             && airing.title == proof.title
+            && airing.sub_title == proof.sub_title
             && proof.fixture.as_ref().is_none_or(|fixture| {
                 fixture.names != NameEvidence::Description
                     || airing.description == proof.description
@@ -526,6 +549,7 @@ mod tests {
             station_verified: true,
             from: START,
             to: START + 240 * 60,
+            sub_title: None,
             title: "NFL: Ridgefield at High Plains".into(),
             description: None,
             category: "NFL".into(),
