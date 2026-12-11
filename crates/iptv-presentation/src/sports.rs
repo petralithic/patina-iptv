@@ -2,6 +2,7 @@
 
 pub mod editions;
 mod focus;
+pub mod matching_health;
 pub mod reminders;
 mod timeline;
 

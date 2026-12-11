@@ -24,7 +24,7 @@ use crate::playback::play_bar::{
 };
 use crate::shell::ports::play_bar::LivePlayBarPort;
 pub(crate) use crate::stores::play_bar::{
-    BackDestination, PlayBarCommand, PlayBarHooks, PlayBarStore,
+    BackDestination, PlayBarCommand, PlayBarHooks, PlayBarStore, StripPick,
 };
 use crate::stores::window::WindowSet;
 use crate::{Playback, ViewMode};
@@ -153,7 +153,36 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                 focus_now: Rc::new(move || crate::root::guide::focus_now(owner)),
                 catalog: Rc::new(crate::wiring::runtime_owner::schedule),
                 channel_number: Rc::new(move |ch| crate::guide::lists::shown_number(owner, ch)),
+                tile_number: Rc::new(move |ch| crate::guide::lists::number(owner, ch)),
                 channel_name: Rc::new(crate::channel_name),
+                // The shared list version moves as any window plays a
+                // channel or history is cleared (favorites republished).
+                recent_channels: Rc::new(move || {
+                    crate::root::shared::list_version(owner);
+                    crate::guide::favorites::recent_channels()
+                }),
+                // A channel plays live, as from the recently watched
+                // list; TV Guide opens the guide over the video, as the
+                // Guide key; Clear empties the list it shows, no more.
+                strip_picked: Rc::new(move |pick| match pick {
+                    StripPick::Channel(channel) => {
+                        log::info!("iptv recent strip: channel");
+                        crate::root::live_tune::play_recent(owner, channel);
+                    }
+                    StripPick::Guide => {
+                        log::info!("iptv recent strip: guide");
+                        crate::root::chrome::apply(
+                            owner,
+                            crate::root::chrome::ChromeCommand::ApplyMode(
+                                crate::kit::mode::Action::ShowGuide,
+                            ),
+                        );
+                    }
+                    StripPick::Clear => {
+                        log::info!("iptv recent strip: clear");
+                        crate::guide::favorites::clear_recent(owner);
+                    }
+                }),
             },
         )
     })
@@ -183,9 +212,13 @@ impl PlayBarCoord {
         }
     }
 
+    /// The panels over the video now.
+    fn panels(self) -> iptv_presentation::panels::Panels {
+        crate::root::panels::snapshot_untracked(self.0)
+    }
+
     fn show(self, cmd: PlayBarCommand) {
-        if crate::root::panels::shown_untracked(self.0) != iptv_presentation::panels::Shown::Hidden
-        {
+        if self.panels().shown != iptv_presentation::panels::Shown::Hidden {
             crate::root::panels::command(self.0, crate::root::panels::PanelCommand::Hide);
         }
         self.command(cmd);
@@ -389,6 +422,9 @@ pub(crate) fn shows(owner: Owner) -> bool {
 
 pub(crate) fn bind(owner: Owner) {
     let coord = PlayBarCoord(owner);
+    if let Some(bar) = store(owner) {
+        bar.bind_strip();
+    }
     effect(move || {
         let away = crate::root::chrome::mode(owner) != ViewMode::Fullscreen
             || (idiom() != Idiom::Tv && crate::root::chrome::keys_shown(owner));
@@ -630,11 +666,58 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
     coord.command(PlayBarCommand::Used);
 }
 
-pub(crate) fn key(owner: Owner, key: RemoteKey, action: Action, repeat: bool) -> bool {
+/// A remote key over the video. `bar_shown`: the bar showed when the key
+/// came, before input turned to keys (on a desktop that hides a bar the
+/// pointer revealed).
+pub(crate) fn key(
+    owner: Owner,
+    key: RemoteKey,
+    action: Action,
+    repeat: bool,
+    bar_shown: bool,
+) -> bool {
+    let coord = PlayBarCoord(owner);
+    // The program's details, as the bar's Program details button opens
+    // and closes them (#770): a key bound to them, or Info again over what
+    // Info showed first (the info card alone) or over the bar, not the
+    // strip in its place. Over video only: the keymap offers them in the
+    // player's contexts.
+    let strip = store(owner).is_some_and(PlayBarStore::strip_open_untracked);
+    let info_again = action == Action::ShowInfo
+        && !repeat
+        && ((bar_shown && !strip) || coord.panels().info_by_key());
+    if (action == Action::ShowDetails || info_again)
+        && untracked(|| coord.enabled(Control::Details))
+    {
+        activate(owner, Control::Details, None);
+        return true;
+    }
+    // Info over the strip: the info card takes its place, as Info's first
+    // press over the video. The strip goes first, so Left, Right and OK no
+    // longer act on it under the card (`player_keys` shows the card).
+    if action == Action::ShowInfo && strip {
+        hide(owner);
+        return false;
+    }
+    // A TV's Long OK over live video: the recently watched strip in the
+    // bar's place. Over the info card, a replay or video on demand it
+    // falls through to the play bar (`player_keys`), as Hold OK was.
+    // (Off a TV the keymap never resolves it.)
+    if action == Action::ShowRecent
+        && nsh_core::prelude::idiom() == nsh_core::platform::Idiom::Tv
+        && !matches!(
+            coord.panels().shown,
+            iptv_presentation::panels::Shown::Info | iptv_presentation::panels::Shown::Card
+        )
+        && store(owner).is_some_and(PlayBarStore::strip_offered_untracked)
+    {
+        log::info!("iptv recent strip: open");
+        coord.show(PlayBarCommand::OpenStrip);
+        return true;
+    }
     if !captures(owner) {
         return false;
     }
-    let coord = PlayBarCoord(owner);
     let direction = match key {
         RemoteKey::Left => Some(Action::MoveLeft),
         RemoteKey::Right => Some(Action::MoveRight),
@@ -653,6 +736,17 @@ pub(crate) fn key(owner: Owner, key: RemoteKey, action: Action, repeat: bool) ->
         return true;
     }
     match action {
+        Action::MoveLeft | Action::MoveRight if strip => {
+            coord.command(PlayBarCommand::MoveStrip(if action == Action::MoveRight {
+                1
+            } else {
+                -1
+            }));
+        }
+        Action::MoveUp | Action::MoveDown if strip => coord.command(PlayBarCommand::Used),
+        Action::Select | Action::ShowPanels if strip => {
+            coord.command(PlayBarCommand::PickStrip(None));
+        }
         Action::MoveLeft | Action::MoveRight => {
             let forward = action == Action::MoveRight;
             if coord.focused(Control::Timeline) && coord.enabled(Control::Timeline) {

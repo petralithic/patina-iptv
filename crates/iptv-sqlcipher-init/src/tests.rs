@@ -73,3 +73,46 @@ fn a_probe_failure_retains_the_extended_sqlite_status() {
     );
     assert_eq!(ready.get(), None);
 }
+
+/// OpenSSL's exit cleanup assumes no other thread is running, so a thread
+/// still ending at exit double-frees its thread-stop list (#741). After
+/// `initialize`, process exit must not run that cleanup. The child process
+/// asks OpenSSL to call `cleanup_ran` from `OPENSSL_cleanup`; it exits
+/// with 41 if OpenSSL ran it.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn process_exit_leaves_openssl_running() {
+    const CHILD: &str = "IPTV_SQLCIPHER_EXIT_CHILD";
+    const CLEANUP_RAN: std::ffi::c_int = 41;
+    unsafe extern "C" {
+        fn OPENSSL_atexit(handler: extern "C" fn()) -> std::ffi::c_int;
+        fn _exit(status: std::ffi::c_int) -> !;
+    }
+    extern "C" fn cleanup_ran() {
+        // SAFETY: `_exit` ends the process at once; nothing else runs.
+        unsafe { _exit(CLEANUP_RAN) }
+    }
+    if std::env::var_os(CHILD).is_some() {
+        initialize().expect("initialize SQLite and SQLCipher");
+        // SAFETY: OpenSSL is initialized and `cleanup_ran` lives as long as
+        // the process.
+        assert_eq!(unsafe { OPENSSL_atexit(cleanup_ran) }, 1);
+        return;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "tests::process_exit_leaves_openssl_running",
+            "--exact",
+            "--test-threads=1",
+        ])
+        .env(CHILD, "1")
+        .output()
+        .expect("run the child process");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "OpenSSL cleaned up at exit ({}):\n{stdout}{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

@@ -47,6 +47,10 @@ impl RemoteEditorPort for LiveRemoteEditorPort {
         untracked(crate::wiring::capabilities::record_now).offered()
     }
 
+    fn strip_offered(&self) -> bool {
+        crate::shell::keymap::strip_offered()
+    }
+
     fn keys_now(&self) -> Keys {
         crate::shell::input::keys_now().unwrap_or(Keys::Remote)
     }

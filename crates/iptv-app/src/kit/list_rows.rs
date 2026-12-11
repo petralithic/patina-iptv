@@ -90,7 +90,7 @@ pub fn pitch(size: Scale, pitch: f32) -> impl Fn() -> Points + Copy {
 }
 
 fn text_pitch(pitch: f32) -> f32 {
-    pitch * crate::wiring::settings::text_factor().max(1.0)
+    crate::kit::scale::text_room(pitch)
 }
 
 /// A row `pitch` apart from the next (its fill [`GAP`] in from both), its

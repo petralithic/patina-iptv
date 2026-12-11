@@ -390,3 +390,32 @@ fn a_longer_timeout_applies_to_the_panels_shown_now() {
     assert_eq!(p.hide_at_ms(), Some(31_000));
     assert!(!p.tick(Timeouts::default().controls_ms));
 }
+
+/// Only a card the Info key showed makes Info again open the details
+/// (#770): a seek or a paused replay shows the same card on its own.
+#[test]
+fn only_the_info_key_marks_the_card_as_its_own() {
+    let mut p = Panels::default();
+    p.show_info(0);
+    assert_eq!(p.shown, Shown::Info);
+    assert!(!p.info_by_key(), "a seek's card");
+    p.show_info_by_key(10);
+    assert!(p.info_by_key(), "Info over it makes it the key's");
+    p.hide();
+    p.show_info_by_key(20);
+    assert!(p.info_by_key());
+    // Hidden, then a seek shows the card again: not the key's.
+    p.hide();
+    p.show_info(30);
+    assert!(!p.info_by_key());
+    // Buttons open: Info keeps them, the card alone is not shown.
+    p.show_card(40);
+    p.show_info_by_key(50);
+    assert_eq!(p.shown, Shown::Card);
+    assert!(!p.info_by_key());
+    // A zap's banner over the key's card replaces it.
+    p.hide();
+    p.show_info_by_key(60);
+    p.show_banner(70);
+    assert!(!p.info_by_key());
+}

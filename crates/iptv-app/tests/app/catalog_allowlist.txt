@@ -82,6 +82,14 @@ iptv-runtime/src/sports/directory.rs	goals show
 iptv-runtime/src/sports/directory.rs	press conference
 iptv-runtime/src/sports/directory.rs	watch along
 iptv-runtime/src/sports/directory.rs	warm up
+# Internal diagnostics for profile validation before any settings UI is connected.
+iptv-core/src/sports/profile/validate.rs	action.pattern captures
+iptv-core/src/sports/profile/validate.rs	invalid local source incarnation
+iptv-core/src/sports/profile/validate.rs	invalid profile JSON at line {line}, column {column}
+iptv-core/src/sports/profile/validate.rs	profile exceeds {MAX_PROFILE_BYTES} bytes
+iptv-core/src/sports/profile/validate.rs	profile exceeds {MAX_PROFILE_RULES} rules
+iptv-core/src/sports/profile/validate.rs	rule {} has invalid {field}
+iptv-core/src/sports/profile/validate.rs	unsupported profile schema {version}
 # Internal runtime classifier/debug labels and fixed diagnostics. Startup UI
 # uses only cataloged reasons and generic text; these labels stay in logs.
 iptv-runtime/src/error.rs	SettingsLocked

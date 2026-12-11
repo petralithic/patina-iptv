@@ -1,6 +1,7 @@
 //! Owner-bound Sports discovery and playback evidence over the published IPTV guide.
 #![warn(missing_docs)]
 
+pub mod backtest;
 mod directory;
 pub(crate) mod fence;
 mod fixture_links;

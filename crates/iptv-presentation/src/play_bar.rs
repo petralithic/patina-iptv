@@ -13,6 +13,7 @@
 //! clock access here).
 
 pub mod layout;
+pub mod strip;
 
 /// How long the bar stays after the last pointer input.
 pub const HIDE_AFTER_MS: u64 = 3_000;

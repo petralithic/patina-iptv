@@ -199,3 +199,31 @@ fn sync_import_shows_its_number_and_the_devices_nearby() {
     assert_eq!(app.screen().count("id:sync-nearby-device").unwrap(), 2);
     assert_eq!(app.screen().count("id:sync-viewfinder").unwrap(), 0);
 }
+
+#[test]
+fn recent_strip_plays_a_channel_watched_before_and_clears() {
+    let Some(_home) = isolated!() else { return };
+    const CHANNEL: &str = "id:recent-strip-channel";
+    const THIRTEEN: &str = "id:recent-strip >> label:/^13  Channel 13$/";
+    const FOUR: &str = "id:recent-strip >> label:/^4  Channel 4$/";
+    let mut app = open("recent-strip", THIRTEEN);
+    // TV Guide first, Clear last; sixteen watched before the one on screen:
+    // the strip stops at its limit.
+    assert_eq!(app.screen().count("id:recent-strip-guide").unwrap(), 1);
+    assert_eq!(app.screen().count("id:recent-strip-clear").unwrap(), 1);
+    assert_eq!(app.screen().count(CHANNEL).unwrap(), 15);
+    assert_eq!(
+        app.screen().count(FOUR).unwrap(),
+        0,
+        "the channel on screen is not in the strip"
+    );
+    app.press(THIRTEEN).unwrap();
+    app.wait_for_gone(THIRTEEN, GONE).unwrap();
+    // The channel it replaced comes first, so another press goes back.
+    app.wait_for(FOUR).unwrap();
+    assert_eq!(app.screen().count(CHANNEL).unwrap(), 15);
+    app.press("id:recent-strip-clear").unwrap();
+    app.wait_for_gone(FOUR, GONE).unwrap();
+    assert_eq!(app.screen().count(CHANNEL).unwrap(), 0);
+    assert_eq!(app.screen().count("id:recent-strip-guide").unwrap(), 1);
+}

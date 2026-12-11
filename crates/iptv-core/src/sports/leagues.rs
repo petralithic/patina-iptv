@@ -340,3 +340,75 @@ pub const LEAGUES: &[League] = &[
 pub fn league(key: &str) -> Option<&'static League> {
     LEAGUES.iter().find(|league| league.key == key)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn league_keys_are_unique_and_lookup_is_exact() {
+        for (index, entry) in LEAGUES.iter().enumerate() {
+            assert_eq!(league(entry.key), Some(entry), "{} resolves", entry.key);
+            assert!(
+                LEAGUES[index + 1..]
+                    .iter()
+                    .all(|later| later.key != entry.key),
+                "{} is listed once",
+                entry.key
+            );
+            assert!(!entry.aliases.is_empty() && entry.typical_minutes > 0);
+        }
+        assert_eq!(league("NBA"), None, "keys are case sensitive");
+        assert_eq!(league("generated-league"), None);
+        assert_eq!(league(""), None);
+    }
+
+    #[test]
+    fn only_leagues_with_team_directories_support_exact_team_identity() {
+        let exact: Vec<_> = LEAGUES
+            .iter()
+            .filter(|entry| entry.supports_exact_team_identity())
+            .map(|entry| entry.key)
+            .collect();
+        assert_eq!(exact, ["nba", "nfl", "mlb", "nhl"]);
+        for key in exact {
+            let directory = league(key).and_then(|entry| entry.team_aliases);
+            let teams = directory
+                .expect("team directory")
+                .lines()
+                .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+                .count();
+            assert!(teams >= 30, "{key} lists every team, got {teams}");
+        }
+        let premier = league("premier-league").expect("premier league");
+        assert!(!premier.supports_exact_team_identity());
+        assert_eq!(premier.shape, EventShape::TeamMatch);
+    }
+
+    #[test]
+    fn espn_endpoints_carry_a_scoreboard_group_only_when_declared() {
+        assert_eq!(
+            espn("hockey", "nhl", false),
+            Some(EspnLeague {
+                sport: "hockey",
+                league: "nhl",
+                discovery_enabled: false,
+                scoreboard_group: None,
+            })
+        );
+        let nfl = league("nfl").and_then(|entry| entry.espn).expect("nfl");
+        assert_eq!((nfl.sport, nfl.league), ("football", "nfl"));
+        assert!(nfl.discovery_enabled && nfl.scoreboard_group.is_none());
+        let college = league("ncaaf").and_then(|entry| entry.espn).expect("ncaaf");
+        assert_eq!(college.scoreboard_group, Some(80));
+        assert_eq!(league("soccer").and_then(|entry| entry.espn), None);
+        for key in ["pga", "f1", "atp", "wta"] {
+            let entry = league(key).expect(key);
+            assert!(
+                !entry.espn.expect(key).discovery_enabled,
+                "{key} waits for rollout"
+            );
+            assert_ne!(entry.shape, EventShape::TeamMatch);
+        }
+    }
+}

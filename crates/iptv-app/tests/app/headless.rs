@@ -1,7 +1,10 @@
 //! App-specific headless test helpers built as an extension trait on
 //! [`iptv_test_headless::Headless`].
 
-pub use iptv_test_headless::{Headless, IMPORT, PROGRESS_FRAME, format_wait_diagnostics};
+pub use iptv_test_headless::{
+    FROZEN_CLOCK_ADVICE, Headless, IMPORT, PROGRESS_FRAME, add_frozen_clock_note,
+    format_frozen_clock_note, format_wait_diagnostics,
+};
 
 use nsh_core::PayloadValue;
 use nsh_core::keymap::{KeyMatch, Keymap, Keystroke};

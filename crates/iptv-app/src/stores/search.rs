@@ -393,7 +393,7 @@ impl SearchStore {
         if !self.owner.is_live() {
             return;
         }
-        if self.sports_only() {
+        if untracked(|| self.sports_only()) {
             return;
         }
         let version = untracked(|| (self.hooks().data_version)());
@@ -438,7 +438,7 @@ impl SearchStore {
         if !self.owner.is_live() {
             return;
         }
-        let (channels, programs) = if self.sports_only() {
+        let (channels, programs) = if untracked(|| self.sports_only()) {
             (Vec::new(), Vec::new())
         } else {
             let favorites = untracked(|| (self.hooks().favorites)());
@@ -451,7 +451,7 @@ impl SearchStore {
                 port.search_programs(query, &favorites, past_without_replay, LIMIT),
             )
         };
-        let sports = if self.sports_offered() {
+        let sports = if untracked(|| self.sports_offered()) {
             (self.hooks().sports_matches)(query)
         } else {
             Vec::new()

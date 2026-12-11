@@ -33,7 +33,6 @@ pub(crate) mod panels;
 pub(crate) mod parental;
 #[cfg(test)]
 pub(crate) mod picker;
-#[cfg(test)]
 pub(crate) mod play_bar;
 #[cfg(test)]
 mod playback_controllers_tests;
