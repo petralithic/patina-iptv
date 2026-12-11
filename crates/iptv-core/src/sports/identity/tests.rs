@@ -117,6 +117,106 @@ fn unsaved_component_is_deterministic_and_missing_records_are_never_invented() {
     assert_eq!(projection.canonical(&records[1].key), Some(&records[0].key));
 }
 
+#[test]
+fn a_repeated_record_keeps_its_earliest_persistence() {
+    let records = [
+        record("rival", Some(7)),
+        record("repeated", None),
+        record("repeated", Some(9)),
+        record("repeated", Some(3)),
+        record("repeated", Some(5)),
+        record("repeated", None),
+    ];
+    let projection = EventLinks::from_verified(&records, &[link(&records[0], &records[1])]);
+    let originals: Vec<_> = projection.original_records().collect();
+    assert_eq!(
+        originals,
+        [(&records[1].key, Some(3)), (&records[0].key, Some(7))]
+    );
+    assert_eq!(
+        projection.canonical(&records[0].key),
+        Some(&records[1].key),
+        "the earliest copy outranks the rival"
+    );
+    assert_eq!(projection.redirects().count(), 1);
+}
+
+#[test]
+fn fixture_links_need_every_provider_namespace_part() {
+    let records = [
+        record("espn-copy", Some(20)),
+        record("guide-copy", Some(10)),
+    ];
+    let fixture = FixtureRef {
+        provider: "generated-provider".into(),
+        sport: "hockey".into(),
+        league: "nhl".into(),
+        event: "401".into(),
+    };
+    let fixture_link = |fixture: FixtureRef| VerifiedLink {
+        authority: LinkAuthority::Fixture(fixture),
+        ..link(&records[0], &records[1])
+    };
+
+    let linked = EventLinks::from_verified(&records, &[fixture_link(fixture.clone())]);
+    assert_eq!(linked.canonical(&records[0].key), Some(&records[1].key));
+
+    for unscoped in [
+        FixtureRef {
+            provider: String::new(),
+            ..fixture.clone()
+        },
+        FixtureRef {
+            sport: String::new(),
+            ..fixture.clone()
+        },
+        FixtureRef {
+            league: String::new(),
+            ..fixture.clone()
+        },
+        FixtureRef {
+            event: String::new(),
+            ..fixture.clone()
+        },
+    ] {
+        let projection = EventLinks::from_verified(&records, &[fixture_link(unscoped)]);
+        assert_eq!(projection.redirects().count(), 0);
+        assert_eq!(projection.canonical(&records[0].key), Some(&records[0].key));
+    }
+
+    for channel in [
+        Identity {
+            incarnation: String::new(),
+            ..channel()
+        },
+        Identity {
+            channel: String::new(),
+            ..channel()
+        },
+    ] {
+        let unscoped = VerifiedLink {
+            authority: LinkAuthority::Airing {
+                channel,
+                interval: interval(),
+            },
+            ..link(&records[0], &records[1])
+        };
+        assert_eq!(
+            EventLinks::from_verified(&records, &[unscoped])
+                .redirects()
+                .count(),
+            0
+        );
+    }
+    let self_link = link(&records[0], &records[0]);
+    assert_eq!(
+        EventLinks::from_verified(&records, &[self_link])
+            .redirects()
+            .count(),
+        0
+    );
+}
+
 fn record(key: &str, persisted_at: Option<i64>) -> EventRecord {
     EventRecord {
         key: EventKey(key.into()),

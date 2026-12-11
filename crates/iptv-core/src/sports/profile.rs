@@ -256,6 +256,9 @@ pub struct FixtureCoverage {
 }
 
 #[cfg(test)]
+mod tests;
+
+#[cfg(test)]
 mod contract_tests {
     use super::RuleAction;
     use serde::{
