@@ -42,6 +42,13 @@ pub(super) fn project_with_fixtures<E>(
         let Some(airing_interval) = Interval::new(airing.from, airing.to) else {
             continue;
         };
+        // A broad guide category can disagree with the title's league.
+        let title = directory::fold_matchup(&airing.title);
+        let title = directory::strip_title_markers(&title);
+        let title = title.strip_prefix("new ").unwrap_or(title);
+        if directory::title_league(title).is_some_and(|(league, _)| league.key == WORLD_CUP) {
+            continue;
+        }
         let local = from_guide(&airing, airing_interval, now);
         let local_event = local.as_ref().map(|(event, _)| event.key.clone());
         let found = retrieval.find(

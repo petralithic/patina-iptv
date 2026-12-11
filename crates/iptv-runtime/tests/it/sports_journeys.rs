@@ -34,6 +34,7 @@ type Listing<'a> = (&'a str, i64, Option<i64>, &'a str);
 struct AiringMetadata<'a> {
     channel: &'a str,
     description: &'a str,
+    category: Option<&'a str>,
     broadcast: Broadcast,
 }
 
@@ -129,6 +130,7 @@ impl App {
                         stop,
                         title,
                         desc: metadata.map(|item| item.description),
+                        category: metadata.and_then(|item| item.category),
                         broadcast: metadata.map_or_else(
                             || {
                                 if [FIRST, NEXT, NBA_BASKETBALL, NFL_FOOTBALL].contains(&title) {
@@ -298,7 +300,7 @@ fn ordinary_programs_do_not_crowd_out_games_on_later_guide_channels() {
 #[test]
 fn world_cup_is_omitted_from_sports_guide_search_and_follows() {
     let mut app = App::new();
-    app.publish(
+    app.publish_with_guide(
         &[
             (ARENA[0], NOW, Some(NOW + 2 * HOUR), FIRST),
             (
@@ -310,6 +312,13 @@ fn world_cup_is_omitted_from_sports_guide_search_and_follows() {
         ],
         [MatchKind::TvgId; 2],
         NOW,
+        None,
+        &[AiringMetadata {
+            channel: ARENA[1],
+            description: "Generated soccer fixture",
+            category: Some("Soccer"),
+            broadcast: Broadcast::Unknown,
+        }],
     );
     app.store
         .set_sports_follow(
@@ -1716,11 +1725,13 @@ fn fixture_retrieval_rechecks_the_stored_listing_and_fresh_schedule() {
                 AiringMetadata {
                     channel: ARENA[0],
                     description,
+                    category: None,
                     broadcast: Broadcast::Live,
                 },
                 AiringMetadata {
                     channel: ARENA[1],
                     description,
+                    category: None,
                     broadcast: Broadcast::Unknown,
                 },
             ],
