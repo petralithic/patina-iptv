@@ -102,7 +102,12 @@ sweeps.
   step(app.wait_for(PIN)); // controlled clock stays frozen while waiting in real time
   ```
   For debounce/switch-delay waits, advance once (`app.run_for(Duration::from_millis(300))`), then wait at fixed app time with `app.wait_outside(...)`. For work that sleeps on app time (like an import progress loop), use `app.run_until(...)` or `app.wait_for_import(...)`.
-- **Historical examples:** `tv_remote_journey.rs`, `rate_match.rs`.
+- **The reverse: a real-time wait for app-time work.** On a controlled clock, `wait_for` (or `wait_until`, `wait_outside`) for a result that is published only after app time passes (an import's progress loop, a debounce, a refresh publication) can never succeed, yet it can pass when the real-time work happens to win the race. When such a wait times out while an app timer is pending, its error says so right after the timeout:
+  ```text
+  `… >> text:Refreshed channel` showing never happened in 5000 ms; the app clock is paused and the next app timer is due in 100 ms of app time: if the awaited result needs app time, use run_until or wait_for_import (docs/test-stability.md category 3); on screen: […]
+  ```
+  The note does not prove the timer was the cause: Patina nearly always has some app timer pending. If the awaited result needs app time, switch to `run_until` or `wait_for_import`. If it does not, the wait is short of real-time work instead. A due time of 100 ms is the import progress loop's `PROGRESS_FRAME`. Waits never end early on this: NSH cannot see Patina's Tokio, SQLite, or mock-server work, so a quiet screen with a pending timer can still be about to change.
+- **Historical examples:** `tv_remote_journey.rs`, `rate_match.rs`, `resume_favorites.rs` (#797).
 
 ### 4. Stale-state waits & premature baselines (`iptv-app`)
 - **Symptom:** Waiting on a selector already visible before the action (`id:app-update-notice` sitting underneath a PIN modal) or snapshotting a counter (`let detour = opens(3)`) before an in-flight async transition completes.
