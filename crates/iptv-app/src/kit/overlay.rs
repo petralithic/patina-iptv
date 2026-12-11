@@ -284,7 +284,7 @@ mod tests {
             | Overlay::Sports => Overlay::ALL.contains(&overlay),
         };
         assert!(Overlay::ALL.into_iter().all(listed));
-        assert_eq!(Overlay::ALL.len(), 31);
+        assert_eq!(Overlay::ALL.len(), 32);
     }
 
     #[test]
