@@ -254,13 +254,14 @@ fn team_artwork_prefers_the_scoreboard_and_usable_variants_across_records() {
             .count(),
         0
     );
+    let stale_records = [earlier, later];
     let mut stale = SportsSnapshot::default();
     project(
         &mut stale,
         fixtures::Observations::collect([(
             LeagueKey("generated-league".into()),
             fixtures::FixtureSnapshot {
-                records: vec![earlier, later],
+                records: stale_records.to_vec(),
                 coverage: fixtures::FixtureCoverage::Stale,
                 observed_at: Some(11_000),
             },
@@ -275,4 +276,42 @@ fn team_artwork_prefers_the_scoreboard_and_usable_variants_across_records() {
         })
         .collect::<Vec<_>>();
     assert_eq!(retained_paths, paths(true));
+
+    let mut current = fixture(
+        "generated-current",
+        Vec::new(),
+        vec![logo("local-a", "score-dark.png", Some("dark"))],
+    );
+    let current_league = LeagueKey("generated-current-league".into());
+    current.event.league = current_league.clone();
+    current.identity.league = current_league.0.clone();
+    let mut mixed = SportsSnapshot::default();
+    project(
+        &mut mixed,
+        fixtures::Observations::collect([
+            (
+                LeagueKey("generated-league".into()),
+                fixtures::FixtureSnapshot {
+                    records: stale_records.into(),
+                    coverage: fixtures::FixtureCoverage::Stale,
+                    observed_at: Some(11_000),
+                },
+            ),
+            (
+                current_league,
+                fixtures::FixtureSnapshot {
+                    records: vec![current],
+                    coverage: fixtures::FixtureCoverage::Complete,
+                    observed_at: Some(12_000),
+                },
+            ),
+        ]),
+        12_000,
+    );
+    let duplicates = mixed
+        .team_logos(&TeamKey("local-a".into()), true)
+        .filter(|logo| logo.location().1.ends_with("/score-dark.png"))
+        .map(fixtures::TeamLogo::has_current_metadata)
+        .collect::<Vec<_>>();
+    assert_eq!(duplicates, [true]);
 }
