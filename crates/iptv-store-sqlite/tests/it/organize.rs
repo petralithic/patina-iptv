@@ -430,3 +430,34 @@ fn a_custom_group_order_resets_in_one_transaction() {
         Err(StoreError::CustomGroupNotFound(999))
     ));
 }
+
+#[test]
+fn sports_browse_preferences_survive_reopening_the_profile() {
+    use iptv_core::sports::{BrowsePreferences, LeagueKey, TeamKey};
+
+    #[cfg(not(target_family = "wasm"))]
+    let directory = tempfile::tempdir().unwrap();
+    #[cfg(not(target_family = "wasm"))]
+    let open = || Store::open(directory.path().join("generated.sqlite3")).unwrap();
+    #[cfg(target_family = "wasm")]
+    let files = iptv_store_sqlite::BrowserFiles::new().unwrap();
+    #[cfg(target_family = "wasm")]
+    let open = || Store::open_browser(&files).unwrap();
+
+    let mut store = open();
+    assert_eq!(
+        store.sports_browse_preferences().unwrap(),
+        BrowsePreferences::default()
+    );
+    let league = LeagueKey("generated-league".into());
+    let team = TeamKey("generated-team".into());
+    let preferences = BrowsePreferences {
+        league_order: vec![LeagueKey("first-league".into()), league.clone()],
+        hidden_leagues: [league].into(),
+        team_order: vec![TeamKey("first-team".into()), team.clone()],
+        hidden_teams: [(team, "Generated Team".into())].into(),
+    };
+    store.save_sports_browse_preferences(&preferences).unwrap();
+    drop(store);
+    assert_eq!(open().sports_browse_preferences().unwrap(), preferences);
+}

@@ -213,6 +213,34 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Reads the profile's Sports organization preferences.
+    pub fn sports_browse_preferences(&self) -> crate::Result<iptv_core::sports::BrowsePreferences> {
+        let json: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM store_meta WHERE key='sports_browse_preferences'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(json
+            .map(|value| serde_json::from_str(&value))
+            .transpose()?
+            .unwrap_or_default())
+    }
+
+    /// Replaces the Sports organization preferences in one write.
+    pub fn save_sports_browse_preferences(
+        &mut self,
+        preferences: &iptv_core::sports::BrowsePreferences,
+    ) -> crate::Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO store_meta(key,value) VALUES('sports_browse_preferences',?1)",
+            [serde_json::to_string(preferences)?],
+        )?;
+        Ok(())
+    }
+
     pub fn sports_follows(&self) -> crate::Result<Vec<SportsPreference>> {
         let mut statement = self.conn.prepare_cached(
             "SELECT kind, follow_key FROM sports_follows ORDER BY kind, follow_key LIMIT ?1",

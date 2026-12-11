@@ -131,6 +131,21 @@ fn remote_skips_certified_gap_and_returns_to_the_same_game() {
 }
 
 #[test]
+fn selecting_a_future_team_keeps_its_game_in_view_after_details_close() {
+    let Some(_home) = isolated!() else { return };
+    let mut app = open(Idiom::Desktop);
+    step(app.press_key("right"));
+    let team = "id:sports-timeline >> role:button[Summit]";
+    step(app.wait_for(team));
+    step(app.press(team));
+    wait_text(&mut app, "sports-details-title", "Northport – Summit");
+
+    step(app.press("id:sports-details >> role:button[Back]"));
+    step(app.wait_for_gone("id:sports-details", Duration::from_secs(3)));
+    step(app.wait_for("id:sports-timeline >> role:cell[/Northport – Summit/]"));
+}
+
+#[test]
 fn scores_toggle_shows_scores_in_the_timeline_and_hides_them_again() {
     let Some(_home) = isolated!() else { return };
     let mut app = open(Idiom::Desktop);
@@ -182,7 +197,7 @@ fn portrait_details_scroll_with_back_in_view_and_keep_the_selected_game() {
     step(app.set_viewport(Size::new(px(360.0), px(420.0))));
     let game = "id:sports-agenda-events >> role:button[Northport – Lake City]";
     step(app.wait_for(game));
-    step(app.press(game));
+    step(app.long_press(game));
     wait_text(&mut app, "sports-details-title", "Northport – Lake City");
 
     let actions = app
@@ -211,6 +226,138 @@ fn portrait_details_scroll_with_back_in_view_and_keep_the_selected_game() {
     step(app.press(back));
     step(app.wait_for_gone("id:sports-details", Duration::from_secs(3)));
     assert!(app.screen().accessibility_state(game).unwrap().selected);
+}
+
+#[test]
+fn group_and_team_menus_reorder_hide_and_restore_entries_by_identity() {
+    let Some(_home) = isolated!() else { return };
+    let mut app = open(Idiom::Desktop);
+    let team = "role:button[Northport]";
+    let group = "id:sports-groups >> role:tab[NBA]";
+    let favorites = "id:sports-groups >> role:tab[Favorites]";
+    let options = |label| format!("id:sports-options >> role:menuitem[{label}]");
+    let y = |app: &Headless, selector: &str| {
+        app.screen()
+            .layout(selector)
+            .unwrap()
+            .unwrap()
+            .bounds
+            .origin
+            .y
+    };
+
+    step(app.wait_for(favorites));
+    step(app.wait_for(team));
+    let before = y(&app, team);
+    step(app.right_click(team));
+    step(app.press(&options("Move up")));
+    step(app.wait_for_gone("id:sports-options", Duration::from_secs(3)));
+    assert!(y(&app, team) < before);
+    step(app.long_press(team));
+    step(app.press(&options("Hide team")));
+    step(app.wait_for_gone(team, Duration::from_secs(3)));
+
+    step(app.right_click(group));
+    step(app.press(&options("Hide group")));
+    step(app.wait_for_gone(group, Duration::from_secs(3)));
+    step(app.long_press(favorites));
+    step(app.press(&options("Manage hidden items")));
+    step(app.press(&options("Show NBA")));
+    step(app.wait_for(group));
+    step(app.long_press(favorites));
+    step(app.press(&options("Manage hidden items")));
+    step(app.press(&options("Show Northport")));
+    step(app.press(group));
+    step(app.wait_for(team));
+}
+
+#[test]
+fn the_compact_rail_reveals_remote_focus_and_team_options_preserve_game_details() {
+    let Some(_home) = isolated!() else { return };
+    let mut app = open(Idiom::Desktop);
+    step(app.set_viewport(Size::new(px(390.0), px(740.0))));
+    let options = "role:button[More options for Northport – Summit]";
+    step(app.wait_for(options));
+    let settings = "id:sports-navigation-rail >> role:tab[Settings]";
+    assert!(
+        app.screen()
+            .layout(settings)
+            .unwrap()
+            .is_some_and(|tab| tab.clipped)
+    );
+    step(app.press_key("left"));
+    step(app.press_key("left"));
+    for _ in 0..6 {
+        step(app.press_key("down"));
+    }
+    step(app.wait_until(
+        "focused destination is visible",
+        Duration::from_secs(3),
+        |screen| {
+            screen
+                .layout(settings)
+                .unwrap()
+                .is_some_and(|tab| !tab.hidden && !tab.clipped)
+        },
+    ));
+    // Return through the Sports tab and to the upcoming game's own actions.
+    for _ in 0..6 {
+        step(app.press_key("up"));
+    }
+    step(app.press_key("right"));
+    step(app.press(options));
+    wait_text(&mut app, "sports-details-title", "Northport – Summit");
+    let team = "id:sports-details >> role:button[More options for Northport]";
+    step(app.press(team));
+    let hide = "id:sports-options >> role:menuitem[Hide team]";
+    step(app.wait_for(hide));
+    assert!(
+        !app.screen()
+            .matches("id:sports-options >> role:menuitem[Move up]")
+            .unwrap()
+    );
+    step(app.press("id:sports-options >> role:button[Back]"));
+    wait_text(&mut app, "sports-details-title", "Northport – Summit");
+    step(app.press(team));
+    step(app.press(hide));
+    step(app.wait_for_gone("id:sports-options", Duration::from_secs(3)));
+    step(app.wait_for_gone(options, Duration::from_secs(3)));
+    assert!(
+        app.screen()
+            .matches("role:button[Bayview – Red Valley]")
+            .unwrap()
+    );
+}
+
+#[test]
+fn rotating_to_the_agenda_moves_focus_off_a_game_hidden_on_that_layout() {
+    let Some(_home) = isolated!() else { return };
+    let mut app = open(Idiom::Desktop);
+    let team = "role:button[Lake City]";
+    step(app.wait_for(team));
+    step(app.right_click(team));
+    step(app.press("id:sports-options >> role:menuitem[Hide team]"));
+    step(app.wait_for_gone(team, Duration::from_secs(3)));
+    wait_text(&mut app, "sports-focused-event", "Northport – Lake City");
+
+    step(app.set_viewport(Size::new(px(390.0), px(740.0))));
+    let remaining = "id:sports-agenda-events >> role:button[Northport – Summit]";
+    step(app.wait_until(
+        "the visible game on Northport’s row receives focus",
+        Duration::from_secs(3),
+        |screen| {
+            screen
+                .accessibility_state(remaining)
+                .is_ok_and(|state| state.selected)
+        },
+    ));
+    assert!(
+        !app.screen()
+            .matches("id:sports-agenda-events >> role:button[Northport – Lake City]")
+            .unwrap()
+    );
+    step(app.press_key("enter"));
+    wait_text(&mut app, "sports-details-title", "Northport – Summit");
 }
 
 #[test]

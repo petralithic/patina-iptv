@@ -16,6 +16,9 @@ use crate::theme::{
 };
 use crate::tint;
 
+/// Context-menu panel width before text scaling, in logical points.
+pub(crate) const CONTEXT_MENU_WIDTH: f32 = 400.0;
+
 /// Row pitch of one-line rows: the guide's (at full size; scaled in whole
 /// px). Rows with a second line take [`ROW_TWO`].
 pub const ROW: f32 = 50.0;

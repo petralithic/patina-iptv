@@ -581,7 +581,7 @@ fn local_allowed(ui: Owner, owner: &Runtime, channel: usize) -> bool {
         && player::allow_guide_channel(channel)
 }
 
-fn fullscreen(ui: Owner) {
+pub(super) fn fullscreen(ui: Owner) {
     crate::root::chrome::apply(
         ui,
         crate::root::chrome::ChromeCommand::ApplyMode(crate::kit::mode::Action::EnterFullscreen),
