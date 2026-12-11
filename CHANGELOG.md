@@ -25,6 +25,13 @@ is below 1.0, a minor release may change behavior.
 
 ### Changed
 
+- Sports finds the channel for many more games. It reads more ways guides
+  write a game: the league before the teams, a dash or "@" between them, a
+  ranking before a college team, or the teams named only in the description.
+  It now covers college basketball and the UEFA Europa and Conference leagues,
+  and a game stays live between score updates. When a listing doesn't clearly
+  name one game, Sports leaves it unmatched instead of guessing.
+- The guide marks live airings even when the feed uses a stylized title marker.
 - Sports is available from the Movies and Shows sidebars when enabled. Its own
   rail highlights Sports, and Right on Sports in the Live TV rail opens the hub.
 - Sports uses **Favorites** for saved teams and leagues. Use the context menus
@@ -34,19 +41,9 @@ is below 1.0, a minor release may change behavior.
   preview to enlarge the current stream.
 - FIFA World Cup is temporarily omitted from Sports.
 
-- Sports finds the channel for many more games. It reads more ways guides
-  write a game: the league before the teams, a dash or "@" between them, a
-  ranking before a college team, or the teams named only in the description.
-  It now covers college basketball and the UEFA Europa and Conference leagues,
-  and a game stays live between score updates. When a listing doesn't clearly
-  name one game, Sports leaves it unmatched instead of guessing.
-- The guide marks live airings even when the feed uses a stylized title marker.
-
 ### Fixed
 
-- **Show scores** displays available verified scores in the Sports timeline.
-  Sports keeps approved team logos available during fixture refreshes and
-  when you return to the hub in the same session.
+- On Linux and Windows, Patina no longer sometimes crashes as it quits.
 - Turning the only playlist back on in Settings restores its channels in the guide.
 - With **Channel numbers** turned off, channel numbers no longer appear in the
   channel list over the video, the banner and info card, the play bar,
@@ -69,6 +66,9 @@ is below 1.0, a minor release may change behavior.
   while the guide loads, including in All playlists. With the setting off,
   Patina opens the guide and shows saved channels while program listings
   load. The startup splash has a five-second limit.
+- **Show scores** displays available verified scores in the Sports timeline.
+  Sports keeps approved team logos available during fixture refreshes and
+  when you return to the hub in the same session.
 
 ## [0.2.3] - 2026-12-09
 
